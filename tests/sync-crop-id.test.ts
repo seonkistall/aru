@@ -46,7 +46,11 @@ vi.mock("@/lib/supabase-admin", () => ({
 const { POST: syncPost } = await import("@/app/api/sync/route");
 
 const IMAGE = "data:image/jpeg;base64,/9j/4AAQSkY=";
-const TS = Date.UTC(2026, 9, 3);
+// A capture time an hour old, not a fixed date: /api/sync skips a crop past its retention
+// (SUPABASE_CROP_RETENTION_DAYS from capture, at least 1 day), so a fixed date would turn
+// this file red 180 days after it. The upload path's day is derived from it.
+const TS = Date.now() - 60 * 60 * 1000;
+const DAY = new Date(TS).toISOString().slice(0, 10);
 
 /** The real client-side shape: `crypto.randomUUID()`, which is what `uid()` returns. */
 const GENERATED_ID = "3f1c9a52-7b0e-4d8a-9c61-2e5f4a6b8d03";
@@ -96,7 +100,7 @@ describe("crop sample with an id that is not an id", () => {
     expect(body.warnings).toContain(`Skipping crop ${labelled}: unsupported id.`);
     // Only the real id reached storage, so the refused row cannot leave an object
     // anywhere — inside `pilot-crops/<date>/` or outside it.
-    expect(store.uploads).toEqual([`pilot-crops/2026-10-03/${GENERATED_ID}.jpg`]);
+    expect(store.uploads).toEqual([`pilot-crops/${DAY}/${GENERATED_ID}.jpg`]);
     expect(body.counts.cropUploads).toBe(1);
   });
 
@@ -108,8 +112,8 @@ describe("crop sample with an id that is not an id", () => {
     expect(body.counts.cropUploads).toBe(2);
     expect(body.warnings.filter((warning: string) => warning.includes("unsupported id."))).toEqual([]);
     expect(store.uploads).toEqual([
-      `pilot-crops/2026-10-03/${GENERATED_ID.replace(/^3/, "9")}.jpg`,
-      `pilot-crops/2026-10-03/${GENERATED_ID}.jpg`,
+      `pilot-crops/${DAY}/${GENERATED_ID.replace(/^3/, "9")}.jpg`,
+      `pilot-crops/${DAY}/${GENERATED_ID}.jpg`,
     ]);
   });
 

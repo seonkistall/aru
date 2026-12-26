@@ -284,6 +284,14 @@ function validatePayload(payload: GyeolSyncPayload) {
   if (missingConsent) {
     warnings.push(`${missingConsent} crop samples do not have matching learning_crop consent and will be skipped.`);
   }
+  // So a dry run shows what the upload will skip for retention: only crops that pass the
+  // upload loop's earlier checks (id, consent, image, timestamp) are counted, as those are
+  // the ones the retention check is reached for. A crop the server already retired is
+  // skipped before it too, but that needs the server lookup a dry run does not make.
+  const pastRetention = payload.cropSamples.filter(
+    (sample) => isCropId(sample.id) && hasCropConsent(payload, sample) && parseImageDataUrl(sample.image) && isPastRetention(sample.ts),
+  ).length;
+  if (pastRetention) warnings.push(`${pastRetention} crop samples are past their retention period and will be skipped.`);
   if (!payload.pilotNotes.length) warnings.push("No pilot notes included; subgroup/device analysis will be weak.");
   return warnings;
 }
@@ -414,6 +422,18 @@ async function uploadCropSamples(supabase: Awaited<ReturnType<typeof getSupabase
       continue;
     }
 
+    // /privacy states research crops are kept on the server for SUPABASE_CROP_RETENTION_DAYS
+    // (default 180) from capture, and that is the retention_until written below. /ops
+    // re-sends every crop the device still holds, and the device keeps crops by count, not
+    // age, so a crop already past that date used to be uploaded again, face image and
+    // all. Skipped before the upload so no object is written. Nothing here deletes a crop
+    // the server already holds past its date; that job is docs/supabase-sync-runbook.md
+    // section 6 and the owner's (docs/AUTOPILOT.md, cycle 122 filed item).
+    if (isPastRetention(sample.ts)) {
+      warnings.push(`Skipping crop ${sample.id}: past its retention period.`);
+      continue;
+    }
+
     const objectPath = `pilot-crops/${day.toISOString().slice(0, 10)}/${sample.id}.${parsed.ext}`;
     const consentEvent = latestConsentEvent(payload, "learning_crop", sample);
     const upload = await supabase.storage.from(bucket).upload(objectPath, parsed.buffer, {
@@ -477,10 +497,24 @@ function hasCropConsent(payload: GyeolSyncPayload, sample: GyeolSyncPayload["cro
   return latestConsentGranted(payload, "learning_crop", scope);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function retentionUntil(ts: number) {
   const base = Number.isFinite(ts) ? ts : Date.now();
-  const days = Number(process.env.SUPABASE_CROP_RETENTION_DAYS || "180");
-  return base + Math.max(1, days) * 24 * 60 * 60 * 1000;
+  // An unset or blank value is the default, and so is one that is not a finite number (a
+  // typo, "Infinity") or that overflows the date: either used to give NaN or Infinity,
+  // which wrote retention_until as null and let the retention skip pass every crop.
+  const raw = (process.env.SUPABASE_CROP_RETENTION_DAYS ?? "").trim();
+  const parsed = raw ? Number(raw) : 180;
+  const days = Number.isFinite(parsed) ? Math.max(1, parsed) : 180;
+  const until = base + days * DAY_MS;
+  return Number.isFinite(until) ? until : base + 180 * DAY_MS;
+}
+
+/** A crop with a valid capture time that is past its retention_until. */
+function isPastRetention(ts: unknown) {
+  if (typeof ts !== "number" || Number.isNaN(new Date(ts).getTime())) return false;
+  return retentionUntil(ts) <= Date.now();
 }
 
 function parseImageDataUrl(value: string) {

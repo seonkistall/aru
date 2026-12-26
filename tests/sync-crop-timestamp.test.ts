@@ -45,6 +45,11 @@ vi.mock("@/lib/supabase-admin", () => ({
 const { POST: syncPost } = await import("@/app/api/sync/route");
 
 const IMAGE = "data:image/jpeg;base64,/9j/4AAQSkY=";
+// A capture time an hour old for the good crop, not a fixed date: /api/sync skips a crop
+// past its retention (SUPABASE_CROP_RETENTION_DAYS from capture, at least 1 day), so a
+// fixed date would turn this file red 180 days after it. The upload path's day is derived.
+const GOOD_TS = Date.now() - 60 * 60 * 1000;
+const GOOD_DAY = new Date(GOOD_TS).toISOString().slice(0, 10);
 
 function syncRequest(cropTs: unknown) {
   const payload = {
@@ -56,7 +61,7 @@ function syncRequest(cropTs: unknown) {
     consentEvents: [{ id: "c1", kind: "learning_crop", granted: true, version: "v1", text: "t", ts: 1 }],
     cropSamples: [
       { id: "bad", image: IMAGE, ts: cropTs, features: {}, labels: {}, source: "pilot" },
-      { id: "good", image: IMAGE, ts: Date.UTC(2026, 9, 3), features: {}, labels: {}, source: "pilot" },
+      { id: "good", image: IMAGE, ts: GOOD_TS, features: {}, labels: {}, source: "pilot" },
     ],
   };
   return new Request("http://localhost/api/sync", {
@@ -85,6 +90,6 @@ describe("crop sample with an invalid timestamp", () => {
     expect(body.counts.cropUploads).toBe(1);
     expect(body.warnings).toContain("Skipping crop bad: invalid timestamp.");
     // The bad sample never reached storage, so it cannot leave an orphan object behind.
-    expect(store.uploads).toEqual(["pilot-crops/2026-10-03/good.jpg"]);
+    expect(store.uploads).toEqual([`pilot-crops/${GOOD_DAY}/good.jpg`]);
   });
 });

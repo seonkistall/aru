@@ -28,7 +28,7 @@ describe("Android Trusted Web Activity configuration", () => {
     expect(androidManifest).not.toMatch(
       /READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|RECORD_AUDIO|READ_CONTACTS|AD_ID/,
     );
-    expect(androidManifest).not.toMatch(/<manifest[^>]*\spackage=/s);
+    expect(androidManifest).not.toMatch(/<manifest[^>]*\spackage=/);
   });
 
   it("does not lock target API 36 devices to portrait", () => {

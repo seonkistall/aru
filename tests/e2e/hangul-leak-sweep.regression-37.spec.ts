@@ -45,8 +45,8 @@ import { SKUS } from "@/lib/skus";
  * NOT REACHABLE HERE, and so not swept: `/scan`'s own result card
  * (`app/scan/result-card.tsx`). `phase === "result"` follows a real capture and the
  * canvas `captureStream()` shim cannot produce a face — seeding `gyeol_reads` puts
- * `/scan` back on its intro screen, measured (28 text nodes, 466 characters, the same
- * as a cold `/scan`). Its strings are the same ones `/report` renders through
+ * `/scan` back on its intro screen, measured (28 text nodes counting script text, as
+ * counted then; 466 characters, the same as a cold `/scan`). Its strings are the same ones `/report` renders through
  * `ConfidenceBridge` and `analysisRows`, plus the full `retakeReasons` list where
  * `/report` shows the first three. Also not swept: the LLM `narrative`, which is
  * returned only under `ko` (`localizedNarrative`, `lib/skin.ts`) and filtered by
@@ -257,9 +257,19 @@ const COLLECT = `(() => {
     }
   }
   const vis = (sel) => Array.from(document.querySelectorAll(sel)).filter(visible).length;
+  // Text outside script, style, noscript, template and title, visible or not. The RSC
+  // payload Next inlines as <script> text is not on the page, and how many blocks it is
+  // split into changes with the Next version: "/checkin not yet due" counted 17 text nodes
+  // on 16.2.9 and 13 on 16.4.6, 10 of them outside <script> in both, and fell under its
+  // floor of 15 (cycle 123).
+  const SKIP = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TITLE: 1 };
   let nodes = 0;
   const w2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (w2.nextNode()) if ((w2.currentNode.nodeValue || "").trim()) nodes += 1;
+  while (w2.nextNode()) {
+    const parent = w2.currentNode.parentElement;
+    if (parent && SKIP[parent.tagName.toUpperCase()]) continue;
+    if ((w2.currentNode.nodeValue || "").trim()) nodes += 1;
+  }
   return {
     lang: document.documentElement.lang,
     dir: document.documentElement.dir,
@@ -277,7 +287,14 @@ type State = {
   path: string;
   store?: Array<[string, string, unknown]>;
   drive?: (p: import("@playwright/test").Page) => Promise<void>;
-  /** The floor a render has to clear for the sweep to have looked at anything. */
+  /**
+   * The floor a render has to clear for the sweep to have looked at anything, counted on
+   * text outside script, style, noscript, template and title (COLLECT). Until cycle 123
+   * the count included the RSC payload Next inlines as <script> text. Cycle 123 measured
+   * every state that way in all four locales (each locale gave the same count) and lowered
+   * every floor above that count less max(1, round(10%)) to exactly that; floors already
+   * below it were left alone.
+   */
   minNodes: number;
 };
 
@@ -316,9 +333,16 @@ async function settle(page: import("@playwright/test").Page, minNodes: number, l
   await page
     .waitForFunction(
       ([expected, min, quiet]) => {
+        // The same rendered-text count COLLECT asserts on: script, style, noscript,
+        // template and title text is not on the page.
+        const skip = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TITLE"]);
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         let n = 0;
-        while (walker.nextNode()) if ((walker.currentNode.nodeValue || "").trim()) n += 1;
+        while (walker.nextNode()) {
+          const parent = walker.currentNode.parentElement;
+          if (parent && skip.has(parent.tagName.toUpperCase())) continue;
+          if ((walker.currentNode.nodeValue || "").trim()) n += 1;
+        }
         const w = window as unknown as { __aruSettle?: { n: number; since: number } };
         const now = Date.now();
         const seen = (w.__aruSettle ??= { n: -1, since: now });
@@ -356,12 +380,12 @@ const reportStore = (reads: ReadsFixture, survey: unknown): Array<[string, strin
 ];
 
 const STATES: State[] = [
-  { name: "/", path: "/", minNodes: 30 },
-  { name: "/scan intro", path: "/scan", minNodes: 20 },
+  { name: "/", path: "/", minNodes: 28 },
+  { name: "/scan intro", path: "/scan", minNodes: 17 },
   {
     name: "/scan ready",
     path: "/scan",
-    minNodes: 30,
+    minNodes: 29,
     drive: async (p) => {
       await p.getByTestId("scan-start").click({ timeout: 10_000 });
       await p.locator("main [data-quality-checklist]").waitFor({ state: "visible", timeout: 30_000 });
@@ -408,7 +432,7 @@ for (const [tag, survey, reads] of [
   ["dry", SURVEY_DRY, READS[4]],
 ] as const) {
   STATES.push(
-    { name: `/report ${tag} step1`, path: "/report", store: reportStore(reads, survey), drive: tab(1), minNodes: 60 },
+    { name: `/report ${tag} step1`, path: "/report", store: reportStore(reads, survey), drive: tab(1), minNodes: 54 },
     { name: `/report ${tag} step2`, path: "/report", store: reportStore(reads, survey), drive: tab(2), minNodes: 50 },
   );
 }
@@ -436,12 +460,12 @@ STATES.push(
       await p.waitForTimeout(400);
     },
   },
-  { name: "/care no survey", path: "/care", minNodes: 10 },
-  { name: "/checkin due 2주", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE2]], minNodes: 20 },
-  { name: "/checkin due 4주", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE4]], minNodes: 20 },
-  { name: "/checkin not yet due", path: "/checkin", store: [["local", "gyeol_purchases", USES_NOTDUE]], minNodes: 15 },
-  { name: "/checkin already answered", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE2], ["local", "gyeol_checkins", CHECKINS_DONE]], minNodes: 15 },
-  { name: "/checkin empty", path: "/checkin", minNodes: 10 },
+  { name: "/care no survey", path: "/care", minNodes: 7 },
+  { name: "/checkin due 2주", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE2]], minNodes: 18 },
+  { name: "/checkin due 4주", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE4]], minNodes: 18 },
+  { name: "/checkin not yet due", path: "/checkin", store: [["local", "gyeol_purchases", USES_NOTDUE]], minNodes: 9 },
+  { name: "/checkin already answered", path: "/checkin", store: [["local", "gyeol_purchases", USES_DUE2], ["local", "gyeol_checkins", CHECKINS_DONE]], minNodes: 11 },
+  { name: "/checkin empty", path: "/checkin", minNodes: 9 },
   {
     // The save path, and the 사용 중 / 2주차 / 4주차 badges in one render. Only the
     // pills inside `main` are clicked: the language switcher is a button too, and
@@ -449,9 +473,10 @@ STATES.push(
     name: "/checkin answered here",
     path: "/checkin",
     store: [["local", "gyeol_purchases", USES_MIX]],
-    // 37 in every locale after both forms are saved — the pill rows are replaced by
-    // the saved-feedback line, so this render is SHORTER than the unanswered one.
-    minNodes: 30,
+    // 28 rendered text nodes in every locale after both forms are saved (cycle 123) — the
+    // pill rows are replaced by the saved-feedback line, so this render is SHORTER than
+    // the unanswered one.
+    minNodes: 25,
     drive: async (p) => {
       const pills = p.locator("main button[aria-pressed]");
       for (let i = 0; i < (await pills.count()); i += 1) await pills.nth(i).click({ timeout: 5000 });
@@ -482,11 +507,11 @@ STATES.push(
   },
   { name: "/studio from scan", path: "/studio", store: [["session", "gyeol_reads", READS[0]], ["session", "gyeol_scan", scanFor(READS[0])]], minNodes: 25 },
   { name: "/privacy", path: "/privacy", store: [["local", "gyeol_purchases", USES_MIX], ["local", "gyeol_checkins", CHECKINS_DONE], ["session", "gyeol_reads", READS[0]], ["session", "gyeol_survey", SURVEY_PLAIN]], minNodes: 40 },
-  { name: "/unsubscribe no token", path: "/unsubscribe", minNodes: 12 },
-  { name: "/unsubscribe with token", path: "/unsubscribe?token=sweep-not-a-real-token", minNodes: 12 },
+  { name: "/unsubscribe no token", path: "/unsubscribe", minNodes: 8 },
+  { name: "/unsubscribe with token", path: "/unsubscribe?token=sweep-not-a-real-token", minNodes: 7 },
   { name: "/guide/toner-for-oily-skin", path: "/guide/toner-for-oily-skin", minNodes: 50 },
   { name: "/guide/serum-for-combination-skin", path: "/guide/serum-for-combination-skin", minNodes: 50 },
-  { name: "not-found", path: "/definitely-not-a-page", minNodes: 8 },
+  { name: "not-found", path: "/definitely-not-a-page", minNodes: 4 },
   {
     // The language switcher collapsed shows only the ACTIVE locale's label, so its
     // Korean row is invisible on every state above. Opened, it is the one place a
@@ -508,9 +533,9 @@ STATES.push(
  * Sweeping the four locales CONCURRENTLY inside one test (four contexts against the one
  * dev server, since `playwright.mobile.config.ts` pins `workers: 1` so that the geometry
  * and timing specs are never run beside each other) was tried here on 2026-09-29 and
- * REJECTED: it changes what the sweep sees. `/scan ready` renders 41 non-empty text
- * nodes in every locale serially and only 23 with four MediaPipe runtimes competing for
- * the same four cores, and that state took 30,263 ms instead of 5,761. A gate that
+ * REJECTED: it changes what the sweep sees. `/scan ready` rendered 41 non-empty text
+ * nodes (script text included, as counted then) in every locale serially and only 23
+ * with four MediaPipe runtimes competing for the same four cores, and that state took 30,263 ms instead of 5,761. A gate that
  * sweeps fewer strings when the box is busy is worse than a slow one, so the cost came
  * out of the waits above instead.
  */
@@ -548,7 +573,7 @@ for (const locale of LOCALES) {
       const started = Date.now();
       await page.goto(state.path, { timeout: 45_000 });
       // The floor is the POST-drive one, so a driven state cannot use it here: `/scan
-      // ready` loads `/scan`, which renders 28 nodes against that state's floor of 30
+      // ready` loads `/scan`, which rendered 28 nodes (script text included, as counted then) against that state's floor of 30
       // until the drive starts the camera, and passing it in made `settle` sit out its
       // whole 20,000 ms timeout — measured, 24,387 ms for that state against 7,646 ms
       // before this change, while every other state got faster. For a driven state the

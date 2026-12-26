@@ -56,7 +56,11 @@ vi.mock("@/lib/supabase-admin", () => ({
 const { POST: syncPost } = await import("@/app/api/sync/route");
 
 const IMAGE = "data:image/jpeg;base64,/9j/4AAQSkY=";
-const TS = Date.UTC(2026, 9, 3);
+// A capture time an hour old, not a fixed date: /api/sync skips a crop past its retention
+// (SUPABASE_CROP_RETENTION_DAYS from capture, at least 1 day), so a fixed date would turn
+// this file red 180 days after it. The upload path's day is derived from it.
+const TS = Date.now() - 60 * 60 * 1000;
+const DAY = new Date(TS).toISOString().slice(0, 10);
 
 function crop(id: string) {
   return { id, image: IMAGE, ts: TS, features: {}, labels: {}, source: "pilot" };
@@ -97,7 +101,7 @@ describe("a crop the server has retired", () => {
 
     expect(body.counts.cropUploads).toBe(1);
     expect(body.warnings).toContain("Skipping crop gone: deleted or excluded on the server.");
-    expect(store.uploads).toEqual(["pilot-crops/2026-10-03/kept.jpg"]);
+    expect(store.uploads).toEqual([`pilot-crops/${DAY}/kept.jpg`]);
     expect(cropWrites().map((write) => write.rows.id)).toEqual(["kept"]);
   });
 

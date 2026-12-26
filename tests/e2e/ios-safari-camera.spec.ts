@@ -108,7 +108,7 @@ for (const [lang, copy] of Object.entries(recoveryCopy)) {
     await expect.poll(() => page.evaluate(() => (
       window as typeof window & { __aruCameraStarts: number }
     ).__aruCameraStarts)).toBe(1);
-    expect(await video.evaluate((element) => ({
+    expect(await video.evaluate((element: HTMLVideoElement) => ({
       autoPlay: element.autoplay,
       playsInline: element.playsInline,
       muted: element.muted,

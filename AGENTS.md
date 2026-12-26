@@ -32,7 +32,7 @@ Korean, Japanese, Simplified Chinese, and Arabic with right-to-left layout.
 
 | Component | Version | Notes |
 |-----------|---------|-------|
-| Next.js | 16.2.9 | See warning above; Turbopack root pinned in `next.config.ts` |
+| Next.js | 16.4.6 | See warning above; Turbopack root pinned in `next.config.ts` |
 | React | 19.2.4 | All pages use `"use client"` or server routes |
 | TypeScript | ^5 | Strict mode required |
 | Tailwind CSS | 4.x | PostCSS 4 (breaking changes from v3) |
