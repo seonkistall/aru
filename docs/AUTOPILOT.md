@@ -2422,6 +2422,48 @@ The last three cycles in full, which is what stops a cycle redoing last night's 
 Everything older is in [`docs/autopilot-changelog.md`](autopilot-changelog.md),
 unchanged and complete — a cycle does not need to read it to do a cycle.
 
+- 2026-12-26 (cycle 124) — **The dev-tooling advisories cycle 123 left open were closed in
+  the lockfile alone, holding every resolved version to one published at least two weeks
+  earlier: `npm audit` 16 vulnerabilities (10 moderate, 4 high, 2 critical) → found 0
+  vulnerabilities, `package.json` unchanged.** The two critical ones were Windows-only
+  command injection in `cross-spawn` and in `launch-editor` (under `vite`), tooling that
+  runs on a developer's own machine, and the repo expects to be run on Windows
+  (`ml/calibrate.py` carries a Windows cp949 console guard). The command was `npx
+  npm@11.21.3 audit fix --package-lock-only --before=2026-12-12`: npm 11 keeps the
+  lockfile's `libc` annotations, and `--before` caps every resolved version at that date.
+  Without it the same command chose `vite` 8.4.6 (published 2026-12-24), `rolldown` 1.6.0
+  (2026-12-23) and `typescript-eslint` 8.77.0 (2026-12-21); the two-week floor keeps out a
+  release too new for a compromise to have been noticed.
+
+  What moved: `vitest` 4.1.9 → 4.1.12, `vite` 8.1.3 → 8.4.2, `rolldown` 1.1.4 → 1.4.0,
+  `typescript-eslint` 8.62.0 → 8.75.0, `cross-spawn` 7.0.6 → 7.1.2, `js-yaml` 4.3.0 →
+  4.3.3, `zod` 4.4.3 → 4.6.7, `browserslist` 4.28.4 → 4.29.6 and their own dependencies.
+  The one production package touched is `caniuse-lite`, browser data, 1.0.30001799 →
+  1.0.30001832. Added: optional platform bindings, `@isaacs/nonrecursive-glob-match` (a
+  dependency of `minimatch` 11) and `napi-windows-process-start-time` (Windows-only, a
+  dependency of `vite` 8.4.2).
+
+  A supply-chain review of the diff (one agent): 73 lockfile entries changed, 70 distinct
+  name@version to check; every one was published on or before 2026-12-12, resolves from
+  registry.npmjs.org with a sha512 `integrity` equal to the registry's, and none gained an
+  install script (4 packages had one before, the same 4 after). Six changed publisher or
+  maintainer list, each a move to GitHub Actions trusted publishing with provenance from
+  the project's own repository, or a team rotation; nothing suspicious. No owner reply has
+  arrived to cycle 123's question about the server-side crop deletion, so that item is
+  unchanged.
+
+  *Gates:* on `17cfb18` before any change: vitest `156 passed (156) / 1302 passed (1302)`,
+  tsc **0**, eslint `✖ 2 problems (0 errors, 2 warnings)`, `npm audit` `16 vulnerabilities
+  (10 moderate, 4 high, 2 critical)`. On the final tree, after `npm ci` from the new
+  lockfile: `npm audit` and `npm audit --omit=dev` both `found 0 vulnerabilities`; `npm
+  run smoke` gives `Test Files 156 passed (156) / Tests 1302 passed (1302)`, **369 passed
+  (9.0m)**, `Ran 176 tests` **OK** and **Smoke test passed.** tsc gives **0**. eslint
+  gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in 3100–3109 refused a curl
+  connection before the run, and smoke printed `ok port 3102 free` and `ok port 3104
+  free`. Only docs changed after it, and vitest was rerun on the result.
+  Rotation: the cycle 121 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 120.
+
 - 2026-12-26 (cycle 123) — **The first cycle in 71 days: the last merge was cycle 122 on
   2026-10-16, and why the routine delivered nothing in between is not visible from this
   session (it reads enabled, unsuspended, last fired today). Two things the gap made
@@ -2592,74 +2634,3 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   and vitest was rerun on the result.
   Rotation: the cycle 119 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 118.
-
-- 2026-10-16 (cycle 121) — **An eighth hunt, on the two paths no hunt had driven end to
-  end with real inputs: the re-engagement mail from cron to unsubscribe, and the ML
-  scripts reading what the app actually exports. Four findings confirmed: the two ML ones
-  fixed, the two mail ones filed.** Two finders, each needing a repro it ran itself, and a
-  skeptic per finding. **6** findings, **4** survived, **2** rejected (the mail links
-  dropping the mail's locale, which is the documented English-default language policy and
-  an open owner decision; and `prepare_crop_dataset.py` having no consent input, a missing
-  feature in an offline research tool rather than a misread). What held: `GET
-  /api/reengage/run` over **20** contacts (five locales by four awkward addresses, Resend
-  stubbed) sent **20** and failed **0**, no user-controlled text reached the HTML or the
-  subject, and every one of the 20 unsubscribe links, taken out of its HTML and POSTed
-  back, returned 200 and cleared consent for exactly its own address. On the ML side,
-  exports made by the real TS exporters (a four-participant `/pilot` flow, two devices,
-  daily exports) were read correctly by every script for quoting, booleans, consent scope,
-  tone bands, label scales and thresholds.
-
-  **Fixed:**
-  - The documented commands in `docs/pilot-ml-loop.md`, `python ml/calibrate.py
-    gyeol-labels-*.jsonl` and `python ml/run_pipeline.py --labels gyeol-labels-*.jsonl
-    ...`, did not do what they say. `calibrate.py` read only the first file the glob
-    matched, with no warning, so thresholds were fit on one export (the oldest day, for
-    the kit's date-named files; the finder's two daily exports: `loaded 10 labeled
-    samples` where the second file alone holds 20); `run_pipeline.py` exited 2
-    (`unrecognized arguments`). Both now read every file given. Exports are cumulative, so
-    a row repeated across files is read once, by its `id` (a legacy label with none is read
-    once per file), first file wins; `summary.json`
-    now lists every input file under `inputs` and `input_files` and records
-    `counts.duplicate_ids_dropped` per input. A pattern that reaches Python unexpanded
-    (PowerShell and cmd do not expand it) is expanded by both scripts. Several consent
-    files are merged in `ts` order, because glob order follows the row count in the file
-    name, not time, and an older grant could otherwise outrank a newer revoke; one file
-    keeps its own order, the order the app reads. An unscoped consent event names no
-    device, so crops with no participant/session checked against several consent files now
-    get a warning to check them one device at a time. `ml/selftest.py`
-    `DocumentedGlobsReadEveryExport`.
-  - `run_pipeline.py`'s pilot completion and consent rates counted note rows. `/pilot` is
-    append-only and its Save is what links a participant before `/scan`, so a
-    participant's first note is written before the scan, with `scanCompleted` false unless
-    the form still holds the previous participant's ticks; in the finder's run a pilot in
-    which all four participants scanned read `completion_rate 0.5` and printed "fix
-    capture UX before collecting more data". The rates are now per participant (grouped
-    the way `/ops` groups them, `normalizeParticipantId`): complete if any of their notes
-    says so, consent from their latest note by `ts`. `total` is still the record count,
-    and `participants` is new. `ml/selftest.py` `PilotRatesArePerParticipant`.
-
-  A two-round review. The first (three lenses) found no blocker, **8** should-fix items
-  and **6** nits, all taken: merged consent files were read in glob order and an unscoped
-  event from one device could stand for another device's unscoped crops (two lenses found
-  the first; both are new with multi-file input and handled above); calibrate's command
-  line, the CSV inputs, the AI consent rate and a later withdrawal had no test that failed
-  when reverted, and two tests checked less than they could (a never-scanned case that
-  held before the fix too, and per-file provenance); the subprocess tests wrote the
-  bytecode the file header turns off (now `-B`, with a timeout); a glob reaching Python
-  unexpanded failed on PowerShell and cmd; and four comments claimed more than the code
-  and the app back (every first pilot note unticked, every row carrying a UUID, the first
-  file being the oldest, a note writer `/pilot` does not have). The second round (two
-  lenses) found **3** nits, all taken: a file named twice is read once, the id comment
-  names legacy labels that have none, and ten mutations of the new code that still passed
-  got direct tests. Of **31** mutations of the change, run on a scratch copy, all **31**
-  fail `ml/selftest.py`, and all **18** new tests fail on `7c448b3`'s scripts.
-
-  *Gates:* on `7c448b3` before any change, vitest `153 passed (153) / 1284 passed
-  (1284)`. On the code-final tree: `npm run smoke` gives `Test Files 153 passed (153) /
-  Tests 1284 passed (1284)`, **369 passed (9.9m)**, `Ran 176 tests` **OK** and **Smoke
-  test passed.** (a first smoke run was cut off by a container restart and rerun from the
-  start). tsc gives **13**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. No port in
-  3100–3109 was listening before the run. Only this gate line changed after it, and vitest
-  was rerun on the result.
-  Rotation: the cycle 118 entry moved verbatim to the end of
-  `docs/autopilot-changelog.md`, after cycle 117.
