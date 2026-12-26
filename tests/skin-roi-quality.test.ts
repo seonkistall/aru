@@ -32,6 +32,7 @@ function frame(base: number, variation = 0): PixelFrame {
 }
 
 function paint(frameData: PixelFrame, region: SkinRoiRegions["tzone"], value: number, variation = 0) {
+  if (!region) throw new Error("paint() needs a region; the fixture face should always have one");
   const left = Math.floor(region.x * frameData.width);
   const top = Math.floor(region.y * frameData.height);
   const right = Math.ceil((region.x + region.width) * frameData.width);

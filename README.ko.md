@@ -234,7 +234,7 @@ AI 전송·학습 동의율은 성장 최적화 대상이 아니라 안전 KPI�
 
 | 영역 | 기술 | 선택 이유 |
 |---|---|---|
-| Web | Next.js 16.2.9 App Router, React 19.2.4, TypeScript | 모바일 Web/PWA와 서버 route를 한 저장소에서 운영 |
+| Web | Next.js 16.4.6 App Router, React 19.2.4, TypeScript | 모바일 Web/PWA와 서버 route를 한 저장소에서 운영 |
 | UI | Tailwind CSS 4, CSS design tokens | 작은 화면과 다국어 상태를 일관되게 관리 |
 | Vision | MediaPipe Tasks Vision 0.10.35 | 브라우저에서 얼굴 랜드마크와 ROI 계산 |
 | 데이터 | Supabase JS 2.108.2, Postgres, private Storage | 서버 전용 운영 데이터와 파일럿 crop |

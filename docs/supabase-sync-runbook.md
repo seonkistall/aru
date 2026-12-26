@@ -92,6 +92,10 @@ The API uploads:
 
 Crop upload is blocked unless the latest `learning_crop` consent is granted.
 
+A crop past its retention (`SUPABASE_CROP_RETENTION_DAYS` from capture, default 180) is not
+uploaded either; the dry run reports how many. Crops already on the server past their date
+are not deleted by the sync: that is section 6.
+
 ## 6. Deletion and retention
 
 For production, deletion must do all of the following:

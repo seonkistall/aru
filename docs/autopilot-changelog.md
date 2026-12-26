@@ -15831,3 +15831,61 @@ pre-existing warnings, `tsc --noEmit` 13 errors, `npm run smoke` green.
   vitest was rerun on the result.
   Rotation: the cycle 116 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 115.
+
+- 2026-10-15 (cycle 120) — **A seventh hunt, by method rather than by area (metrics
+  checked against reference implementations, property fuzzing of `recommend()` and of
+  the reading pipeline, and mutation of production guards): six findings confirmed: three
+  defects fixed, two unpinned guards pinned, one filed.** Four finders, each needing a repro it ran itself, and a skeptic per
+  finding. **14** agents, **10** findings, **6** survived, **4** rejected (a sub-5-person
+  trainer split and an unread manifest minimum that no real export reaches, the 120-crop
+  device cap that AGENTS.md documents, and a red spot the redness trim discards by its
+  documented design). What held: QWK, MAE, accuracy and quantiles agreed with
+  pure-Python references on every generated case; `recommend()` kept every invariant the
+  fuzz checked over **1,378,400** calls (the one contradiction below came from listing
+  every routine sentence it can show); the reading pipeline stayed finite and
+  order-independent on synthetic and degenerate frames; and of **12** guard mutations,
+  **5** were killed by vitest, **3** are pinned by e2e specs, **1** guards an input no
+  caller sends, and **3** are the findings below.
+
+  **Fixed, each with a test that fails on `8217e65`:**
+  - The fresh-tab resume kept a draft `/survey` had written on a mere look, and `/survey`
+    then applied it over the resumed survey: the submitted concerns and avoid list were
+    cleared and the saved scan's hint pressed again. An untouched draft (every answer
+    field empty, no hint) is now replaced or removed; a typed draft is left alone.
+    `tests/fresh-tab-resume.test.ts`.
+  - The routine's evening cleanse took its "더 꼼꼼하게" title from the skin type alone
+    while its why fell through to the gentle redness sentence, so 복합성 + 붉은기 read
+    "cleanse more thoroughly" beside "the evening cleanse stays gentle". The why now
+    follows the title's branch with an existing sentence.
+    `tests/routine-pm-cleanse-why.test.ts`.
+  - `/ops`'s ML readiness gate counted the pilot roster (any note, planned and excluded
+    included) as participants linked to crops; it now counts the distinct participants
+    on the stored crops. The roster tile is unchanged.
+    `tests/ops-readiness-linked-participants.test.ts`.
+
+  **Pinned, guards that already held but no test caught** (these pass on `8217e65` and
+  fail only with the guard mutated away, in a scratch copy):
+  - `/api/sync` counts a request against its limiter only after the token check. With
+    the limiter moved above it: `a token-less request was answered with something other
+    than 401: expected Set{ 401, 429 } to deeply equal Set{ 401 }`.
+    `tests/sync-rate-limit-after-auth.test.ts`.
+  - `use-landmarker` clears its pending creation only if it is still its own. With the
+    check made unconditional: `another creation started beside the one still in flight:
+    expected 3 to be 2`. `tests/landmarker-superseded-pending.test.ts`.
+
+  A three-lens review found no blocker, two should-fix items and four nits, all taken:
+  the untouched-draft check missed the look's draft when this tab's scan flags nothing
+  (`hintFor: ""`) or pressed its own hint, so a look still wiped the resumed answers in
+  those cases; four resume cases were added, including the two the review's mutations
+  left unpinned (a typed draft with no hint to mark, and a draft whose hinted chips were
+  unpressed); two comments were reworded to claims the code and the repo back; and this
+  entry separates the pins from the fixes and backs the tests' cycle 120 attributions.
+
+  *Gates:* on `8217e65` before any change, vitest `149 passed (149) / 1269 passed (1269)`.
+  On the code-final tree: `npm run smoke` gives `Test Files 153 passed (153) / Tests
+  1284 passed (1284)`, **369 passed (12.1m)**, `Ran 158 tests` **OK** and **Smoke test
+  passed.** tsc gives **13**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. No port
+  in 3100–3109 was listening before the run. Only this gate line changed after it, and
+  vitest was rerun on the result.
+  Rotation: the cycle 117 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 116.

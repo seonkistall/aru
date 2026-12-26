@@ -3,7 +3,7 @@ import { getProductUses, recordProductUse } from "@/lib/store";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 
 function installStorage(seed: unknown[] = []) {
-  const data = new Map([[DEVICE_DATA_KEY.purchases, JSON.stringify(seed)]]);
+  const data = new Map<string, string>([[DEVICE_DATA_KEY.purchases, JSON.stringify(seed)]]);
   vi.stubGlobal("window", {});
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => data.get(key) ?? null,

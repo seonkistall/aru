@@ -467,7 +467,7 @@ used externally as if they proved purchases, efficacy or failure prevention.
 
 | Area | Technology | Why |
 |---|---|---|
-| Web | Next.js 16.2.9 App Router, React 19.2.4, TypeScript | Mobile Web/PWA and server routes in one repository |
+| Web | Next.js 16.4.6 App Router, React 19.2.4, TypeScript | Mobile Web/PWA and server routes in one repository |
 | UI | Tailwind CSS 4, CSS design tokens | Consistent handling of small screens and multilingual states |
 | Vision | MediaPipe Tasks Vision 0.10.35 | Face landmarks and ROI computation in the browser |
 | Data | Supabase JS 2.108.2, Postgres, private Storage | Server-only operational data and pilot crops |

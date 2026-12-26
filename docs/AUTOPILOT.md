@@ -2076,9 +2076,11 @@ up rather than rediscover them.
   so it is the owner's: a short row note for search links, or hiding Global search while
   the flag is on.
 
-- [ ] **2026-10-16 — the 180-day server retention of research crops is stated but not
+- [~] **2026-10-16 — the 180-day server retention of research crops is stated but not
   implemented (cycle 122 hunt, rejected as unreachable today; must land before
-  2026-12-27).** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
+  2026-12-27).** **Partly actioned 2026-12-26 (cycle 123): `/api/sync` no longer uploads
+  a crop past its retention, and its dry run counts them. Still open, and still the
+  owner's: deleting crops the server already holds past `retention_until`.** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
   data is kept 180 days by default. `/api/sync` writes `retention_until` on each crop row
   and nothing reads it: no job deletes expired rows or storage objects, and `/api/sync`
   uploads a crop already past its retention. The crop feature's schema version is dated
@@ -2420,6 +2422,90 @@ The last three cycles in full, which is what stops a cycle redoing last night's 
 Everything older is in [`docs/autopilot-changelog.md`](autopilot-changelog.md),
 unchanged and complete — a cycle does not need to read it to do a cycle.
 
+- 2026-12-26 (cycle 123) — **The first cycle in 71 days: the last merge was cycle 122 on
+  2026-10-16, and why the routine delivered nothing in between is not visible from this
+  session (it reads enabled, unsuspended, last fired today). Two things the gap made
+  urgent were fixed: the crop-retention item cycle 122 filed for "before 2026-12-27", and
+  a pinned Next.js 16.2.9 that `npm audit` now lists with critical advisories. The upgrade
+  turned up two latent test problems, both fixed.** The cycle ran in a fresh container:
+  `npm ci` (18 s), Chromium 1243 at `chrome-linux64`, Python 3.13.18. Baseline on
+  `2ae82e4` before any change: vitest `155 passed (155) / 1295 passed (1295)`, `Ran 176
+  tests` **OK**, tsc **13**, eslint `✖ 2 problems (0 errors, 2 warnings)`.
+
+  **Fixed:**
+  - `/api/sync` uploaded a research crop already past the retention `/privacy` states
+    (`SUPABASE_CROP_RETENTION_DAYS` from capture, default 180): it wrote `retention_until`
+    and nothing read it, and `/ops` re-sends every crop the device holds. It now skips
+    such a crop before the upload, says so in a warning, and the dry run counts the crops
+    it will skip; an unset, blank, non-numeric or overflowing value falls back to 180
+    instead of turning the check off. Deleting crops the server already holds past their
+    date is still not done (the cycle 122 item, now narrowed to that).
+    `tests/sync-crop-retention.regression-60.test.ts`. Three older sync tests used a fixed
+    crop date of 2026-10-03 that this skip would have turned red on 2027-04-01; they now
+    use a crop an hour old.
+  - **Next.js 16.2.9 → 16.4.6** (and `eslint-config-next`), the last 16.4 patch
+    (2026-11-09); every advisory `npm audit` listed for `next` is closed by 16.4.5, among
+    them a Middleware/Proxy bypass (`proxy.ts` puts Basic auth in front of `/ops`,
+    `/pilot` and `/eval`) and remote code execution in the Image Optimization API. `sharp`
+    moved to 0.35.6 with it, and the `postcss` override was raised from `^8.5.10` to
+    `^8.5.23`, because the old floor held `next`'s own patched pin down to 8.5.19.
+    `baseline-browser-mapping`, the last production advisory, moved from 2.10.40 to
+    2.11.46 in the lockfile only (in range for both packages that use it). The lockfile
+    was regenerated from the base lockfile with npm 11.21.3, which keeps its 44 `libc`
+    annotations; only the upgraded packages and their patched dependencies changed. `npm
+    audit --omit=dev`: **7 vulnerabilities (3 moderate, 3 high, 1 critical)** before,
+    **found 0 vulnerabilities** after. With dev dependencies: **23 vulnerabilities (13
+    moderate, 7 high, 3 critical)** before, **16 vulnerabilities (10 moderate, 4 high, 2
+    critical)** after; the two critical ones are Windows-only command injection in dev
+    tooling (`cross-spawn`, and `launch-editor` under `vite`), not shipped.
+  - Next 16.4.6's `next build` type-checks the test files, and the 13 tsc errors the gates
+    had carried as a baseline (all in tests) failed it, as they would a Vercel deploy.
+    Each was a type-only fix (a no-op `/s` flag on a regex with no `.`, a
+    `HTMLVideoElement` annotation, a `Map<string, string>`, a guard on a nullable region).
+    tsc is now **0**.
+  - The Hangul sweep's "did this page render" floor counted every text node in `<body>`,
+    including the RSC payload Next inlines as `<script>` text. Next 16.4.6 splits that
+    payload into fewer blocks, so `/checkin not yet due` went from 17 counted text nodes
+    to 13, the same 10 of them outside `<script>` both times, and fell under its floor of
+    15 in en/ja/zh/ar (16.2.9 in the same container: 17, passing). The count now skips
+    text in script, style, noscript, template and title, the tags the Hangul check already
+    skipped. Measured that way in all four locales (every locale gave the same count),
+    eight floors were above what the page renders (a not-found page renders 5 text nodes
+    against a floor of 8 that only script text had been clearing). Every floor above the
+    measured count less max(1, round(10%)) was lowered to exactly that: those eight, four
+    more that would otherwise have sat at zero margin, and two within one or two nodes;
+    the rest were already below it.
+
+  A two-round review. The first (two lenses: the retention change and its tests; the
+  upgrade) found no blocker, **1** should-fix item and **5** nits, all taken: the
+  `postcss` override held `next`'s own patched pin down to 8.5.19; the lockfile npm 10
+  wrote had dropped its 44 `libc` annotations (regenerated with npm 11.21.3); the READMEs
+  still said 16.2.9; a malformed `SUPABASE_CROP_RETENTION_DAYS` turned the skip off; the
+  dry run did not report expired crops; and the three edited sync tests failed at a 1-day
+  retention. The second (two lenses) found **1** should-fix item and **7** nits, all
+  taken: four untouched sweep floors sat at zero margin after the counting change, so the
+  rule now covers every state; the dry-run count included crops the upload skips earlier
+  for another reason; a blank or overflowing retention value still slipped past the
+  fallback; the sweep's comments claimed more than the code (visibility, tag case, an
+  unsaved 16.2.9 count, two older counts); `AGENTS.md` still said 16.2.9; and the last
+  production advisory could be closed in the lockfile alone. Smoke failed four times
+  before it passed, each fixed rather than retried: `next build` type-checked the test
+  files; four Hangul-sweep renders fell under their floor;
+  `tests/dependency-security.test.ts` pinned the old override string (updated, with the
+  reason); and orphaned `next-server` processes from a run stopped mid-way held port 3102.
+  This container has neither `ss` nor `netstat`, so the pre-run port check the earlier
+  runs printed as clear was not checking anything; ports are now probed with curl.
+
+  *Gates:* on `2ae82e4` before any change, vitest `155 passed (155) / 1295 passed (1295)`.
+  On the code-final tree: `npm run smoke` gives `Test Files 156 passed (156) / Tests 1302
+  passed (1302)`, **369 passed (9.7m)**, `Ran 176 tests` **OK** and **Smoke test passed.**
+  tsc gives **0**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in
+  3100–3109 refused a curl connection before the run, and smoke printed `ok port 3102
+  free` and `ok port 3104 free`. Only docs changed after it (this entry, the rotation
+  and the cycle 122 item), and vitest was rerun on the result.
+  Rotation: the cycle 120 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 119.
+
 - 2026-10-16 (cycle 122) — **A ninth hunt, on what the app and its store pack SAY against
   what the code DOES: the privacy page and the Play Data safety worksheet against every
   byte that leaves the device, the merchant-link disclosure on every surface, and the Play
@@ -2577,61 +2663,3 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   was rerun on the result.
   Rotation: the cycle 118 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 117.
-
-- 2026-10-15 (cycle 120) — **A seventh hunt, by method rather than by area (metrics
-  checked against reference implementations, property fuzzing of `recommend()` and of
-  the reading pipeline, and mutation of production guards): six findings confirmed: three
-  defects fixed, two unpinned guards pinned, one filed.** Four finders, each needing a repro it ran itself, and a skeptic per
-  finding. **14** agents, **10** findings, **6** survived, **4** rejected (a sub-5-person
-  trainer split and an unread manifest minimum that no real export reaches, the 120-crop
-  device cap that AGENTS.md documents, and a red spot the redness trim discards by its
-  documented design). What held: QWK, MAE, accuracy and quantiles agreed with
-  pure-Python references on every generated case; `recommend()` kept every invariant the
-  fuzz checked over **1,378,400** calls (the one contradiction below came from listing
-  every routine sentence it can show); the reading pipeline stayed finite and
-  order-independent on synthetic and degenerate frames; and of **12** guard mutations,
-  **5** were killed by vitest, **3** are pinned by e2e specs, **1** guards an input no
-  caller sends, and **3** are the findings below.
-
-  **Fixed, each with a test that fails on `8217e65`:**
-  - The fresh-tab resume kept a draft `/survey` had written on a mere look, and `/survey`
-    then applied it over the resumed survey: the submitted concerns and avoid list were
-    cleared and the saved scan's hint pressed again. An untouched draft (every answer
-    field empty, no hint) is now replaced or removed; a typed draft is left alone.
-    `tests/fresh-tab-resume.test.ts`.
-  - The routine's evening cleanse took its "더 꼼꼼하게" title from the skin type alone
-    while its why fell through to the gentle redness sentence, so 복합성 + 붉은기 read
-    "cleanse more thoroughly" beside "the evening cleanse stays gentle". The why now
-    follows the title's branch with an existing sentence.
-    `tests/routine-pm-cleanse-why.test.ts`.
-  - `/ops`'s ML readiness gate counted the pilot roster (any note, planned and excluded
-    included) as participants linked to crops; it now counts the distinct participants
-    on the stored crops. The roster tile is unchanged.
-    `tests/ops-readiness-linked-participants.test.ts`.
-
-  **Pinned, guards that already held but no test caught** (these pass on `8217e65` and
-  fail only with the guard mutated away, in a scratch copy):
-  - `/api/sync` counts a request against its limiter only after the token check. With
-    the limiter moved above it: `a token-less request was answered with something other
-    than 401: expected Set{ 401, 429 } to deeply equal Set{ 401 }`.
-    `tests/sync-rate-limit-after-auth.test.ts`.
-  - `use-landmarker` clears its pending creation only if it is still its own. With the
-    check made unconditional: `another creation started beside the one still in flight:
-    expected 3 to be 2`. `tests/landmarker-superseded-pending.test.ts`.
-
-  A three-lens review found no blocker, two should-fix items and four nits, all taken:
-  the untouched-draft check missed the look's draft when this tab's scan flags nothing
-  (`hintFor: ""`) or pressed its own hint, so a look still wiped the resumed answers in
-  those cases; four resume cases were added, including the two the review's mutations
-  left unpinned (a typed draft with no hint to mark, and a draft whose hinted chips were
-  unpressed); two comments were reworded to claims the code and the repo back; and this
-  entry separates the pins from the fixes and backs the tests' cycle 120 attributions.
-
-  *Gates:* on `8217e65` before any change, vitest `149 passed (149) / 1269 passed (1269)`.
-  On the code-final tree: `npm run smoke` gives `Test Files 153 passed (153) / Tests
-  1284 passed (1284)`, **369 passed (12.1m)**, `Ran 158 tests` **OK** and **Smoke test
-  passed.** tsc gives **13**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. No port
-  in 3100–3109 was listening before the run. Only this gate line changed after it, and
-  vitest was rerun on the result.
-  Rotation: the cycle 117 entry moved verbatim to the end of
-  `docs/autopilot-changelog.md`, after cycle 116.
