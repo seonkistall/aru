@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
+import { fontsReady } from "./support/fonts";
 
 // Regression: ISSUE-001 — the check-in home link rendered at 22×22px.
 // Found by product QA on 2026-07-19.
@@ -53,6 +54,7 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
     // buying it again (2), plus the save button. Asserted so a card that stopped rendering cannot pass by emptiness.
     await expect(pills).toHaveCount(8);
 
+    await fontsReady(page);
     const undersized = await page.evaluate(() => {
       const bad: string[] = [];
       document.querySelectorAll("main button, main a").forEach((el) => {
@@ -105,6 +107,7 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
     await expect(page.locator('main a[href="/log"]')).toBeVisible();
     await expect(page.locator('main a[href="/report"]')).toBeVisible();
 
+    await fontsReady(page);
     const undersized = await page.evaluate(() => {
       const bad: string[] = [];
       document.querySelectorAll("header a, header button, main a, main button").forEach((el) => {

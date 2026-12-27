@@ -3,6 +3,7 @@ import { AXES } from "@/lib/texture-copy";
 import { CATEGORIES } from "@/lib/survey-start";
 import { textureType } from "@/lib/texture-type";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: on `/report` two blocks positioned themselves with the PHYSICAL
@@ -56,6 +57,7 @@ async function openReport(browser: Browser, lang: Lang, survey: object = SURVEY)
   await page.goto("/report");
   await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
   await expect(page.getByTestId("type-reveal")).toBeVisible();
+  await fontsReady(page);
   return { context, page };
 }
 

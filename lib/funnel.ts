@@ -1,4 +1,5 @@
 import { DEVICE_DATA_KEY } from "./device-data";
+import { dropDeleted } from "./session-store";
 
 // Privacy-clean funnel analytics. First-party, on-device only: events live in
 // localStorage and leave the device solely through the gated /api/sync pipeline
@@ -15,8 +16,9 @@ export type FunnelEventKind =
   // an older mood link (#m=NNN on the landing page). Read client-side from the address
   // that is already open — no new network call and nothing extra leaves the device.
   | "share_landed"
-  // The landing page itself. Nothing was recorded here at all, so "arrived at ARU"
-  // had no count and every ratio below started somewhere further down the page.
+  // The landing page itself, or its copy written for one language (/t/{lang}). Nothing was
+  // recorded here at all, so "arrived at ARU" had no count and every ratio below started
+  // somewhere further down the page.
   | "home_viewed"
   // /scan mount, as distinct from scan_started (the shutter). The gap between them
   // is where a camera permission denial lives, which was previously invisible:
@@ -87,6 +89,8 @@ function visitorId(): string {
 // Resets per tab session (sessionStorage) — the unit the funnel ratios count.
 function sessionId(): string {
   if (typeof window === "undefined") return "server";
+  // A session from before a deletion would tie the visitor id made since to the old one.
+  dropDeleted();
   let id = sessionStorage.getItem(SESSION_KEY);
   if (!id) {
     id = uid();
@@ -269,14 +273,13 @@ export type FunnelSummary = {
   // that raw step could claim more conversions than there were scans.
   scanCommerceSessions: number;
   surveyCompletion: number; // completed-survey sessions / survey-viewed sessions
-  shareRate: number; // share clicks / completed scans
-  // Share arrivals that also reached a capture. The denominator is share
+  shareRate: number; // sessions that shared a result / sessions that saw their picks
+  // Share arrivals that finished the test or a photo. The denominator is share
   // ARRIVALS, not all sessions: this is the receiving half of the only organic
   // acquisition loop the product has, and shareRate alone gives it no denominator.
-  // Two caveats before anyone reads this as a viral coefficient: `scan_started`
-  // fires at the shutter, not on /scan entry, so this counts arrivals that got as
-  // far as capturing; and the sets are unordered, so a sender who opens their own
-  // link in a new tab (a fresh sessionId) counts as an arrival.
+  // One caveat before anyone reads this as a viral coefficient: the sets are
+  // unordered, so a sender who opens their own link in a new tab (a fresh
+  // sessionId) counts as an arrival.
   viralActivation: number;
   // Sessions that opened /scan and reached the shutter. The camera step was the
   // funnel's own anchor, so everything it lost before the shutter — permission
@@ -344,17 +347,19 @@ export function summarizeFunnel(events: FunnelCountable[] = getFunnelEvents()): 
     steps[kind] = set.size;
   }
 
-  // Both ratios are conditioned on sessions that completed a scan, so the
-  // numerator must be the subset of that step's sessions which ALSO completed a
-  // scan — commerce/share can fire on survey-only paths with no scan_completed,
-  // which would otherwise push the ratio above 1.0.
+  // Conditioned on sessions that completed a scan, so the numerator must be the
+  // subset of that step's sessions which ALSO completed a scan — commerce can fire
+  // on survey-only paths with no scan_completed, which would otherwise push the
+  // ratio above 1.0.
   const completedSet = reachedSets.scan_completed;
   const withinCompleted = (kind: FunnelEventKind) => [...reachedSets[kind]].filter((id) => completedSet.has(id)).length;
   const ratio = (num: number) => (completedSet.size ? num / completedSet.size : 0);
   const surveyViewedSet = reachedSets.survey_viewed;
   const completedAfterView = [...reachedSets.survey_completed].filter((id) => surveyViewedSet.has(id)).length;
   const landedSet = reachedSets.share_landed;
-  const landedThenScanned = [...reachedSets.scan_started].filter((id) => landedSet.has(id)).length;
+  // A friend's link leads to the test, and the photo is optional, so finishing either one
+  // counts. Counting captures alone reported 0% for a visitor who took the test and shared.
+  const landedThenActed = [...landedSet].filter((id) => reachedSets.survey_completed.has(id) || reachedSets.scan_completed.has(id)).length;
   // Conditioned on scan_opened for the same reason the ratios above are conditioned
   // on scan_completed: scan_started can exist without it in a log recorded before
   // scan_opened was fired at all, and an unconditioned numerator would read >1.
@@ -366,6 +371,8 @@ export function summarizeFunnel(events: FunnelCountable[] = getFunnelEvents()): 
   // numerator would read >1 on a log where those outnumber the reco views.
   const recoViewedSet = reachedSets.reco_viewed;
   const clickedWithinReco = [...reachedSets.commerce_clicked].filter((id) => recoViewedSet.has(id)).length;
+  // The share button is on the result, with a photo or without one.
+  const sharedWithinReco = [...reachedSets.share_clicked].filter((id) => recoViewedSet.has(id)).length;
   const scanCommerceSessions = withinCompleted("commerce_clicked");
 
   return {
@@ -375,8 +382,8 @@ export function summarizeFunnel(events: FunnelCountable[] = getFunnelEvents()): 
     failurePreventionConversion: ratio(scanCommerceSessions),
     scanCommerceSessions,
     surveyCompletion: surveyViewedSet.size ? completedAfterView / surveyViewedSet.size : 0,
-    shareRate: ratio(withinCompleted("share_clicked")),
-    viralActivation: landedSet.size ? landedThenScanned / landedSet.size : 0,
+    shareRate: recoViewedSet.size ? sharedWithinReco / recoViewedSet.size : 0,
+    viralActivation: landedSet.size ? landedThenActed / landedSet.size : 0,
     captureStart: ofOpened(withinOpened("scan_started")),
     cameraBlockRate: ofOpened(withinOpened("camera_blocked")),
     recoCommerceRate: recoViewedSet.size ? clickedWithinReco / recoViewedSet.size : 0,
@@ -430,7 +437,10 @@ export function funnelDropoff(events: FunnelCountable[] = getFunnelEvents()): Fu
   let running: Set<string> | null = null;
   let prevCount = start;
   return STAGE_ORDER.map((stage, index) => {
-    const set = index === 0 ? anchor : sessionsFor(stage.kind);
+    // Someone who already has a result goes from the photo straight to it, without a new
+    // survey_completed. Seeing the picks means the answers were there.
+    const answered = stage.kind === "survey_completed" ? [...sessionsFor("reco_viewed")] : [];
+    const set = index === 0 ? anchor : new Set([...sessionsFor(stage.kind), ...answered]);
     running = running === null ? set : new Set([...running].filter((id) => set.has(id)));
     const count = running.size;
     const result: FunnelStage = {

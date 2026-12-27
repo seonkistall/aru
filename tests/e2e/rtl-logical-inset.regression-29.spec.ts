@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: the third RTL pass. Cycle 34 swept `/report`, `/care` and
@@ -127,6 +128,7 @@ async function open(
   const page = await context.newPage();
   await page.goto(path);
   await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+  await fontsReady(page);
   return { context, page };
 }
 

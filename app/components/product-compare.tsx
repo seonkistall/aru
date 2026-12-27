@@ -11,7 +11,7 @@ export function ProductCompare({ picks, avoiding }: { picks: Recommendation[]; a
 
   const rows: { label: string; render: (p: Recommendation) => React.ReactNode }[] = [
     {
-      label: t("예산대"),
+      label: t("정가"),
       render: (p) => <span style={{ fontWeight: 800, color: "var(--ink)" }}>{t(budgetBand(p.sku.price))}</span>,
     },
     {
@@ -36,7 +36,7 @@ export function ProductCompare({ picks, avoiding }: { picks: Recommendation[]; a
       label: t("피하고 싶은 성분"),
       render: (p) =>
         p.avoidedClear ? (
-          <span style={{ color: "var(--success)", fontWeight: 700 }}>{t("✓ 없음")}</span>
+          <span style={{ color: "var(--success)", fontWeight: 700 }}>{t("✓ 제외")}</span>
         ) : (
           <span style={{ color: "var(--text-muted)" }}>{t("전성분 확인 필요")}</span>
         ),

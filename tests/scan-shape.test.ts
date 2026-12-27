@@ -126,7 +126,8 @@ describe("the saved record, which is what /report and /care fall back to in a fr
       [DEVICE_DATA_KEY.lastResult]: JSON.stringify({ survey: SURVEY, scan: GOOD, reads: null, ts: 1 }),
     });
     const saved = loadLastResult();
-    expect(saved?.scan).toEqual(GOOD);
+    // Dated by the record: this reading is from before a scan kept its own time.
+    expect(saved?.scan).toEqual({ ...GOOD, ts: 1 });
     expect(recommend(saved!.survey, saved!.scan).scanApplied).toBe(true);
   });
 

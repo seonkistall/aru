@@ -4,8 +4,8 @@ import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { finishQuiz } from "./support/quiz";
 
 /**
- * /t/<language>/<type>: what someone sees when a friend sends their result, and the only
- * pages with an address per language. Whoever opens one has never heard of ARU, so it has
+ * /t/<language>/<type>: what someone sees when a friend sends their result. With their
+ * parent /t/<language>, the only pages with an address per language. Whoever opens one has never heard of ARU, so it has
  * to read correctly without JavaScript, in the language of its address.
  */
 const HTML_LANG = { ko: "ko", en: "en", ja: "ja", zh: "zh-Hans", ar: "ar" } as const;
@@ -37,7 +37,35 @@ test.describe("without JavaScript", () => {
   }
 });
 
+test.describe("the entry page of a language, without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  for (const [lang, tag] of Object.entries(HTML_LANG)) {
+    test(`/t/${lang} asks the question in ${lang} and leads to the test and the eight types`, async ({ page }) => {
+      await page.goto(`/t/${lang}`);
+      const main = page.locator("main");
+      await expect(main).toHaveAttribute("lang", tag);
+      await expect(main).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
+      const title = tIn(lang as keyof typeof HTML_LANG, "내 피부는 어떤 제형일까?");
+      await expect(main.getByRole("heading", { level: 1 })).toHaveText(title);
+      await expect(page).toHaveTitle(`${title} | ARU`);
+      if (lang !== "ko") expect(await main.innerText()).not.toMatch(/[가-힣]/);
+      await expect(main.locator('[data-primary-action="quiz"]')).toHaveAttribute("href", "/survey");
+      const types = await main.locator(`a[href^="/t/${lang}/"]`).evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+      expect(types).toEqual(Object.keys(TEXTURE_COPY).map((key) => `/t/${lang}/${key}`));
+    });
+  }
+});
+
+test("a language picked in the menu on an entry page moves to that language's address", async ({ page }) => {
+  await page.goto("/t/ko");
+  await page.getByRole("button", { name: "Language" }).click();
+  await page.getByRole("option", { name: "日本語" }).click();
+  await page.waitForURL("**/t/ja");
+  await expect(page.locator("main")).toHaveAttribute("lang", "ja");
+});
+
 test("a type or a language that does not exist is a 404", async ({ page }) => {
+  expect((await page.goto("/t/fr"))?.status()).toBe(404);
   expect((await page.goto("/t/en/lava"))?.status()).toBe(404);
   expect((await page.goto("/t/fr/dew"))?.status()).toBe(404);
 });

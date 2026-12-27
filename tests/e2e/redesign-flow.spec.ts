@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectQuizStep, finishQuiz, openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Paths through the redesigned screens that a review of the finished build found broken:
@@ -258,6 +259,7 @@ test.describe("a shared type page", () => {
       });
       await page.goto("/t/ja/balm?via=friend");
       const button = page.locator("main a.btn-ink").first();
+      await fontsReady(page);
       const before = (await button.boundingBox())!.y;
       await page.waitForFunction(() => sessionStorage.getItem("aru_friend_type_v1") !== null);
       await page.waitForTimeout(300);
@@ -288,6 +290,7 @@ test("the fixed bar never covers the control that has focus", async ({ page }) =
   for (const [path, tab] of [["/report", 0], ["/report", 1], ["/report", 2], ["/log", null]] as const) {
     await page.goto(path);
     if (tab) await openReportTab(page, tab);
+    await fontsReady(page);
     const covered = await page.evaluate(async () => {
       const out: string[] = [];
       const top = document.querySelector(".tabbar")!.getBoundingClientRect().top;

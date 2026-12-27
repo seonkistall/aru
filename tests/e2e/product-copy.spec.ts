@@ -7,6 +7,7 @@ import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { textureType } from "@/lib/texture-type";
 import type { Survey } from "@/lib/recommend";
 import { expectQuizStep, openReportTab, quizAction } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * What each consumer screen says, read off the rendered page in every language.
@@ -397,6 +398,7 @@ for (const lang of LANGS) {
     await expect(sentence(page, text("2주·4주 루틴 확인 메일을 중단해요."))).toBeVisible();
     await expect(page.getByRole("button", { name: text("이메일 알림 해지하기"), exact: true })).toBeDisabled();
     await expect(sentence(page, text("이 링크는 사용할 수 없거나 유효 기간이 지났어요."))).toBeVisible();
+    await fontsReady(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 }

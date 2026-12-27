@@ -90,7 +90,7 @@ describe("every device-store read is shape-guarded", () => {
 
   it("the localStorage mirror guards both, in lib/last-result.ts", () => {
     const src = readSrc("lib/last-result.ts");
-    expect(src).toMatch(/scan: isScanReads\(record\.scan\) \? record\.scan : null/);
+    expect(src).toMatch(/scan: isScanReads\(record\.scan\) \? \{ \.\.\.record\.scan, ts: .+ \} : null/);
     expect(src).toMatch(/reads: isSkinReads\(record\.reads\) \? record\.reads : null/);
   });
 });

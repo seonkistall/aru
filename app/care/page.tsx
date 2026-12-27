@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { careSummary, clinicLinks, productSearchLinks, type CareLink } from "@/lib/care";
 import type { CommerceLink } from "@/lib/commerce";
 import { orderedShopLinks, shopLinkLabel } from "@/lib/shop-link";
-import { isSurvey, recommend, type RecoResult, type ScanReads, type Survey } from "@/lib/recommend";
+import { inline, isSurvey, recommend, type RecoResult, type ScanReads, type Survey } from "@/lib/recommend";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { createTapGuard } from "@/lib/tap-guard";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
@@ -14,6 +14,7 @@ import { resumeLastResult } from "@/lib/resume-last-result";
 import { recordCareIntent } from "@/lib/store";
 import type { SkinReads } from "@/lib/skin";
 import { budgetBand, type Sku } from "@/lib/skus";
+import { offeredBudget } from "@/lib/survey-start";
 import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { textureType } from "@/lib/texture-type";
 import { PackName } from "@/app/components/pack-name";
@@ -24,6 +25,7 @@ import { t, useLanguage } from "@/lib/i18n";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet, sessionSet } from "@/lib/session-store";
 import { jumpTo } from "@/lib/page-nav";
+import { webFontReady } from "@/lib/web-font";
 
 // The sessionStorage read below has to happen after mount (reading it during
 // render is an SSR hydration mismatch), but it must not happen after a PAINT: the
@@ -62,16 +64,13 @@ type CareView = { survey: Survey; scan: ScanReads; reads: SkinReads | null; resu
 
 function loadCareView(): CareView | null {
   if (typeof window === "undefined") return null;
-  let raw = sessionGet(DEVICE_DATA_KEY.survey);
-  if (!raw) {
-    // Returning visitor in a fresh tab (no sessionStorage): fall back to the
-    // saved result, mirroring /report, so report's care CTA doesn't dead-end.
-    // Through the session, as /report does, so a scan taken in this tab wins
-    // over the saved reading (`lib/resume-last-result.ts`).
-    if (!resumeLastResult()) return null;
-    raw = sessionGet(DEVICE_DATA_KEY.survey);
-    if (!raw) return null;
-  }
+  // Returning visitor in a fresh tab (no sessionStorage): fall back to the
+  // saved result, mirroring /report, so report's care CTA doesn't dead-end.
+  // Through the session, as /report does, so a scan taken in this tab wins
+  // over the saved reading (`lib/resume-last-result.ts`).
+  if (!resumeLastResult()) return null;
+  const raw = sessionGet(DEVICE_DATA_KEY.survey);
+  if (!raw) return null;
 
   let parsed: unknown;
   try {
@@ -84,7 +83,7 @@ function loadCareView(): CareView | null {
   // inside this mount effect — app/error.tsx then takes the page, commerce links and
   // all. Falling through to null lands on the path this page already has for "no survey".
   if (!isSurvey(parsed)) return null;
-  const survey: Survey = parsed;
+  const survey: Survey = { ...parsed, budget: offeredBudget(parsed.budget) };
   let scan: ScanReads = null;
   let reads: SkinReads | null = null;
   try {
@@ -178,7 +177,7 @@ export default function CarePage() {
     };
     measure();
     // Once more when the web font has arrived, which can move a line.
-    void document.fonts?.ready.then(measure);
+    void webFontReady().then(measure);
     // Width only: a phone's address bar folding away changes the height mid-scroll, and the
     // picture must not grow under the reader's thumb.
     let width = window.innerWidth;
@@ -278,7 +277,7 @@ export default function CarePage() {
               <h2 id={nameId} className="d3" style={{ marginTop: 1 }}>{t(sku.name)}</h2>
               <PackName sku={sku} />
               <p className="small" style={{ marginTop: 3 }}>
-                {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t(budgetBand(sku.price))].filter(Boolean).join(" · ")}
+                {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t("정가 {price}", { price: inline(budgetBand(sku.price)) })].filter(Boolean).join(" · ")}
               </p>
               <p style={{ margin: "10px 0 0", fontSize: 15.5, lineHeight: 1.55, color: "var(--ink-soft)" }}>{t(pick.reason)}</p>
               {pick.watchOut && <p style={{ margin: "8px 0 0", fontSize: 14, lineHeight: 1.5, color: "var(--alert)" }}>{t(pick.watchOut)}</p>}

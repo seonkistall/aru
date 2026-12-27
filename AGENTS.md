@@ -93,8 +93,9 @@ Product reasons (written by `reasonFor()` in `lib/recommend.ts`, with no LLM sin
 Survey + scan results live in `sessionStorage`, **not URL params**:
 ```typescript
 // User navigates /scan → /survey → /report
-// All context persists in sessionStorage
-// Page refresh clears everything (intended)
+// Read and write through sessionGet/sessionSet (lib/session-store.ts): after "delete
+// everything" in another tab they return nothing of what this tab held
+// The last result is mirrored to localStorage; lib/last-result.ts decides which copy wins
 ```
 
 ### 7. **Feature Extraction from Fixed Landmarks**
@@ -196,6 +197,7 @@ BACKEND API:
   /api/reengage/* → Reminder subscribe / unsubscribe / scheduled run
 
 OTHER CONSUMER ROUTES:
+  /t/<lang>        → 5 server-rendered entry pages to the test, one per language
   /t/<lang>/<type> → 40 server-rendered type pages, one URL per language
   /reco           → Legacy recommendation path, redirects to /report
   /unsubscribe    → Signed reminder opt-out

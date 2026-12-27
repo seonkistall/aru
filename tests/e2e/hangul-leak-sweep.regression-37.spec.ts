@@ -405,7 +405,7 @@ async function settle(page: import("@playwright/test").Page, minNodes: number, l
           return false;
         }
         if (expected !== null && document.documentElement.lang !== expected) return false;
-        if (document.fonts.status !== "loaded") return false;
+        if (document.fonts.size === 0 || document.fonts.status !== "loaded") return false;
         return n >= (min as number) && now - seen.since >= (quiet as number);
       },
       [lang ?? null, minNodes, SETTLE_QUIET_MS] as const,

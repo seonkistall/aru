@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
-import { friendType, rememberFriendType, SHELF_STEPS, sharedShelf, typePath, typeShareUrl } from "@/lib/share-type";
+import { friendType, friendTypeFromLink, rememberFriendType, SHELF_STEPS, sharedShelf, typePath, typeShareUrl } from "@/lib/share-type";
 import { clearSessionFallback, sessionSet } from "@/lib/session-store";
 import { axesOf, TEXTURE_KEYS } from "@/lib/texture-type";
 
@@ -11,6 +11,16 @@ describe("a shared type link", () => {
     expect(url.pathname).toBe("/t/ko/balm");
     expect([...url.searchParams]).toEqual([["via", "friend"]]);
     expect(url.hash).toBe("");
+  });
+});
+
+describe("the page a visitor came from", () => {
+  const HOME = "https://example.test";
+  it("names a friend's type only for a type page of this site opened from a friend's link", () => {
+    expect(friendTypeFromLink(typeShareUrl("ja", "dew", HOME), HOME)).toBe("dew");
+    for (const other of ["", "not a url", `${HOME}/t/ko/dew`, `${HOME}/t/ko?via=friend`, `${HOME}/t/ko/nope?via=friend`, `${HOME}/report?via=friend`, typeShareUrl("ko", "dew", "https://elsewhere.test")]) {
+      expect(friendTypeFromLink(other, HOME), other).toBeNull();
+    }
   });
 });
 

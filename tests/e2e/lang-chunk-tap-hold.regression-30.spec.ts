@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
 import { finishQuiz, openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: a tap during the English interval was thrown away.
@@ -317,6 +318,7 @@ test("a language switch on /report keeps the picks step and its links", async ({
     // The step survived the remount, and so did the links it carries.
     await expect(page.locator('[role="tab"]').nth(1)).toHaveAttribute("aria-selected", "true");
     await expect(shopLinks).toHaveCount(linksBefore);
+    await fontsReady(page);
     const box = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,

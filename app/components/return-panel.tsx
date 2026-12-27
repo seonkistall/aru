@@ -4,21 +4,31 @@
 // first-visit hero, so the way back in is the first thing on the screen.
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { currentType } from "@/lib/current-type";
 import type { LastResult } from "@/lib/last-result";
-import { getSkinLog, loggedThisWeek, weekTexture, type SkinLogEntry } from "@/lib/skin-log";
+import { getSkinLog, loggedThisWeek, weekTexture, withCurrentType } from "@/lib/skin-log";
 import { textureType } from "@/lib/texture-type";
 import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { TextureImage, texBg } from "./texture-image";
+import { useOnReturn } from "@/app/use-on-return";
 import { t } from "@/lib/i18n/core";
 
 export function ReturnPanel({ last }: { last: LastResult }) {
-  const [thisWeek, setThisWeek] = useState<SkinLogEntry | null | undefined>(undefined);
+  // The type /report and /log go by, which counts a photo taken in this tab.
+  const read = () => {
+    const type = currentType() ?? textureType(last.survey, last.scan).key;
+    return { type, thisWeek: loggedThisWeek(withCurrentType(getSkinLog(), Date.now(), type), Date.now()) };
+  };
+  const [week, setWeek] = useState(read);
   useEffect(() => {
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
-    setThisWeek(loggedThisWeek(getSkinLog(), Date.now()));
-  }, []);
+    setWeek(read());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the saved result changes
+  }, [last]);
+  // An installed app opens here and can be left open for weeks.
+  useOnReturn(() => setWeek(read()));
 
-  const type = textureType(last.survey, last.scan).key;
+  const { type, thisWeek } = week;
   const shown = thisWeek ? weekTexture(thisWeek) : type;
   return (
     <section data-testid="return-banner" className="under-header" style={{ background: texBg(shown), overflow: "hidden" }}>

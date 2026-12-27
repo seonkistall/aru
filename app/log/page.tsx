@@ -6,13 +6,16 @@ import { CheckIcon, CloseIcon } from "@/app/components/brand";
 import { TextureImage, texBg } from "@/app/components/texture-image";
 import { WeekChart, type StartMark } from "@/app/components/week-chart";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
+import { useOnReturn } from "@/app/use-on-return";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { checkinAnswered, checkinRound } from "@/lib/checkin-round";
 import { currentType } from "@/lib/current-type";
+import { halfLog, keepHalfLog, type HalfAnswers } from "@/lib/half-log";
 import { getLang, t } from "@/lib/i18n/core";
 import {
   addShelfItem,
   aroundStart,
+  chartWeeks,
   getShelf,
   getSkinLog,
   loggedThisWeek,
@@ -20,8 +23,9 @@ import {
   saveSkinLog,
   SHELF_NAME_MAX,
   weeklyReminderIcs,
-  weekSpan,
+  weekStart,
   weekTexture,
+  withCurrentType,
   type LogLevel,
   type SkinLogEntry,
 } from "@/lib/skin-log";
@@ -35,13 +39,6 @@ const QUESTIONS: Record<Axis, { ask: string; options: [string, string, string] }
   quick: { ask: "따갑거나 붉어진 날은?", options: ["평소보다 덜", "평소만큼", "평소보다 더"] },
 };
 
-type Answers = Partial<Record<Axis, LogLevel>>;
-// Module scope so a language switch, which remounts the tree, keeps a half-given answer.
-// It goes when the tab does.
-let halfAnswered: Answers = {};
-const keepHalf = (answers: Answers) => {
-  halfAnswered = answers;
-};
 const clock = () => Date.now();
 
 type Shelf = { id: string; name: string; ts: number; own: boolean; checkinDue: boolean };
@@ -59,7 +56,7 @@ export default function SkinLog() {
   const [base, setBase] = useState<TextureKey | null>(null);
   const [log, setLog] = useState<SkinLogEntry[]>([]);
   const [shelf, setShelf] = useState<Shelf[]>([]);
-  const [answers, setAnswers] = useState<Answers>({});
+  const [answers, setAnswers] = useState<HalfAnswers>({});
   const [editing, setEditing] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [name, setName] = useState("");
@@ -84,39 +81,43 @@ export default function SkinLog() {
   }
 
   /** Which week and day it is now. A date the visitor picked stays; one that was only
-   *  today's moves on with the day. */
+   *  today's moves on with the day. In a new week nothing is being edited, and answers left
+   *  half given in the old one are not this week's. */
   function readClock() {
     const at = clock();
     const before = today.current;
     today.current = dateValue(at);
+    if (weekStart(now) !== weekStart(at)) {
+      setEditing(false);
+      setAnswers(halfLog(weekStart(at)));
+    }
     setNow(at);
     setStarted((value) => (value === before ? today.current : value));
+  }
+
+  /** What is on the device, which another tab may have added to since. */
+  function readDevice() {
+    const type = currentType();
+    setBase(type);
+    setLog(withCurrentType(getSkinLog(), clock(), type));
+    void readShelf();
   }
 
   useEffect(() => {
     // Device storage is client-only, so it is read after mount.
     /* eslint-disable react-hooks/set-state-in-effect */
     readClock();
-    setBase(currentType());
-    setLog(getSkinLog());
-    setAnswers(halfAnswered);
+    readDevice();
     setReady(true);
-    void readShelf();
     /* eslint-enable react-hooks/set-state-in-effect */
-    // Coming back to a tab or an installed app a week later is how this page is meant to be
-    // used, and nothing remounts it then.
-    const onReturn = () => {
-      if (document.visibilityState !== "visible") return;
-      readClock();
-      void readShelf();
-    };
-    document.addEventListener("visibilitychange", onReturn);
-    window.addEventListener("pageshow", onReturn);
-    return () => {
-      document.removeEventListener("visibilitychange", onReturn);
-      window.removeEventListener("pageshow", onReturn);
-    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, at mount
   }, []);
+
+  // Coming back to a tab or an installed app a week later is how this page is meant to be used.
+  useOnReturn(() => {
+    readClock();
+    readDevice();
+  });
 
   useEffect(() => {
     // Saving, editing and leaving the edit each replace the half of the screen the pressed
@@ -133,15 +134,19 @@ export default function SkinLog() {
 
   function answer(axis: Axis, level: LogLevel) {
     if (!base) return;
-    const next = { ...answers, [axis]: level };
+    // From the answers of this week, not the ones on screen: a page left open over Sunday
+    // midnight still shows last week's, and nothing has told it that a new week began.
+    const week = weekStart(clock());
+    const next = { ...halfLog(week), [axis]: level };
+    keepHalfLog(week, next);
+    if (week !== weekStart(now)) readClock();
     setAnswers(next);
-    keepHalf(next);
     if (next.shine === undefined || next.thirst === undefined || next.quick === undefined) return;
     const saved = saveSkinLog({ shine: next.shine, thirst: next.thirst, quick: next.quick, base, ts: clock() });
     setSaveFailed(!saved);
     if (!saved) return;
-    const updated = getSkinLog();
-    keepHalf({});
+    const updated = withCurrentType(getSkinLog(), clock(), base);
+    keepHalfLog(0, {});
     setAnswers({});
     moveFocus.current = true;
     setEditing(false);
@@ -154,6 +159,10 @@ export default function SkinLog() {
   function edit(on: boolean) {
     moveFocus.current = true;
     setEditing(on);
+    if (on) return;
+    // "Leave as is" drops what was tapped.
+    keepHalfLog(0, {});
+    setAnswers({});
   }
 
   function addToShelf() {
@@ -182,6 +191,9 @@ export default function SkinLog() {
   const shown = thisWeek ? weekTexture(thisWeek) : null;
   const marks: StartMark[] = shelf.map((item) => ({ name: item.name, ts: item.ts }));
   const checkinDue = shelf.some((item) => item.checkinDue);
+  const chart = chartWeeks(log, now);
+  // The type can stay the same in a week that was "more" of what it already is.
+  const asUsual = thisWeek !== null && AXES.every((axis) => thisWeek[axis] === 1);
 
   return (
     <main className="with-tabbar">
@@ -191,7 +203,7 @@ export default function SkinLog() {
             <p style={{ margin: 0, fontSize: 16, fontWeight: 600, color: "var(--ink)" }}>{t("이번 주 내 피부")}</p>
             <h1 ref={headingRef} tabIndex={-1} className="d1">{t(TEXTURE_COPY[shown].name)}</h1>
             <p style={{ margin: "8px 0 0", fontSize: 16.5, lineHeight: 1.5, color: "var(--ink)" }}>
-              {thisWeek && thisWeek.base === shown
+              {asUsual
                 ? t("평소 내 제형 그대로예요.")
                 : t("평소에는 {name} 타입이에요.", { name: t(TEXTURE_COPY[thisWeek?.base ?? shown].name) })}
             </p>
@@ -235,8 +247,8 @@ export default function SkinLog() {
       <div className="page">
         {log.length >= 2 ? (
           <section style={section}>
-            <h2 className="d2">{t("최근 {n}주", { n: weekSpan(log.slice(-12)) })}</h2>
-            <WeekChart key={log.length} log={log.slice(-12)} marks={marks} lang={getLang()} />
+            <h2 className="d2">{chart.current ? t("최근 {n}주", { n: chart.weeks.length }) : t("지난 기록")}</h2>
+            <WeekChart key={`${log.length} ${weekStart(now)}`} weeks={chart.weeks} marks={marks} lang={getLang()} />
           </section>
         ) : (
           thisWeek && !asking && <p className="body" style={{ marginTop: 28 }}>{t("다음 주에 한 번 더 기록하면 여기에서 변화를 볼 수 있어요.")}</p>

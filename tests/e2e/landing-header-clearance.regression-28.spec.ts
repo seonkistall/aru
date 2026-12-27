@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression 28 — the landing header's tagline ran into the ARU wordmark.
@@ -50,7 +51,7 @@ for (const lang of LANGS) {
         // remounts the subtree when the chunk lands; `html[lang]` says that it has.
         await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
         await expect(page.locator("main .under-header h1, main .under-header h2").first()).toBeVisible();
-        await page.evaluate(() => document.fonts.ready);
+        await fontsReady(page);
         const where = `${path} at ${width}px`;
 
         const m = await page.evaluate(() => {

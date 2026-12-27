@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
 import { recommend } from "@/lib/recommend";
 import { expectQuizStep, quizAction } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * How far a visitor has to go from `/` to the first link that can earn money. Nobody had
@@ -208,7 +209,7 @@ for (const lang of LANGS) {
     await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
     const link = page.locator(SHOP_LINK).first();
     await expect(link).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
+    await fontsReady(page);
     screens.push("/report products");
 
     const shop = await scrollNeeded(link);
@@ -257,5 +258,5 @@ for (const lang of LANGS) {
 async function ready(page: Page, lang: Lang) {
   await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
   await expect(page.locator("body")).not.toHaveAttribute("inert", /.*/);
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
 }

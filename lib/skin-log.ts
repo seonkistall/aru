@@ -54,32 +54,73 @@ function isShelfItem(value: unknown): value is ShelfItem {
 /** Midnight on the Monday of that week, local time. */
 export function weekStart(ts: number): number {
   const d = new Date(ts);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d.getTime();
+  // In one step. Clearing the hours first gives 01:00 on a day whose midnight a clock change
+  // skips (Cairo, Santiago), and that hour stayed on the Monday it then counted back to.
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
 }
 
-/** Oldest first, one row per week. */
+const storedRows = () => readList(DEVICE_DATA_KEY.skinLog).filter(isEntry).sort((a, b) => a.ts - b.ts);
+
+/** Oldest first, one row per week. After a change of time zone two stored rows can fall in
+ *  one week: the newer one is shown, and the older one stays stored for the way back. */
 export function getSkinLog(): SkinLogEntry[] {
-  return readList(DEVICE_DATA_KEY.skinLog).filter(isEntry).sort((a, b) => a.ts - b.ts);
+  return storedRows().filter((row, i, rows) => i === rows.length - 1 || weekStart(row.ts) !== weekStart(rows[i + 1].ts));
 }
 
 export function saveSkinLog(entry: SkinLogEntry): boolean {
   const week = weekStart(entry.ts);
-  const rest = getSkinLog().filter((row) => weekStart(row.ts) !== week);
+  const rest = storedRows().filter((row) => weekStart(row.ts) !== week);
   return writeList(DEVICE_DATA_KEY.skinLog, [...rest, entry].slice(-MAX_WEEKS));
 }
 
 export function loggedThisWeek(log: SkinLogEntry[], now: number): SkinLogEntry | null {
-  const week = weekStart(now);
+  return rowOfWeek(log, weekStart(now));
+}
+
+function rowOfWeek(log: SkinLogEntry[], week: number): SkinLogEntry | null {
   return log.find((row) => weekStart(row.ts) === week) ?? null;
 }
 
-/** Calendar weeks from the first of these rows to the last, both counted, twelve at most.
- *  Rounded, not floored: a week that crosses a clock change is an hour short or long. */
-export function weekSpan(log: SkinLogEntry[]): number {
-  if (log.length === 0) return 0;
-  return Math.min(12, Math.round((weekStart(log[log.length - 1].ts) - weekStart(log[0].ts)) / WEEK_MS) + 1);
+/**
+ * The log as this week's screens show it. "As usual" is measured from the visitor's type, so
+ * when the test is retaken after the week was logged, this week follows the new type. Weeks
+ * before it keep the type they were logged with, and so does this one once it is past: the
+ * row itself is not rewritten.
+ */
+export function withCurrentType(log: SkinLogEntry[], now: number, base: TextureKey | null): SkinLogEntry[] {
+  const week = weekStart(now);
+  return base ? log.map((row) => (weekStart(row.ts) === week ? { ...row, base } : row)) : log;
+}
+
+const CHART_WEEKS = 12;
+export type LogWeek = { start: number; entry: SkinLogEntry | null };
+
+/**
+ * The columns of the chart, oldest first: every calendar week up to this one, twelve at
+ * most, with the missed ones in place. `current` is false for someone back after a longer
+ * break, whose last twelve weeks hold fewer than two rows. They get the last twelve weeks
+ * they did log, side by side: with the missed ones in place, one new week after a long
+ * break pushed every earlier entry off the chart.
+ */
+export function chartWeeks(log: SkinLogEntry[], now: number): { weeks: LogWeek[]; current: boolean } {
+  if (log.length === 0) return { weeks: [], current: true };
+  const newest = log[log.length - 1].ts;
+  // Counted on the calendar: a week that crosses a clock change is an hour short or long.
+  const back = (end: number, n: number) => {
+    const d = new Date(end);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n * 7).getTime();
+  };
+  const thisWeek = weekStart(Math.max(now, newest));
+  const recent = log.filter((row) => weekStart(row.ts) >= back(thisWeek, CHART_WEEKS - 1));
+  if (recent.length < 2) {
+    return { weeks: log.slice(-CHART_WEEKS).map((entry) => ({ start: weekStart(entry.ts), entry })), current: false };
+  }
+  const span = Math.min(CHART_WEEKS, Math.round((thisWeek - weekStart(recent[0].ts)) / WEEK_MS) + 1);
+  const weeks = Array.from({ length: span }, (_, i) => {
+    const start = back(thisWeek, span - 1 - i);
+    return { start, entry: rowOfWeek(log, start) };
+  });
+  return { weeks, current: true };
 }
 
 /** "Same as usual" keeps the side of the line their own type is on; less and more move it. */
@@ -125,7 +166,9 @@ export function aroundStart(log: SkinLogEntry[], startedAt: number): AroundStart
 /** A weekly calendar entry, so the reminder lives in the visitor's own calendar and ARU
  *  needs neither an address nor a push permission. Floating local time, twelve weeks. */
 export function weeklyReminderIcs(input: { title: string; url: string; now: number }): string {
-  const next = new Date(input.now + WEEK_MS);
+  // Seven days on the calendar: 168 hours from a Sunday night can land on the Monday after.
+  const today = new Date(input.now);
+  const next = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
   const pad = (n: number) => String(n).padStart(2, "0");
   const day = `${next.getFullYear()}${pad(next.getMonth() + 1)}${pad(next.getDate())}`;
   const stamp = new Date(input.now).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");

@@ -3,6 +3,7 @@
 Every pixel is computed here (height field -> normals -> softbox lighting) from fixed seeds.
 There is no photograph, no model output and no third-party input, so the images carry no
 one else's rights. Needs numpy and Pillow, and only to regenerate; the app ships the files.
+Browsers keep them for a day (next.config.ts), so an image that changes gets a new file name.
 
   python3 scripts/textures/render.py            # writes public/textures/*.webp
 """

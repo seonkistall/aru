@@ -1,5 +1,6 @@
 "use client";
 
+import { webFontReady } from "@/lib/web-font";
 import { forwardRef, Fragment, useLayoutEffect, useRef } from "react";
 import { getLang, t, type Lang } from "@/lib/i18n/core";
 import { axesOf, type Axis, type TextureKey } from "@/lib/texture-type";
@@ -227,7 +228,7 @@ async function readAsDataUrl(url: string): Promise<string> {
 }
 
 async function rasterize(node: HTMLElement): Promise<string> {
-  await document.fonts.ready;
+  await webFontReady();
   // The rasterizer clones the card as it stands: a texture still on its way would be left
   // out of the picture, and one that failed to load should be an error, not a blank card.
   await Promise.all([...node.querySelectorAll("img")].map((img) => img.decode()));

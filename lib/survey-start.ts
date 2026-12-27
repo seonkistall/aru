@@ -9,17 +9,22 @@ import { NO_BUDGET_LIMIT } from "./recommend";
 
 export const CATEGORIES: readonly Category[] = ["클렌저", "토너", "에센스", "세럼", "크림", "선크림", "마스크팩", "아이크림"];
 
-// Each chip stores its band's CEILING, so the recommender's `price <= budget` filter means
-// what the label says.
+// Each chip stores the dearest price it lets through, so the recommender's `price <= budget`
+// filter means what the label says. A limit above the dearest product would filter nothing,
+// so there is none (`tests/recommend-says-what-it-did.test.ts`).
 export const BUDGETS = [
-  { label: "1만원대", won: 19000 },
-  { label: "2만원대", won: 29000 },
-  { label: "3만원대", won: 39000 },
-  { label: "4만원대", won: 49000 },
+  { label: "2만원 미만", won: 19000 },
+  { label: "3만원 미만", won: 29000 },
   { label: "가격 상관없음", won: NO_BUDGET_LIMIT },
 ] as const;
 
 export const START_BUDGET = NO_BUDGET_LIMIT;
+
+/** A result saved with a limit that is no longer offered (39,000 and 49,000 were) is read as
+ *  no limit. Kept, it went on filtering the picks with none of the three chips pressed. */
+export function offeredBudget(won: number): number {
+  return BUDGETS.some((band) => band.won === won) ? won : NO_BUDGET_LIMIT;
+}
 
 const START_CATEGORY: Record<TextureKey, Category> = {
   watergel: "세럼",

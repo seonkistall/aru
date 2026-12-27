@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AXES, AXIS_COPY, TEXTURE_COPY } from "@/lib/texture-copy";
-import { weekSpan, weekStart, weekTexture, type SkinLogEntry } from "@/lib/skin-log";
+import { weekStart, weekTexture, type LogWeek } from "@/lib/skin-log";
 import { t } from "@/lib/i18n/core";
 import { inline } from "@/lib/recommend";
 import type { Axis } from "@/lib/texture-type";
@@ -16,20 +16,14 @@ export type StartMark = { name: string; ts: number };
  * it is. A week without a row stays an empty column instead of being joined across. The
  * column under the finger opens as text below, which is also how a keyboard reaches it.
  */
-export function WeekChart({ log, marks, lang }: { log: SkinLogEntry[]; marks: StartMark[]; lang: string }) {
-  const last = weekStart(log[log.length - 1].ts);
-  const span = weekSpan(log);
-  const weeks = Array.from({ length: span }, (_, i) => {
-    const d = new Date(last);
-    d.setDate(d.getDate() - (span - 1 - i) * 7);
-    const start = d.getTime();
-    return {
-      start,
-      entry: log.find((row) => weekStart(row.ts) === start) ?? null,
-      started: marks.filter((mark) => weekStart(mark.ts) === start).map((mark) => mark.name),
-    };
-  });
-  const [open, setOpen] = useState(span - 1);
+export function WeekChart({ weeks: columnsOf, marks, lang }: { weeks: LogWeek[]; marks: StartMark[]; lang: string }) {
+  const span = columnsOf.length;
+  const weeks = columnsOf.map((week) => ({
+    ...week,
+    started: marks.filter((mark) => weekStart(mark.ts) === week.start).map((mark) => mark.name),
+  }));
+  // Opens on the newest week that has something written in it.
+  const [open, setOpen] = useState(() => Math.max(0, columnsOf.findLastIndex((week) => week.entry)));
   const picked = weeks[Math.min(open, span - 1)];
   const day = (ts: number) => new Date(ts).toLocaleDateString(lang, { month: "numeric", day: "numeric" });
   const words = [inline("평소보다 덜"), inline("평소만큼"), inline("평소보다 더")];

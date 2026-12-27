@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { ArrowIcon, CheckIcon } from "@/app/components/brand";
 import { recordFunnelEvent, recordPageView } from "@/lib/funnel";
 import type { Avoid, Category, Concern } from "@/lib/skus";
-import { listed, scanSignalConcerns, shouldApplyScan, type ScanReads, type Survey as SurveyT } from "@/lib/recommend";
+import { listed, scanIsRecent, scanSignalConcerns, shouldApplyScan, type ScanReads, type Survey as SurveyT } from "@/lib/recommend";
 import { t } from "@/lib/i18n/core";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet, sessionRemove, sessionSet } from "@/lib/session-store";
-import { isScanReads } from "@/lib/last-result";
+import { isScanReads, nextStamp } from "@/lib/last-result";
+import { resumeLastResult } from "@/lib/resume-last-result";
+import { friendType, friendTypeFromLink, rememberFriendType } from "@/lib/share-type";
 import { storedOption, storedOptions } from "@/lib/stored-option";
 import { BUDGETS, CATEGORIES, START_BUDGET, startCategory } from "@/lib/survey-start";
 import { skinTypeFrom, textureType, type FeelAnswers } from "@/lib/texture-type";
@@ -35,16 +37,39 @@ const clock = () => Date.now();
 
 type ScanHint = { concerns: Concern[]; text: string } | null;
 
+/** The photo this test is taken with. The same guard /report reads the key through: a
+ *  wrong-shaped value is not a reading. Nor is one that came back with a result saved days
+ *  ago, which would steer today's answers and today's type. */
+function currentScan(): ScanReads {
+  try {
+    const parsed: unknown = JSON.parse(sessionGet(DEVICE_DATA_KEY.scan) ?? "null");
+    return isScanReads(parsed) && scanIsRecent(parsed, clock()) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// A friend's page is server-rendered, so its button works before the page's own script has
+// run, and a tap that early left no trace of the friend. Only when this very page was opened
+// from there: the address outlives a reload and every later page of the tab, and must not
+// undo a deletion.
+let friendLinkRead = false;
+function readFriendLink(): void {
+  if (friendLinkRead) return;
+  friendLinkRead = true;
+  const [arrival] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (arrival && (arrival.type !== "navigate" || new URL(arrival.name).pathname !== "/survey")) return;
+  const key = friendTypeFromLink(document.referrer, window.location.origin);
+  if (!key || friendType() === key) return;
+  rememberFriendType(key);
+  recordFunnelEvent("share_landed");
+}
+
 function loadScanHint(): ScanHint {
   if (typeof window === "undefined") return null;
   try {
-    const raw = sessionGet(DEVICE_DATA_KEY.scan);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    // The same guard /report reads this key through: a wrong-shaped value is not a
-    // reading, so there is no hint to give.
-    if (!isScanReads(parsed)) return null;
-    const scan: ScanReads = parsed;
+    const scan = currentScan();
+    if (!scan) return null;
     // `shouldApplyScan`, not a second copy of its condition: this sentence promises what
     // /report will do with the same reading.
     if (!shouldApplyScan(scan)) {
@@ -105,6 +130,10 @@ export default function Survey() {
     }
     // Device storage is client-only; reading it in the first render would not hydrate.
     /* eslint-disable react-hooks/set-state-in-effect */
+    readFriendLink();
+    // A new tab starts from the saved result, so a retake keeps the avoid list, the budget
+    // and the category that were set last time.
+    resumeLastResult();
     // The submitted answers first, then the draft over them field by field: the draft is
     // what was on screen when a language switch threw the tree away (key={active} in
     // lib/i18n.tsx). A value no chip offers any more is not restored.
@@ -155,9 +184,15 @@ export default function Survey() {
         avoid: seen("avoid") || fromDraft.avoid ? avoid : undefined,
         hintFor: seen("concerns") ? hintFor : fromDraft.hintFor,
         step,
+        at: clock(),
       }),
     );
   }, [loaded, feel, concerns, avoid, hintFor, step, reached, fromDraft]);
+
+  useEffect(() => {
+    // The result opens on the tap that finishes the test instead of half a second after it.
+    if (step >= STEPS.indexOf("concerns")) router.prefetch("/report");
+  }, [step, router]);
 
   useEffect(() => {
     if (!focusHeading.current) return;
@@ -203,6 +238,9 @@ export default function Survey() {
     const answers = feel as FeelAnswers;
     const type = skinTypeFrom(answers);
     const key = textureType({ type, concerns, feel: answers }).key;
+    // A photo from another day stays out of this result.
+    const scanned = currentScan() !== null;
+    const absorbed = scanned ? hintFor : null;
     const survey: SurveyT & { feel: FeelAnswers } = {
       type,
       concerns,
@@ -210,14 +248,20 @@ export default function Survey() {
       budget: shopping.budget ?? START_BUDGET,
       avoid,
       feel: answers,
+      at: nextStamp(),
+      hintFor: absorbed ?? "",
     };
     try {
+      if (!scanned) {
+        sessionRemove(DEVICE_DATA_KEY.scan);
+        sessionRemove(DEVICE_DATA_KEY.reads);
+      }
       sessionSet(DEVICE_DATA_KEY.survey, JSON.stringify(survey));
       // A new set of answers opens the report on its first step.
       sessionRemove(DEVICE_DATA_KEY.reportStep);
       // The draft keeps only which scan reading was absorbed; every answer now lives in
       // the survey, so nothing stale can be restored over it.
-      if (hintFor) sessionSet(DEVICE_DATA_KEY.surveyDraft, JSON.stringify({ hintFor }));
+      if (absorbed) sessionSet(DEVICE_DATA_KEY.surveyDraft, JSON.stringify({ hintFor: absorbed }));
       else sessionRemove(DEVICE_DATA_KEY.surveyDraft);
     } catch {
       setSaveErr(t("답변을 저장하지 못했어요. 브라우저 저장공간을 확인한 뒤 다시 시도해 주세요."));

@@ -291,7 +291,7 @@ function buildGuide(seed: GuideSeed): Guide {
       ingredients: ingredientsOf(sku),
       freeOf: sku.freeOf.map(enText),
     })),
-    priceNote: `Prices are the catalogue's own seed values for budget sorting, not live merchant prices, and ${category.toLowerCase()} pricing moves. Check the merchant before you buy anything.`,
+    priceNote: `Prices are Korean list prices as published in December 2026, not live merchant prices, and shops often sell below them. Check the merchant before you buy anything.`,
     handoff: `Which of these suits you depends on what your skin is doing today, and that is the part a list cannot know. Five questions narrow it down, without an account or a photo. The camera is there if you want it:`,
     provenance: `Drawn from the ${SKUS.length} products in ARU's catalogue, of which these ${spelled(skus.length)} are the ones listed for both ${category.toLowerCase()} and ${skinType.toLowerCase()} skin. What is described here is cosmetic fit, and nothing more than that.`,
     otherGuide: { path: guidePath(seed.otherSlug), label: seed.otherLabel },

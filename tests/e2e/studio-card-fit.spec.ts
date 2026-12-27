@@ -4,6 +4,7 @@ import { tIn } from "@/lib/i18n/server";
 import { SITE_HOST } from "@/lib/share-type";
 import { AXES, AXIS_COPY, TEXTURE_COPY } from "@/lib/texture-copy";
 import { axesOf, TEXTURE_KEYS, textureType, type FeelAnswers, type TextureKey } from "@/lib/texture-type";
+import { fontsReady } from "./support/fonts";
 
 /**
  * The share card says everything it is meant to say, whole, for every type in every
@@ -56,8 +57,8 @@ type Ink = { what: string; text: string; left: number; right: number; top: numbe
 
 /** Every drawn line of text on the card, and the wordmark, as ink boxes in card pixels. */
 async function cardInk(page: Page): Promise<{ width: number; height: number; ink: Ink[] }> {
+  await fontsReady(page);
   return page.evaluate(async () => {
-    await document.fonts.ready;
     // The name is fitted by a ResizeObserver, once more when a web font lands.
     await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
@@ -199,7 +200,7 @@ for (const width of [320, 360]) {
       const controls = page.locator("main button");
       // Two sizes, share, save. Asserted so a page that lost them cannot pass by emptiness.
       await expect(controls).toHaveCount(4);
-      await page.evaluate(() => document.fonts.ready);
+      await fontsReady(page);
 
       const report = await controls.evaluateAll((buttons) => ({
         clipped: buttons.filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent),

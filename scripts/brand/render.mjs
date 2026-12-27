@@ -6,53 +6,33 @@
  *
  *   npm i --prefix /tmp/aru-fonts @fontsource-variable/noto-sans-jp \
  *     @fontsource-variable/noto-sans-sc @fontsource-variable/noto-sans-arabic
- *   node scripts/brand/render.mjs /tmp/aru-fonts [icons|og|types]
+ *   node scripts/brand/render.mjs /tmp/aru-fonts [icons|og|types|langs]
  *
  * `icons` on its own needs no fonts. The Noto faces (OFL) are only for drawing these
  * pictures. They stay outside the repo and out of package.json; the app itself uses the
  * reader's own system font for those scripts.
  *
- * Writes public/og.png, public/og/{lang}-{key}.jpg, public/icon*.png, public/icon.svg,
+ * Writes public/og.png, public/og/{lang}-{key}.jpg, public/og/{lang}.jpg, public/icon*.png, public/icon.svg,
  * app/icon.svg, app/apple-icon.png and app/favicon.ico. Needs Node 22.18 or later, which
  * reads the .ts sources directly, and Chromium (ARU_CHROMIUM, else the preinstalled one).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright";
 import sharp from "sharp";
-import { AR } from "../../lib/i18n/ar.ts";
 import { EN } from "../../lib/i18n/en.ts";
-import { JA } from "../../lib/i18n/ja.ts";
-import { ZH } from "../../lib/i18n/zh.ts";
 import { TEXTURE_COPY } from "../../lib/texture-copy.ts";
 import { fontFaces } from "./font-face.mjs";
+import { colour, INK, languages, requireFonts, root, texture, wordmark, WORDMARK } from "./shared.mjs";
 
-const root = resolve(import.meta.dirname, "../..");
-const read = (path) => readFileSync(resolve(root, path), "utf8");
-const PARTS = ["icons", "og", "types"];
+const PARTS = ["icons", "og", "types", "langs"];
 const args = process.argv.slice(2);
 const only = args.find((arg) => PARTS.includes(arg));
 const fontDir = args.find((arg) => !PARTS.includes(arg));
 const wants = (part) => !only || only === part;
 
-const css = read("app/globals.css");
-const colour = (name) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(css)[1];
-const INK = colour("ink");
-const WORDMARK = /viewBox="0 0 80 32"[\s\S]*?aria-hidden>([\s\S]*?)<\/svg>/.exec(read("app/components/brand.tsx"))[1];
-const wordmark = (height) =>
-  `<svg viewBox="0 0 80 32" height="${height}" fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${WORDMARK}</svg>`;
-const texture = (key) => `data:image/webp;base64,${readFileSync(resolve(root, `public/textures/${key}.webp`)).toString("base64")}`;
-
 // ── Link previews ───────────────────────────────────────────────────────────
-const PRETENDARD = "node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
-const noto = (name) => resolve(fontDir ?? "", `node_modules/@fontsource-variable/${name}/wght.css`);
-const LANGS = {
-  ko: { dict: null, font: resolve(root, PRETENDARD), tracking: -0.025, leading: 1.02, gap: 22 },
-  en: { dict: EN, font: resolve(root, PRETENDARD), tracking: -0.045, leading: 0.98, gap: 24 },
-  ja: { dict: JA, font: noto("noto-sans-jp"), tracking: -0.02, leading: 1.14, gap: 26, breakAt: /(?=(?:ジェル|バーム)$)/ },
-  zh: { dict: ZH, font: noto("noto-sans-sc"), tracking: -0.02, leading: 1.14, gap: 26 },
-  ar: { dict: AR, font: noto("noto-sans-arabic"), tracking: 0, leading: 1.34, gap: 30, rtl: true },
-};
+const LANGS = languages(fontDir);
 
 // The texture: width, and its centre from the inline-start and top edges of 1200 x 630.
 const ART = {
@@ -83,6 +63,45 @@ function card({ lang, key, title, line }) {
     p { margin-top: ${gap}px; max-width: 620px; font-size: 38px; font-weight: 500; line-height: 1.34; text-wrap: balance; word-break: ${lang === "ko" ? "keep-all" : "normal"}; }
   </style><main><img class="art" src="${texture(key)}"><div class="mark">${wordmark(52)}</div>
   <div class="copy"><h1>${title.map((part) => `<span>${part}</span>`).join("")}</h1>${line ? `<p>${line}</p>` : ""}</div></main></html>`;
+}
+
+/** One language's entry page: the question on paper beside all eight textures. */
+function entryCard({ lang, title, line }) {
+  const { font, tracking, leading, gap, rtl } = LANGS[lang];
+  const side = rtl ? "right" : "left";
+  return `<!doctype html><html dir="${rtl ? "rtl" : "ltr"}"><style>
+    ${fontFaces(font, "Card", title + line)}
+    * { margin: 0; box-sizing: border-box; }
+    main { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #fff; color: ${INK}; font-family: Card; }
+    .grid { position: absolute; ${rtl ? "left" : "right"}: 0; top: 0; width: 560px; height: 630px; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr 1fr; }
+    .grid div { position: relative; overflow: hidden; }
+    .grid img { position: absolute; width: 176px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    .mark { position: absolute; ${side}: 56px; top: 52px; }
+    .copy { position: absolute; ${side}: 56px; bottom: 52px; width: 540px; }
+    h1 { width: max-content; max-width: 540px; font-size: 100px; font-weight: 800; line-height: ${Math.max(leading, 1.08)}; letter-spacing: ${tracking}em; text-wrap: balance; white-space: pre-line; word-break: ${lang === "ko" ? "keep-all" : lang === "ja" ? "auto-phrase" : "normal"}; }
+    p { margin-top: ${gap}px; font-size: 30px; font-weight: 500; line-height: 1.4; text-wrap: balance; word-break: ${lang === "ko" ? "keep-all" : lang === "ja" ? "auto-phrase" : "normal"}; }
+  </style><main lang="${lang}"><div class="grid">${Object.keys(TEXTURE_COPY).map((key) => `<div style="background:${colour(`tex-${key}`)}"><img src="${texture(key)}"></div>`).join("")}</div>
+  <div class="mark">${wordmark(48)}</div><div class="copy"><h1>${title}</h1><p>${line}</p></div></main></html>`;
+}
+
+/** The largest headline that keeps to two lines (three in none of the five). */
+async function shootEntry(page, html) {
+  await page.setViewportSize({ width: 1200, height: 630 });
+  await page.setContent(html, { waitUntil: "load" });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((img) => img.decode()));
+    if (![...document.fonts].some((face) => face.status === "loaded")) throw new Error("no font loaded");
+    const h1 = document.querySelector("h1");
+    const leading = parseFloat(getComputedStyle(h1).lineHeight) / 100;
+    let size = 100;
+    while (h1.offsetHeight > 2.1 * leading * size || h1.scrollWidth > 540) {
+      size -= 1;
+      if (size < 48) throw new Error("the headline does not fit");
+      h1.style.fontSize = `${size}px`;
+    }
+  });
+  return page.screenshot({ type: "png" });
 }
 
 async function shoot(page, html, box) {
@@ -150,9 +169,8 @@ if (wants("icons")) {
   save("app/favicon.ico", ico(await Promise.all([16, 32, 48].map(async (size) => ({ size, data: await png(tab, size).toBuffer() })))));
 }
 
-if (wants("og") || wants("types")) {
-  const missing = Object.entries(LANGS).filter(([, { font }]) => !existsSync(font));
-  if (missing.length) throw new Error(`No font for ${missing.map(([lang]) => lang).join(", ")}. See the npm line at the top of this file.`);
+if (wants("og") || wants("types") || wants("langs")) {
+  requireFonts(LANGS);
   const browser = await chromium.launch({ executablePath: process.env.ARU_CHROMIUM ?? "/opt/pw-browsers/chromium" });
   const page = await browser.newPage({ deviceScaleFactor: 1 });
 
@@ -175,6 +193,16 @@ if (wants("og") || wants("types")) {
         while (data.length > 88 * 1024 && (quality -= 4) > 60);
         save(`public/og/${lang}-${key}.jpg`, data);
       }
+    }
+  }
+  if (wants("langs")) {
+    for (const [lang, { dict }] of Object.entries(LANGS)) {
+      const say = (text) => (dict ? dict[text] : text);
+      // Korean breaks after the topic, as the home page does; the others break well by width.
+      const [title, line] = [say("내 피부는 어떤 제형일까?")?.replace("피부는 ", "피부는\n"), say("질문 5개면 알 수 있어요. 가입도, 사진도 필요 없어요.")];
+      if (!title || !line) throw new Error(`${lang} has no copy for its entry page`);
+      const shot = await shootEntry(page, entryCard({ lang, title, line }));
+      save(`public/og/${lang}.jpg`, await sharp(shot).jpeg({ quality: 82, mozjpeg: true }).toBuffer());
     }
   }
   await browser.close();

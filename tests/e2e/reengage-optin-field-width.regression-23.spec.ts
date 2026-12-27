@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * The email field on the re-engagement opt-in must stay usable at 360px in every
@@ -39,6 +40,7 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
 
     const email = page.locator('input[type="email"]');
     await email.waitFor();
+    await fontsReady(page);
     const field = await email.boundingBox();
     const button = await email.locator("xpath=following-sibling::button").boundingBox();
     expect(field, `${lang}: no email field`).not.toBeNull();

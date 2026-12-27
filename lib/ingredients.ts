@@ -1,6 +1,6 @@
 /**
  * Ingredient dictionary (화해/올리브영-style). Each entry carries the KR display
- * name, the EN INCI name, and NEUTRAL function tags — descriptive cosmetic roles
+ * name, the EN INCI name as the catalogue's products list it, and NEUTRAL function tags — descriptive cosmetic roles
  * only, never medical/efficacy claims (must pass efficacyClean). This is the
  * layer a real olive young / 화해 ingredient feed would populate; the SKU catalog
  * references ingredients by key so the UI can render key-ingredient tags and the
@@ -48,19 +48,19 @@ export const INGREDIENTS: Record<string, Ingredient> = Object.fromEntries(
     ing("pha", "글루코노락톤(PHA)", "Gluconolactone", ["각질케어", "수분"], "순한 각질케어 성분."),
     ing("lha", "LHA", "Capryloyl Salicylic Acid", ["각질케어", "결케어"], "결을 매끄럽게 정돈하는 순한 각질 성분."),
     ing("adenosine", "아데노신", "Adenosine", ["탄력케어"], "탄력 결을 돌보는 코스메틱 성분."),
-    ing("peptide", "펩타이드", "Palmitoyl Tripeptide-1", ["탄력케어", "컨디셔닝"], "탄력·컨디셔닝을 위한 펩타이드."),
-    ing("vitc_derivative", "비타민C 유도체", "Ascorbyl Glucoside", ["톤케어"], "톤을 맑게 정돈하는 순한 비타민C 유도체."),
+    ing("peptide", "펩타이드", "Acetyl Hexapeptide-8", ["탄력케어", "컨디셔닝"], "탄력·컨디셔닝을 위한 펩타이드."),
+    ing("vitc_derivative", "비타민C 유도체", "3-O-Ethyl Ascorbic Acid", ["톤케어"], "톤을 맑게 정돈하는 순한 비타민C 유도체."),
     ing("tranexamic", "트라넥삼산", "Tranexamic Acid", ["톤케어"], "칙칙한 톤을 정돈하는 코스메틱 성분."),
     ing("greentea", "녹차 추출물", "Camellia Sinensis Leaf Extract", ["진정", "피지밸런스"], "번들거림과 예민함을 함께 케어."),
     ing("propolis", "프로폴리스", "Propolis Extract", ["보습", "컨디셔닝"], "촉촉한 윤기를 더하는 컨디셔닝 성분."),
-    ing("mugwort", "쑥 추출물", "Artemisia Vulgaris Extract", ["진정"], "예민한 피부를 위한 진정 성분."),
-    ing("birch", "자작나무 수액", "Betula Alba Juice", ["수분", "진정"], "수분감 있는 순한 진정 성분."),
+    ing("mugwort", "쑥 추출물", "Artemisia Capillaris Extract", ["진정"], "예민한 피부를 위한 진정 성분."),
+    ing("birch", "자작나무 수액", "Betula Platyphylla Japonica Juice", ["수분", "진정"], "수분감 있는 순한 진정 성분."),
     ing("deepsea", "해양심층수", "Sea Water", ["수분", "컨디셔닝"], "미네랄 수분감을 더하는 성분."),
     ing("squalane", "스쿠알란", "Squalane", ["보습", "컨디셔닝"], "산뜻하게 유수분을 잡아주는 보습 성분."),
     ing("shea", "시어버터", "Butyrospermum Parkii Butter", ["보습", "장벽"], "건조한 피부를 감싸는 리치 보습 성분."),
     ing("zinc", "징크(산화아연)", "Zinc Oxide", ["피지밸런스", "컨디셔닝"], "선케어에 쓰이는 무기 자외선 차단 성분."),
     ing("cica_complex", "시카 콤플렉스", "Centella Asiatica Extract", ["진정", "장벽"], "센텔라 성분 복합체."),
-    ing("heartleaf", "약모밀(어성초)", "Houttuynia Cordata Water", ["진정", "피지밸런스"], "진정·피지밸런스 워터 성분."),
+    ing("heartleaf", "약모밀(어성초)", "Houttuynia Cordata Flower/Leaf/Stem Water", ["진정", "피지밸런스"], "진정·피지밸런스 워터 성분."),
     ing("collagen", "콜라겐", "Hydrolyzed Collagen", ["보습", "탄력케어"], "촉촉함과 탄력 결을 돌보는 성분."),
   ].map((entry) => [entry.key, entry])
 );

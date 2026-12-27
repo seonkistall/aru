@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import robots from "../app/robots";
 import sitemap from "../app/sitemap";
-import { allTypePages, typeAlternates } from "@/lib/type-pages";
+import { allTypePages, langAlternates, langPath, TYPE_PAGE_LANGS, typeAlternates } from "@/lib/type-pages";
 import { typePath } from "@/lib/share-type";
 import { SEO_ROUTES, SITE_URL, absoluteUrl, seoMetadata, seoRoute } from "../lib/seo";
 import { EN } from "../lib/i18n/en";
@@ -168,10 +168,12 @@ describe("robots.txt", () => {
 describe("sitemap.xml", () => {
   const entries = sitemap();
 
-  it("lists exactly the indexable routes and the forty type pages, as absolute URLs on the shipped origin", () => {
+  it("lists exactly the indexable routes, the five language pages and the forty type pages, as absolute URLs on the shipped origin", () => {
     const types = allTypePages().map(({ lang, key }) => absoluteUrl(typePath(lang, key)));
+    const languages = TYPE_PAGE_LANGS.map((lang) => absoluteUrl(langPath(lang)));
     expect(types).toHaveLength(40);
-    expect(entries.map((e) => e.url)).toEqual([...INDEXABLE.map(absoluteUrl), ...types]);
+    expect(languages).toHaveLength(5);
+    expect(entries.map((e) => e.url)).toEqual([...INDEXABLE.map(absoluteUrl), ...languages, ...types]);
     for (const e of entries) expect(e.url.startsWith("https://")).toBe(true);
   });
 
@@ -188,6 +190,16 @@ describe("sitemap.xml", () => {
       expect(Object.keys(languages).sort()).toEqual(["ar", "en", "ja", "ko", "x-default", "zh-Hans"]);
       expect(Object.values(languages)).toContain(entry?.url);
       for (const [tag, path] of Object.entries(typeAlternates(key))) expect(languages[tag]).toBe(absoluteUrl(path));
+    }
+  });
+
+  it("gives the five language pages one full set, themselves included", () => {
+    for (const lang of TYPE_PAGE_LANGS) {
+      const entry = entries.find((e) => e.url === absoluteUrl(langPath(lang)));
+      const languages = entry?.alternates?.languages as Record<string, string>;
+      expect(Object.keys(languages).sort()).toEqual(["ar", "en", "ja", "ko", "x-default", "zh-Hans"]);
+      expect(Object.values(languages)).toContain(entry?.url);
+      for (const [tag, path] of Object.entries(langAlternates())) expect(languages[tag]).toBe(absoluteUrl(path));
     }
   });
 

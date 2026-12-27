@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
 import type { Lang } from "@/lib/i18n/core";
 import { TEXTURE_COPY } from "@/lib/texture-copy";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: the first screen of /report is not left half drawn on a small phone.
@@ -45,7 +46,7 @@ async function openResult(page: Page, lang: Lang) {
   );
   await page.goto("/report");
   await expect(page.getByTestId("type-reveal").getByRole("heading", { level: 1 })).toHaveText(tIn(lang, TEXTURE_COPY.balm.name));
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
 }
 
 for (const screen of SCREENS) {

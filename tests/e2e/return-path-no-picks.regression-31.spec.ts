@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
 import { recommend, type ScanReads, type Survey } from "@/lib/recommend";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * The returning visitor's path, seeded the way a returning visitor actually arrives:
@@ -137,6 +138,7 @@ test("a saved result whose category the catalogue dropped keeps a live picks ste
   // Still the report, not a blank screen.
   await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
 
+  await fontsReady(page);
   const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(width[0], "the no-picks step overflows 360px").toBe(width[1]);
 

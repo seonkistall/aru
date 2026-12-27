@@ -11,7 +11,7 @@ import { CommerceDisclosure } from "./commerce-disclosure";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { createTapGuard } from "@/lib/tap-guard";
 import { getProductUses, recordProductUse } from "@/lib/store";
-import type { Recommendation } from "@/lib/recommend";
+import { inline, type Recommendation } from "@/lib/recommend";
 import { budgetBand } from "@/lib/skus";
 import { CheckIcon } from "./brand";
 import { PackName } from "./pack-name";
@@ -61,7 +61,7 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
           <h2 id={nameId} className="d3" style={{ marginTop: 2 }}>{t(sku.name)}</h2>
           <PackName sku={sku} />
           <p className="small" style={{ marginTop: 5 }}>
-            {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t(budgetBand(sku.price))].filter(Boolean).join(" · ")}
+            {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t("정가 {price}", { price: inline(budgetBand(sku.price)) })].filter(Boolean).join(" · ")}
           </p>
         </div>
       </div>

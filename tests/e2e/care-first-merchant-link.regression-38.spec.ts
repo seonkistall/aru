@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
 import { recommend, type Survey } from "@/lib/recommend";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * REDESIGN, 2026-12. `/care` now opens on one block per product: picture, names, the reason,
@@ -145,7 +146,7 @@ for (const { name, survey } of SURVEYS) {
       await expect(page.locator("body")).not.toHaveAttribute("inert", /.*/);
       const button = page.locator(PANEL).first().getByRole("button").first();
       await expect(button).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
+      await fontsReady(page);
 
       const g = await button.evaluate((el) => {
         const round = (n: number) => Math.round(n * 10) / 10;

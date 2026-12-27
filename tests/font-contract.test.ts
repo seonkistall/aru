@@ -17,11 +17,19 @@ describe("ARU font contract", () => {
   // The production policy allows styles and fonts from this origin only, so a remote face
   // works in development and is refused on the live site.
   it("serves its one webfont from this origin", () => {
-    const [, imported] = /@import "(pretendard\/[^"]+)"/.exec(css) ?? [];
+    const [, imported] = /import\("(pretendard\/[^"]+)"\)/.exec(readFileSync(resolve(root, "lib/web-font.ts"), "utf8")) ?? [];
     expect(imported).toBeTruthy();
     expect(existsSync(resolve(root, "node_modules", imported))).toBe(true);
     expect(css).not.toMatch(/https?:\/\//);
     for (const file of appTsxFiles()) expect(readFileSync(file, "utf8"), file).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+  });
+
+  // In the page's own stylesheet its files are asked for ahead of the scripts, and on a
+  // phone's connection a Korean page then took nearly twice as long to answer a tap.
+  it("asks for the webfont after the page, not with it", () => {
+    expect(css).not.toMatch(/pretendard\//);
+    expect(readFileSync(resolve(root, "app/layout.tsx"), "utf8")).toContain("<WebFont />");
+    for (const file of appTsxFiles()) expect(readFileSync(file, "utf8"), file).not.toMatch(/import ["']pretendard/);
   });
 
   // Pretendard draws shared Han characters the Korean way, which a Japanese or Chinese

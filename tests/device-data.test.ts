@@ -29,6 +29,8 @@ const expected = [
   "aru_skin_log_v1",
   "aru_shelf_v1",
   "aru_friend_type_v1",
+  "aru_device_start_v1",
+  "aru_tab_start_v1",
 ];
 const root = resolve(import.meta.dirname, "..");
 
@@ -75,6 +77,19 @@ describe("device data registry", () => {
   it("reports a key when deletion cannot be verified", () => {
     const { device } = seededStorage("aru_last_result");
     expect(clearAllDeviceData(device)).toEqual(["aru_last_result"]);
+  });
+
+  // Other tabs listen for this key going away, and removing an absent one tells them nothing.
+  it("tells the other tabs even when this device never had the key", () => {
+    const { device } = seededStorage();
+    device.local.removeItem("aru_device_start_v1");
+    const calls: string[] = [];
+    const { getItem, removeItem } = device.local;
+    device.local.setItem = (key) => void calls.push(`set ${key}`);
+    device.local.removeItem = (key) => (calls.push(`remove ${key}`), removeItem(key));
+    device.local.getItem = getItem;
+    expect(clearAllDeviceData(device)).toEqual([]);
+    expect(calls.filter((call) => call.endsWith("aru_device_start_v1"))).toEqual(["set aru_device_start_v1", "remove aru_device_start_v1"]);
   });
 
   it("keeps registered key literals out of storage consumers", () => {

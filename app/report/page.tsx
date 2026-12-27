@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { budgetLabel, inline, isSurvey, listed, paragraph, recommend, type RecoResult, type RoutineStep, type ScanReads, type Survey } from "@/lib/recommend";
 import { recordFunnelEvent, recordPageView } from "@/lib/funnel";
-import { isScanReads, isSkinReads, loadLastResult, saveLastResult } from "@/lib/last-result";
+import { isScanReads, isSkinReads, loadLastResult, nextStamp, saveLastResult } from "@/lib/last-result";
 import { ProductCard } from "@/app/components/product-card";
 import { ProductCompare } from "@/app/components/product-compare";
 import { ScanHistoryStrip } from "@/app/components/scan-history-strip";
@@ -20,11 +20,12 @@ import { getLang, t } from "@/lib/i18n/core";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet, sessionSet } from "@/lib/session-store";
 import { resumeLastResult } from "@/lib/resume-last-result";
-import { BUDGETS, CATEGORIES } from "@/lib/survey-start";
+import { BUDGETS, CATEGORIES, offeredBudget } from "@/lib/survey-start";
 import { textureType } from "@/lib/texture-type";
 import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { friendType, typeShareUrl } from "@/lib/share-type";
 import { createTapGuard } from "@/lib/tap-guard";
+import { copyText } from "@/lib/copy-text";
 import { jumpTo, REPORT_START_EVENT } from "@/lib/page-nav";
 import type { Category } from "@/lib/skus";
 
@@ -60,17 +61,14 @@ type InitialView = { survey: Survey; scan: ScanReads; reads: SkinReads | null; r
 
 function loadInitialView(): InitialView | null {
   if (typeof window === "undefined") return null;
-  let raw = sessionGet(DEVICE_DATA_KEY.survey);
-  if (!raw) {
-    // Fresh tab session: fall back to the last saved result so a returning
-    // visitor re-enters their report instead of being bounced to the survey.
-    // Handed to the session and read back through it, not rendered from directly:
-    // /survey reads its answers only from there, and a scan taken in this tab
-    // has to reach this report (`lib/resume-last-result.ts`).
-    if (!resumeLastResult()) return null;
-    raw = sessionGet(DEVICE_DATA_KEY.survey);
-    if (!raw) return null;
-  }
+  // Fresh tab session: fall back to the last saved result so a returning
+  // visitor re-enters their report instead of being bounced to the survey.
+  // Handed to the session and read back through it, not rendered from directly:
+  // /survey reads its answers only from there, and a scan taken in this tab
+  // has to reach this report (`lib/resume-last-result.ts`).
+  if (!resumeLastResult()) return null;
+  const raw = sessionGet(DEVICE_DATA_KEY.survey);
+  if (!raw) return null;
 
   let parsed: unknown;
   try {
@@ -83,7 +81,7 @@ function loadInitialView(): InitialView | null {
   // inside this mount effect — app/error.tsx then takes the page, commerce links and
   // all. Falling through to null lands on the path this page already has for "no survey".
   if (!isSurvey(parsed)) return null;
-  const survey: Survey = parsed;
+  const survey: Survey = { ...parsed, budget: offeredBudget(parsed.budget) };
   let scan: ScanReads = null;
   let reads: SkinReads | null = null;
   try {
@@ -223,8 +221,9 @@ export default function Report() {
   }, []);
 
   useEffect(() => {
-    // The note lies over the picture, so it leaves again.
-    if (shareState === "idle") return;
+    // The note lies over the picture, so it leaves again. An address to copy by hand stays,
+    // in a place of its own: on a small phone it covered the sentence under the type name.
+    if (shareState !== "copied") return;
     const timer = setTimeout(() => setShareState("idle"), 6000);
     return () => clearTimeout(timer);
   }, [shareState]);
@@ -289,7 +288,7 @@ export default function Report() {
   };
 
   const refine = (change: Partial<Pick<Survey, "category" | "budget">>) => {
-    const next = { ...survey, ...change };
+    const next = { ...survey, ...change, edited: nextStamp() };
     setSurvey(next);
     setResult(recommend(next, scan));
     try {
@@ -313,17 +312,27 @@ export default function Report() {
         if ((error as Error).name === "AbortError") return;
       }
     }
-    try {
-      await navigator.clipboard.writeText(`${text} ${url}`);
+    if (await copyText(`${text} ${url}`)) {
       setShareState("copied");
       recordFunnelEvent("share_clicked", { surface: "report_type", mode: "clipboard" });
-    } catch {
+    } else {
       setShareState("failed");
     }
   };
 
+  // Some in-app browsers refuse both the share sheet and the clipboard, and would again a
+  // moment later. The address itself is then the way out.
   const shareNote =
-    shareState === "copied" ? t("링크를 복사했어요. 원하는 곳에 붙여 넣어 주세요.") : shareState === "failed" ? t("링크를 복사하지 못했어요. 잠시 후 다시 시도해 주세요.") : "";
+    shareState === "copied" ? (
+      t("링크를 복사했어요. 원하는 곳에 붙여 넣어 주세요.")
+    ) : shareState === "failed" ? (
+      <>
+        {t("이 브라우저에서는 복사가 안 돼요. 아래 주소를 길게 눌러 복사해 주세요.")}{" "}
+        <span dir="ltr" style={{ display: "block", marginTop: 4, fontWeight: 600, overflowWrap: "anywhere", userSelect: "all", WebkitUserSelect: "all" }}>
+          {typeShareUrl(getLang(), texture.key)}
+        </span>
+      </>
+    ) : null;
 
   return (
     <main className="with-tabbar">
@@ -347,7 +356,7 @@ export default function Report() {
               <div style={{ position: "relative" }}>
                 {/* Laid over the picture, next to the button that was pressed: below the buttons
                     it would be behind the tab bar on the same screens. */}
-                <p role="status" style={shareNote ? toast : undefined}>{shareNote}</p>
+                <p role="status" style={shareState === "failed" ? { ...toast, position: "static", margin: "0 auto 8px" } : shareNote ? toast : undefined}>{shareNote}</p>
                 <button type="button" className="btn btn-ink" onClick={() => void share()}>
                   <ShareIcon size={20} /> {t("친구에게 보내기")}
                 </button>

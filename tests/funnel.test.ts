@@ -60,7 +60,18 @@ describe("summarizeFunnel", () => {
     const summary = summarizeFunnel(events);
     // Only s1 completed a scan and clicked commerce → 1/1, not 2/1.
     expect(summary.failurePreventionConversion).toBe(1);
-    expect(summary.shareRate).toBe(0); // s1 never shared; s2 doesn't count
+  });
+
+  it("measures sharing over the sessions that saw a result, with or without a photo", () => {
+    const summary = summarizeFunnel([
+      ev("s1", "survey_completed"),
+      ev("s1", "reco_viewed"),
+      ev("s1", "share_clicked"),
+      ev("s2", "reco_viewed"),
+      ev("s3", "share_clicked"), // no result seen: in neither half
+    ]);
+    // Over completed scans, as it was, this read 0% for a visitor who shared.
+    expect(summary.shareRate).toBe(0.5);
   });
 
   it("dedupes repeated events within a session", () => {
@@ -141,6 +152,14 @@ describe("funnelDropoff", () => {
   });
 });
 
+describe("funnelDropoff for someone who already has a result", () => {
+  it("keeps a session that went from the photo straight to the picks", () => {
+    // Answers from an earlier visit: no new survey_completed, and the chart used to end here.
+    const stages = funnelDropoff([ev("s1", "scan_opened"), ev("s1", "scan_started"), ev("s1", "scan_completed"), ev("s1", "reco_viewed"), ev("s1", "commerce_clicked")]);
+    expect(stages.map((stage) => stage.count)).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+});
+
 describe("share loop instrumentation", () => {
   // share_clicked counted sends. Nothing counted arrivals, so the only organic
   // acquisition loop the product has produced a numerator with no denominator.
@@ -153,15 +172,18 @@ describe("share loop instrumentation", () => {
   it("measures activation of visitors arriving from a shared link", () => {
     const events = [
       ev("s1", "share_landed"),
-      ev("s1", "scan_started"),
-      ev("s2", "share_landed"), // arrived, bounced
-      ev("s3", "scan_started"), // organic — must not count in either half
+      ev("s1", "survey_completed"), // the test is what a friend's link offers
+      ev("s2", "share_landed"),
+      ev("s2", "scan_completed"),
+      ev("s3", "share_landed"),
+      ev("s3", "scan_started"), // opened the camera and left
+      ev("s4", "share_landed"), // arrived, bounced
+      ev("s5", "survey_completed"), // organic: must not count in either half
     ];
 
     const summary = summarizeFunnel(events);
-    expect(summary.steps.share_landed).toBe(2);
-    // The denominator is share ARRIVALS (2), not all sessions (3) and not all
-    // scans (2). 1/2, not 1/3 and not 2/3.
+    expect(summary.steps.share_landed).toBe(4);
+    // The denominator is share ARRIVALS (4), not all sessions (5).
     expect(summary.viralActivation).toBe(0.5);
   });
 

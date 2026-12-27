@@ -76,6 +76,34 @@ test("a half-given answer survives a language switch", async ({ page }) => {
   await expect(group(page, 0).nth(2)).toHaveAttribute("aria-pressed", "true");
 });
 
+test("answers left half given over Sunday midnight are not this week's", async ({ page }) => {
+  // The page stays on screen, so nothing tells it that a new week began.
+  await page.clock.setFixedTime(new Date(2026, 11, 20, 23, 50));
+  await seed(page);
+  await page.goto("/log");
+  await group(page, 0).nth(2).click();
+  await group(page, 1).nth(2).click();
+  await page.clock.setFixedTime(new Date(2026, 11, 21, 8, 50));
+  await group(page, 2).nth(1).click();
+  await expect(group(page, 0).nth(2)).toHaveAttribute("aria-pressed", "false");
+  await expect(group(page, 2).nth(1)).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => localStorage.getItem("aru_skin_log_v1"))).toBeNull();
+});
+
+test("home and the log name the same texture, a photo taken in this tab included", async ({ page }) => {
+  await seed(page, { log: [row(0, { base: "cream" })] });
+  await page.goto("/log");
+  // A reading that moves the type, not opened on /report yet.
+  await page.evaluate((survey) => {
+    sessionStorage.setItem("gyeol_survey", JSON.stringify({ ...survey, feel: { bare: 1, noon: 1, react: 0 } }));
+    sessionStorage.setItem("gyeol_scan", JSON.stringify({ oil: 2, redness: 0, pores: 0, confidence: 0.9 }));
+  }, SURVEY);
+  await page.reload();
+  const onLog = await page.getByTestId("week-result").getByRole("heading", { level: 1 }).innerText();
+  await page.locator('nav.tabbar a[href="/"]').click();
+  await expect(page.getByTestId("return-banner").getByRole("heading", { level: 1 })).toHaveText(onLog);
+});
+
 test("someone without a result is sent to the test instead of being asked to compare with nothing", async ({ page }) => {
   await seed(page, { result: false });
   await page.goto("/log");
@@ -143,6 +171,31 @@ test("a started product deleted from the shelf is gone from /checkin too", async
   await page.goto("/checkin");
   await expect(page.getByRole("heading", { level: 2, name: en("아직 기록된 사용 제품이 없어요") })).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
+});
+
+test("the weekly-log delete on /privacy takes the half-given answers too", async ({ page }) => {
+  await seed(page, { log: [row(1)] });
+  await page.goto("/log");
+  await group(page, 0).nth(2).click();
+  await page.evaluate(() => (window as unknown as { next: { router: { push: (to: string) => void } } }).next.router.push("/privacy"));
+  await page.getByRole("button", { name: en("주간 기록과 화장대 지우기") }).click();
+  await page.goBack();
+  await expect(group(page, 0).nth(2)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a check-in left open from the second week to the fourth asks again from nothing", async ({ page }) => {
+  await seed(page, { uses: [use("u1", CREAM, 15)] });
+  await page.goto("/checkin");
+  const chips = page.locator("article").getByRole("button", { pressed: false });
+  await expect(chips.first()).toBeVisible();
+  for (const i of [0, 1, 2]) await page.locator("article").getByRole("group").nth(i).getByRole("button").first().click();
+  await page.locator("article button.btn-ink").click();
+  await expect(page.getByText(en("남겨주신 피드백을 저장했어요."))).toBeVisible();
+  await page.clock.setFixedTime(Date.now() + 14 * DAY);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("article").getByRole("group").first()).toBeVisible();
+  await expect(page.locator("article").getByRole("button", { pressed: true })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("gyeol_checkins") ?? "[]").length)).toBe(1);
 });
 
 test("the weekly-log delete on /privacy clears the log, the shelf and the started products, and says so", async ({ page }) => {

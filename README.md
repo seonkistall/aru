@@ -118,7 +118,11 @@ problem with these principles:
   and a morning/evening routine.
 - Record "opened a retailer" and "actually started using" as different events.
 - Never display unverified prices, stock, star ratings, review counts or
-  affiliate badges.
+  affiliate badges. The one price shown is a band of the Korean list price, worded
+  as a list price.
+- An avoid list outranks a price limit: a dearer product without the ingredient comes
+  before a cheaper one that may have it, and a category with no confirmed-free product
+  says so.
 - Block diagnosis/treatment/improvement-guarantee language; describe only
   "tendencies visible in the current photo" and questionnaire answers.
 
@@ -227,6 +231,7 @@ unsubscribe → cleanup 30 days after unsubscribe or the 4-week send`
 | `/` | The test's entry; for a returning visitor, their type and this week's log | Core controls keep 44px touch targets at 360px |
 | `/survey` | The five questions | A half-finished set of answers survives a reload and a language switch; `/survey` without storage still completes |
 | `/report` | Type, products (up to 3 per category), routine | No stored answers → `/survey`; Back from a later step returns to the type first |
+| `/t/<language>` | The test's front door in one language (5 pages), for a post or a search result; links to the eight types | Server-rendered; complete without JavaScript; unknown language → 404 |
 | `/t/<language>/<type>` | 40 public type pages, one address per language | Server-rendered; unknown language or type → 404 |
 | `/log` | Weekly three-tap log and the products in use | Without a result it offers the test; nothing on it is sent |
 | `/scan` | Camera quality gate, capture, on-device analysis | Permission/model/quality failure → retry or `/survey`; capture button above the fold at 360x800 in all five languages |
@@ -250,8 +255,8 @@ Build Week in July 2026.
 [`lib/seo.ts`](lib/seo.ts), which is also the source for every page's title,
 description, canonical and `og:*`.
 
-Forty-six URLs are indexable: `/`, `/scan`, `/survey`, `/privacy`, the two guide
-pages below and the 40 type pages (`lib/type-pages.ts`). The rule is measured rather
+Fifty-one URLs are indexable: `/`, `/scan`, `/survey`, `/privacy`, the two guide
+pages below, the five language entry pages and the 40 type pages (`lib/type-pages.ts`). The rule is measured rather
 than stylistic: those are the pages that render real content for a first-time visitor
 with empty device storage. Everything else renders from
 device storage, so a crawler arriving cold gets an empty state or a redirect —
@@ -500,8 +505,8 @@ last case. `tests/e2e/funnel-page-view-once.regression-20.spec.ts` holds all of 
 | Report reach | Sessions seeing recommendations after survey completion | ≥ 95% |
 | Retake recommendation | Completed scans with `retake=true` | ≤ 25% |
 | Recommendation action | Sessions opening a retailer after viewing recommendations | ≥ 15% |
-| Share rate | Sessions sharing after scan completion | Observational |
-| Share activation | Sessions arriving on a shared `#m=` link that reached a capture | Observational |
+| Share rate | Sessions sharing among sessions that saw a result | Observational |
+| Share activation | Sessions arriving on a friend's link that finished the test or a scan | Observational |
 | 2-week check-in | Check-ins among subscribers reaching the 2-week mark | ≥ 20% |
 
 AI transmission/training consent rates are safety KPIs, not growth-optimisation
@@ -523,7 +528,9 @@ used externally as if they proved purchases, efficacy or failure prevention.
 
 ### Fonts and languages
 
-- Korean and English use Pretendard Variable, self-hosted as an npm package.
+- Korean and English use Pretendard Variable, self-hosted as an npm package. The page asks
+  for it once its own script runs (`lib/web-font.ts`), so the first screen is not held up
+  by font files and starts in the phone's own font.
 - Japanese, Chinese and Arabic use the face each platform ships for that script
   first, because Pretendard draws shared Han characters the Korean way.
 - There are no runtime font CDN requests.
