@@ -6,7 +6,9 @@ import { t } from "@/lib/i18n/core";
 import { recordConsentEvent } from "@/lib/consent";
 import type { SkinReads } from "@/lib/skin";
 import type { SampleMeta } from "@/lib/labels";
+import type { Comparison } from "@/lib/scan-memory";
 import { getCurrentPilotSession } from "@/lib/pilot";
+import { getScanHistory } from "@/lib/scan-history";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { shouldShowFeedback } from "@/lib/ml-collection";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
@@ -31,6 +33,7 @@ import {
 } from "./types";
 import { CameraGuide, GuideOval, QualityPanel, ScanModePicker } from "./guide";
 import { ResultCard } from "./result-card";
+import { UsualCheck } from "./usual-check";
 import { Feedback } from "./feedback";
 import { ScanSweep, Scanning } from "./scanning";
 import { ScanControls } from "./scan-controls";
@@ -52,6 +55,13 @@ function hasAnswers(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether this person read an earlier result today, on this page or before a reload. The
+ *  history holds every reading, the one on screen included, and /pilot empties it when the
+ *  participant changes. */
+function readOneToday(): boolean {
+  return getScanHistory().filter((entry) => Date.now() - entry.ts < 12 * 60 * 60 * 1000).length > 1;
 }
 
 export default function Scan() {
@@ -82,6 +92,9 @@ export default function Scan() {
   // and not on the first, so the screen must not tell them the same thing.
   const [interruptReason, setInterruptReason] = useState<CameraInterruptionReason | "backgrounded">("backgrounded");
   const [reads, setReads] = useState<SkinReads | null>(null);
+  const [usual, setUsual] = useState<Comparison | null>(null);
+  // Staff mode: a reading has been on screen, so later answers are not blind (askFirst below).
+  const [seenReading, setSeenReading] = useState(false);
   const [err, setErr] = useState("");
   const [answered, setAnswered] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -263,6 +276,7 @@ export default function Scan() {
     setCropDataUrl,
     setCaptureMeta,
     setReads,
+    setUsual,
   });
 
   // "noface" holds the stream too: its 다시 시도 returns to "ready" on the same stream, and
@@ -356,6 +370,11 @@ export default function Scan() {
     setErr(event ? "" : t(CONSENT_STORAGE_ERROR));
   }
 
+  // Staff label the photo before the reading is on screen or read out (app/scan/feedback.tsx).
+  // Only the first one: whoever has seen a reading of this face is no longer answering
+  // blind, so the next photo gets the ordinary question under its result.
+  const askFirst = staffMode && reads !== null && !seenReading && !readOneToday();
+
   // How the scan went, for a screen reader. Each screen below replaces the one before
   // it, and a live region that mounts with its own screen is not announced, so the
   // region stays mounted through every phase and only its text changes. The strings
@@ -364,6 +383,7 @@ export default function Scan() {
   // tests/scan-outcome-announcement.test.ts.
   let announcement = "";
   if (phase === "analyzing") announcement = t("피부 신호를 읽는 중");
+  else if (phase === "result" && askFirst) announcement = t("결과를 보기 전에, 지금 내 피부는 어떤가요?");
   else if (phase === "result" && reads) announcement = t(reads.headline);
   else if (phase === "noface") announcement = t("피부가 선명하게 보이지 않았어요. 가이드라인에 맞춰서 밝은 곳에서 정면으로 다시 촬영해 주세요.");
   else if (phase === "denied")
@@ -390,7 +410,7 @@ export default function Scan() {
       {phase === "init" && (
         <>
           <h1 className="d2">{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>
-          <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 가이드에 맞추면 빛과 각도를 확인한 뒤 자동으로 촬영해요.")}</p>
+          <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 가이드에 맞추면 밝기와 얼굴 위치를 확인한 뒤 자동으로 촬영해요.")}</p>
           <ul style={{ listStyle: "none", margin: "30px 0 0", padding: "0 0 32px", display: "grid", gap: 20 }}>
             <li style={factRow}>
               <CameraIcon />
@@ -398,7 +418,7 @@ export default function Scan() {
             </li>
             <li style={factRow}>
               <SunIcon />
-              <span>{t("창가처럼 빛이 부드러운 곳이 좋아요.")}</span>
+              <span>{t("창을 마주 보고 찍어 주세요. 빛이 옆에서 들면 결과가 달라질 수 있어요.")}</span>
             </li>
             <li style={factRow}>
               <DeviceIcon />
@@ -554,38 +574,43 @@ export default function Scan() {
       {phase === "result" && !reads && <h1 className="d2">{t("카메라를 켜는 중이에요")}</h1>}
       {phase === "result" && reads && (
         <>
-          <ResultCard reads={reads} />
-          {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
-              only in lib/session-store.ts's in-memory Map, which a full page load empties
-              before the next screen can read it. A new reading already reset the report to
-              its first step (use-capture-analysis.ts). */}
-          <div className="stack" style={{ marginTop: 20, gap: 8 }}>
-            {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
-            {answered ? (
-              <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
-                {reads.retakeRecommended ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
-              </Link>
-            ) : (
-              <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
-                {t("질문 5개에 답하고 결과 보기")} <ArrowIcon size={20} />
-              </Link>
-            )}
-            {!reads.retakeRecommended && <button type="button" className="btn btn-line" onClick={reset}>{t("다시 찍기")}</button>}
-          </div>
-          <p className="small" style={{ marginTop: 16 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
-          {staffMode && getCurrentPilotSession() && (
-            <details style={{ marginTop: 12, fontSize: 14, color: "var(--text-muted)" }}>
-              <summary style={{ minHeight: "var(--tap-min)", display: "flex", alignItems: "center" }}>{t("디버그 신호 보기")}</summary>
-              <pre style={debugStyle}>
+          {!askFirst && (
+            <>
+              <ResultCard reads={reads} />
+              {usual && <UsualCheck usual={usual} />}
+              {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
+                  only in lib/session-store.ts's in-memory Map, which a full page load empties
+                  before the next screen can read it. A new reading already reset the report to
+                  its first step (use-capture-analysis.ts). */}
+              <div className="stack" style={{ marginTop: 20, gap: 8 }}>
+                {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
+                {answered ? (
+                  <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
+                    {reads.retakeRecommended ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
+                  </Link>
+                ) : (
+                  <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
+                    {t("질문 5개에 답하고 결과 보기")} <ArrowIcon size={20} />
+                  </Link>
+                )}
+                {!reads.retakeRecommended && <button type="button" className="btn btn-line" onClick={reset}>{t("다시 찍기")}</button>}
+              </div>
+              <p className="small" style={{ marginTop: 16 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
+              {staffMode && getCurrentPilotSession() && (
+                <details style={{ marginTop: 12, fontSize: 14, color: "var(--text-muted)" }}>
+                  <summary style={{ minHeight: "var(--tap-min)", display: "flex", alignItems: "center" }}>{t("디버그 신호 보기")}</summary>
+                  <pre style={debugStyle}>
 {`shine = ${reads.raw.shine.toFixed(3)} -> ${reads.oil.value}
 relRedness = ${reads.raw.relRedness.toFixed(4)} -> ${reads.redness.value}
 texture = ${reads.raw.cov.toFixed(3)} -> ${reads.pores.value}
 tzoneL / cheekL = ${reads.raw.tzoneL.toFixed(0)} / ${reads.raw.cheekL.toFixed(0)}`}
-              </pre>
-            </details>
+                  </pre>
+                </details>
+              )}
+            </>
           )}
           {shouldShowFeedback({ hasReads: Boolean(reads), staffMode, datasetConsent }) && (
-            <Feedback reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} />
+            <Feedback reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} blind={askFirst} onAnswered={() => setSeenReading(true)} />
           )}
         </>
       )}

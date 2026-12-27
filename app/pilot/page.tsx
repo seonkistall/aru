@@ -227,7 +227,7 @@ export default function PilotPage() {
         </section>
 
         <div style={{ display: "flex", gap: 10 }}>
-          <Link href="/scan" style={{ ...outlineLink, flex: 1, textAlign: "center" }}>Open scan</Link>
+          <Link href="/scan?staff=1" style={{ ...outlineLink, flex: 1, textAlign: "center" }}>Open scan</Link>
           <Link href="/privacy" style={{ ...outlineLink, flex: 1, textAlign: "center" }}>Consent copy</Link>
         </div>
       </div>

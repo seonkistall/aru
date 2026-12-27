@@ -202,6 +202,7 @@ async function mountHook() {
     setCropDataUrl: setter("cropDataUrl") as never,
     setCaptureMeta: setter("captureMeta") as never,
     setReads: setter("reads") as never,
+    setUsual: setter("usual") as never,
   });
 }
 

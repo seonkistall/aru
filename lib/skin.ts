@@ -175,10 +175,13 @@ export const VISIBLE_MODEL_CONTRACT = {
   // exposure. Values collected before this string carry a factor of roughly
   // cheekL/140 on that term and must not be pooled with ones after it.
   // Measurements in docs/label-free-axes.md.
-  // Note the five "Bumped" lines describe fallbackVersion below, not
+  // Bumped 12-27: `cov` is measured on each cheek and no longer over both as one patch,
+  // so light from one side is not in it. In even light the two agree; a face lit from one
+  // side reads lower than before. Measurements in docs/scan-model.md.
+  // Note the six "Bumped" lines describe fallbackVersion below, not
   // inputSchemaVersion above: the crop contract the model consumes is unchanged, the
   // derived feature values are not. Keep the manifest's copy in step.
-  fallbackVersion: "roi-calibrated-2026-09-18",
+  fallbackVersion: "roi-calibrated-2026-12-27",
   targetModel: "mobilenetv3-small-visible-attributes",
 };
 
@@ -1141,6 +1144,21 @@ export function detectBlemishes(
   return { count, areaFace: (validCells * stride * stride) / (faceW * faceW), tiedPeaks };
 }
 
+/**
+ * How uneven the cheeks look, each against its own brightness.
+ *
+ * Read over the two together, a window at one side made one cheek brighter than the other
+ * and that gap counted as texture: smooth skin read as 결 뚜렷 from a ratio of 1.39, with
+ * every capture signal ok. In even light the two ways agree, so the cut points stay.
+ */
+function cheekTexture(both: RegionStats, sides: (RegionStats | null)[]): number {
+  const seen = sides.filter((side): side is RegionStats => side !== null && side.n >= 40);
+  const own = (side: RegionStats) => side.texture / (lum(side.meanR, side.meanG, side.meanB) || 1);
+  // One side out of the frame: what is left is all there is to read.
+  if (seen.length < 2) return own(both);
+  return Math.sqrt(seen.reduce((sum, side) => sum + own(side) ** 2, 0) / seen.length);
+}
+
 export function extractRawFeatures(imageData: ImageData, landmarks: LM[]): SkinRawFeatures | null {
   const { data, width: w, height: h } = imageData;
   const tzone = sampleRegion(data, w, h, landmarks, TZONE);
@@ -1206,7 +1224,7 @@ export function extractRawFeatures(imageData: ImageData, landmarks: LM[]): SkinR
     // [196, 152, 140] skin constant (R/L 1.1967), which is a fixture and not a
     // measurement. tests/axis-exposure-scale.test.ts, docs/label-free-axes.md.
     relRedness: relativeRedness(cheeks, tzone),
-    cov: cheeks.texture / (cheekL || 1),
+    cov: cheekTexture(cheeks, [leftCheek, rightCheek]),
     tzoneL,
     cheekL,
     cheekTexture: cheeks.texture,

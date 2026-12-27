@@ -257,7 +257,9 @@ test.describe("a shared type page", () => {
         if (body.includes("質問は5つ。")) await held;
         await route.fulfill({ response, body });
       });
-      await page.goto("/t/ja/balm?via=friend");
+      // Nothing here waits for "load": when a picture is later than the dictionary, "load"
+      // itself waits for the script held above.
+      await page.goto("/t/ja/balm?via=friend", { waitUntil: "domcontentloaded" });
       const button = page.locator("main a.btn-ink").first();
       await fontsReady(page);
       const before = (await button.boundingBox())!.y;
@@ -266,7 +268,7 @@ test.describe("a shared type page", () => {
       await expect(page.locator("body")).not.toHaveAttribute("inert", "");
       expect((await button.boundingBox())!.y).toBe(before);
       await button.click();
-      await page.waitForURL("**/survey");
+      await expect(page).toHaveURL(/\/survey$/);
       release();
       await expect(page.locator("html")).toHaveAttribute("lang", "ja");
       await page.unrouteAll({ behavior: "wait" });

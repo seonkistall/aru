@@ -167,6 +167,18 @@ better than four half-finished ones.
 4. **ML.** Move the scan model forward: calibration, subgroup coverage, an index
    that needs validating, a metric that is missing, an inconsistency between
    `lib/skin.ts` and the Python pipeline. `python ml/selftest.py` must stay green.
+
+   Then one round of ARU's own scan model improving itself. Change **one** thing that limits
+   it: an input in `lib/scan-model/features.ts`, a kind of face, light or phone that
+   `ml/scan-model/render.mjs` cannot draw yet, or a label export the owner has handed over
+   (`--labels <export>`, and from then on every export so far in every round). Then run
+   `npm run scan-model:improve` once, on the final code. It
+   draws new faces, teaches a challenger and keeps it only if it beats today's model on
+   people neither has met. With nothing new to try, skip the round: more faces of the same
+   kind were measured and change nothing. Commit `ml/scan-model/history.jsonl` every time and
+   `lib/scan-model/weights.json` when it changed. Never repeat a round until it passes; that is
+   how a lucky model gets in. What a round can and cannot show is in
+   [`docs/scan-model.md`](scan-model.md).
 5. **UI/UX and user flow.** One real improvement to what a user sees or how far
    they get: a drop-off in `lib/funnel.ts`, a screen that is confusing on a
    360px phone, copy that overpromises, a locale that reads like a translation.
@@ -239,6 +251,34 @@ below that cites a consumer screen's line number, layout, copy or tap count desc
 screen that is gone. Re-measure it on the current build before acting on it. Items about the
 ML pipeline, the sync, the email and the owner's accounts are unaffected.
 
+- [AI] **What limits ARU's own scan model, one item per round.** Filed 2026-12-27 (cycle 128).
+  Take one, then run the round (step 4 of a cycle): oil is its weakest axis, and says "구분하기
+  어려워요" to nearly everyone; make-up and the
+  smoothing phones apply to selfies are not drawn; neither are glasses, beards or a second
+  lamp; scores by skin tone are not reported. `docs/scan-model.md`.
+- [AI] **"분석 신뢰도 %" is not a confidence.** Filed 2026-12-27 (cycle 128). It is the distance
+  of three readings from their own cut points, so a rendered face scores 89% and nothing
+  about being right is in it. Remove it, or say what it is.
+- [AI] **Side light and a turned head pass the capture gate.** Filed 2026-12-27 (cycle 128).
+  Nothing compares the two cheeks: 54 of 60 rendered photos passed, at every window angle.
+  The scan copy no longer claims otherwise. A check needs a threshold, and the threshold
+  needs a few real selfies by a window.
+- [OWNER] **The pores cut points need real faces.** Filed 2026-12-27 (cycle 128). Since each cheek
+  is read alone, every rendered face reads 결 매끈.
+- [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
+  2026-12-27 (cycle 128). `lib/scan-model/features.ts` leaves it out; `lib/skin.ts` does not.
+- [AI] **A scan takes 5.9 s from an aligned face to the result, about 3.0 s of it deliberate
+  waiting, and 15.2 MB on a first visit.** Filed 2026-12-27 (cycle 128). Preload the face model
+  while the first screen is read, and cut the waiting.
+- [AI] **The manifest's gate asks for age-band coverage and nothing records an age band.** Filed
+  2026-12-27 (cycle 128). No amount of pilot data can pass it as things stand.
+- [OWNER] **Three answers decide whether the scan model learns from people.** Filed 2026-12-27
+  (cycle 128). Whether the `learning_crop` consent text should name the numbers read from the
+  photo (a new `CONSENT_VERSION`); a pilot of 30 people who answer before seeing a reading
+  (20 usable answers start it, `docs/pilot-participant-kit.md`);
+  and whether consumers are ever asked to send theirs, which needs its own consent text.
+- [AI] **"다른 사람이에요" on the comparison card.** Filed 2026-12-27 (cycle 128). Two people on one
+  phone are compared as one. The card says it assumes one person and offers no way out.
 - [OWNER] **One share and one saved image on a real iPhone, and one capture on a real
   phone camera.** Filed 2026-12-27 (cycle 126). Headless Chromium stands in for all three
   here. The Japanese share link carries LINE's `openExternalBrowser=1`; its documentation
@@ -2148,7 +2188,8 @@ up rather than rediscover them.
   (cycle 125): the expiry route is written and tested on the draft branch
   `autopilot/2026-12-27-0040-crop-expiry`. Merged the same day on the owner's approval
   (PR #157), with its daily cron (09:20 UTC). Still open, and the owner's: whether the
-  row's columns are cleared too, and whether `CRON_SECRET` is set in production.** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
+  row's columns are cleared too, whether the `labels` table, which has no deletion at all, gets
+  one (found again in cycle 128), and whether `CRON_SECRET` is set in production.** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
   data is kept 180 days by default. `/api/sync` writes `retention_until` on each crop row
   and nothing reads it: no job deletes expired rows or storage objects, and `/api/sync`
   uploads a crop already past its retention. The crop feature's schema version is dated
@@ -2307,33 +2348,6 @@ up rather than rediscover them.
   `lib/i18n.tsx` sits next to the owner-locked `key={active}` remount, and the honest
   recovery (roll the choice back, or reload on re-pick) is a product decision.
 
-- [ ] **2026-10-14 — the pores axis reads the brightness gap between the two cheeks as
-  texture (cycle 114 hunt, survived its skeptic, NOT fixed).** `extractRawFeatures`
-  (`lib/skin.ts`) sets `cov = cheeks.texture / cheekL`, and `cheeks` is ONE
-  `sampleRegion` over the union of `LEFT_CHEEK` and `RIGHT_CHEEK`, so `texture` is the
-  standard deviation across both sides of the face. Light from one side makes the cheek
-  means differ, and that difference enters the variance as if it were pore texture.
-  Both reproductions are synthetic and passed every capture gate with all four signals
-  `ok` and `retakeRecommended=false`. The finder's probe (smooth skin, linear left-right
-  falloff, analysis at 720x960): cheek ratio **1.00** gave `cov` **0.0229**, level 0;
-  **1.24** gave **0.0995**, level 1; **1.39** gave **0.1514**, level 2 (결 뚜렷, headline
-  "볼 쪽 피부결이 또렷하게 보여요"). Each cheek's own texture stayed **3.14–5.30** while the
-  union's rose **3.18 → 28.27**; pooling per cheek instead gave **0.0228 → 0.0355**. The
-  skeptic's independent probe (Lambertian cylinder, one light θ off axis plus 35% fill)
-  reached level 2 at θ=20° (ratio **1.41**, `cov` **0.1550**). A level that passes
-  `shouldApplyScan` changes the picks, is saved to history, and becomes the default label
-  in the feedback sample.
-  **Why it is filed, not fixed:** the fix changes what a published axis means. It needs
-  `VISIBLE_MODEL_CONTRACT.fallbackVersion` and the manifest's `fallbackVersion` bumped
-  (status and `promotionGate` untouched), and the 0.085 / 0.14 cut points were set
-  against the union on purpose: "Oil, redness and pores keep reading the unions, so
-  their calibrated thresholds are untouched" (the comment above `FOREHEAD`). No real selfie
-  has been measured for how often the cheek ratio reaches 1.2. The cheapest next step is
-  measurement, not code: the per-cheek and union `cov` side by side on the pilot crops
-  once there are any, or on a handful of owner selfies under window light. Candidate fix
-  when that says so: `cov = sqrt((L.texture² + R.texture²) / 2) / cheekL` when both
-  cheeks have at least 40 samples, the union otherwise.
-
 - [x] **2026-09-29 — `/care`'s DOM was not replaced between a `waitFor` and the next read;
   the wait matched a button the read cannot see (cycle 54 review).** **Actioned 2026-09-29
   (cycle 55): named, reproduced, and fixed in the spec — it was a `next dev` artifact, not a
@@ -2489,6 +2503,76 @@ up rather than rediscover them.
 The last three cycles in full, which is what stops a cycle redoing last night's work.
 Everything older is in [`docs/autopilot-changelog.md`](autopilot-changelog.md),
 unchanged and complete — a cycle does not need to read it to do a cycle.
+
+- 2026-12-27 (cycle 128) — **The owner asked how good the camera is, what sets ARU apart, and
+  for a scan model of its own that collects data inside ARU and improves itself. ARU now has
+  one. It says one thing, whether today's skin differs from the same person's earlier photos,
+  and it has never seen a labelled photo of a real person: it was taught and tested on
+  rendered faces.** The published oil, redness and pores levels still come from the formula in
+  `lib/skin.ts`. What was measured, and what was not, is in
+  [`docs/scan-model.md`](scan-model.md).
+
+  **The model (`lib/scan-model/`).** 53 numbers per photo, chosen to hold still when the light
+  changes, and one weighted sum per axis, fitted exactly by ridge least squares. Networks with
+  hidden layers were taught on the same faces and did no better. Browser and trainer run the
+  same files. On 240 rendered people it had not met, the error in the change it reports is lower than
+  the formula's by **0.0788** (95% range 0.0732 to 0.0841).
+
+  **The memory (`lib/scan-memory.ts`, "평소와 비교" on /scan).** The browser keeps the numbers of the
+  last 200 usable scans, never a photo, and learns how much one person's own photos differ. A
+  change is said only beyond that; "the same" only when the photos rule a real change out;
+  otherwise the card says it cannot tell, and it does not compare photos in different light.
+  Rendered people scanning weekly for eight weeks: a real change was found for redness 99%,
+  texture 52%, oil 10%, with no false alarm in the usual place.
+
+  **The loop (`npm run scan-model:improve`).** Draws faces nobody has used, teaches a
+  challenger, and keeps it only if it beats today's model on people neither has met without
+  losing an axis; answers from real people outrank the drawn ones.
+  `ml/scan-model/history.jsonl` keeps every round.
+  More faces of the same kind do not help (0.0947 at 1,000, 0.0912 at 4,000), so a round has to
+  bring something new: step 4 of a cycle says what.
+
+  **Real answers.** Staff now answer before the first reading of a visit is shown. After it
+  most people tap "맞아요", and a model taught on that copies the formula. The numbers go onto a
+  label only with crop consent and stay off the server; they leave the device in the JSONL file
+  an operator exports. Nothing is collected from consumers: that needs the owner's decision and
+  its own consent text.
+
+  **The camera, as measured.** The published pores reading took a window at one side for
+  texture, because the two cheeks were read as one patch. Each cheek is now read alone, and the
+  feature version moved to `roi-calibrated-2026-12-27`. It still hardly reads texture: on
+  rendered faces its rank agreement with the true texture is 0.07, and nearly everyone gets
+  결 매끈.
+  The scan screen no longer says it checks the light's direction or the face's angle, because
+  it does not. What remains wrong is filed at the top of the backlog.
+
+  **How it was checked.** Two reviews of the finished work, each reviewer's list then
+  checked by another agent: **62** findings with some overlap, **60** confirmed, each fixed or
+  written down as a limit. The first review found among other things that a slow worsening was
+  called "the same as usual", because the usual followed the skin; that the loop let today's
+  model turned up louder beat itself; and that the face numbers went onto labels without
+  consent. The second, on the fixes: three photos in the morning outvoted a changed face in
+  the evening; the question before the reading came back after a reading had been seen; a model
+  better for real people was refused for losing on drawn ones; the numbers would have reached
+  a server table that deletes nothing; and a figure here could not be reproduced from the
+  committed code. Tests: `tests/scan-memory.test.ts`, `tests/scan-model-loop.test.ts`,
+  `tests/scan-model.test.ts`, `tests/sync-face-numbers.test.ts`. The round was rerun on the
+  final code, and the screen was driven end to end with a fake camera, staff mode included.
+
+  **Not changed:** the consent items and their audit trail, what is sent anywhere, the
+  manifest's `status` and `promotionGate`, the merchant hosts and links, `efficacyClean()`.
+
+  **Unverified:** everything about real skin, real phones and make-up.
+
+  *Gates:* on the final code `npm run smoke` gives `Test Files 168 passed (168) / Tests 1479
+  passed (1479)`, **650 passed (20.7m)**, `Ran 176 tests` **OK** and **Smoke test passed.** Two
+  runs before it failed on tests, not on the product: seven cases still expected sentences this
+  cycle changed, and one case in `tests/e2e/redesign-flow.spec.ts` waited for the page's "load"
+  while holding a script that "load" waits for (the race cycle 125 found in another test;
+  reproduced by delaying the pictures, and it no longer waits for "load"). Only docs changed
+  after the run, and vitest was rerun on the result.
+  Rotation: the cycle 125 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 124.
 
 - 2026-12-27 (cycle 127) — **First cycle on the redesign: a hunt over the finished screens,
   a check of the catalogue against published listings, and what the first 100 visitors need
@@ -2646,73 +2730,3 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   after the run, and vitest was rerun on the result.
   Rotation: the cycle 123 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 122.
-
-- 2026-12-27 (cycle 125) — **The crop expiry job the cycle 122 item asks for is written
-  and tested, and left unmerged as a draft pull request for the owner: it removes Storage
-  objects in production, so it lands only with the owner's approval. And an e2e spec that
-  main itself now fails was fixed: a timing race the Next.js 16.4.6 upgrade tipped, not a
-  product fault. No owner reply has arrived to the question cycles 123 and 124 asked about
-  the expiry job.**
-
-  The draft (branch `autopilot/2026-12-27-0040-crop-expiry`):
-  `app/api/crops/expire/route.ts` removes the Storage object, the face image, of every
-  crop past `retention_until` that is not already deleted, then sets `deleted_at`, and
-  `exclude_reason = 'retention_expired'` where no reason was set before (an operator's
-  earlier exclusion keeps its own); `/api/sync` reads those marks. A row with no
-  `retention_until` is judged by its capture time plus the same retention days, read
-  through one helper `/api/sync` now shares (`lib/server/crop-retention.ts`, behaviour
-  unchanged there). A row whose image could not be removed is left for the next run, and
-  every request is refused until `CRON_SECRET` is set. It removes the image only: the
-  `crop_samples` row, with its features, labels, participant and session ids and metadata,
-  stays, marked deleted; whether `/privacy`'s "research data" needs those cleared too is
-  the owner's question, written in the pull request. `tests/crops-expire.test.ts` drives
-  it against a query-builder fake that applies each filter as Postgres would, answers only
-  for `crop_samples` and returns only the selected columns: 8 tests, and each of five
-  guard mutations fails them. The Vercel Cron entry that would schedule it was not added:
-  this session's safety check refused the edit that schedules a production deletion job,
-  so scheduling it is the owner's step too, one line in `vercel.json`, written out in the
-  pull request with the runbook text that goes with it.
-
-  The spec: `tests/e2e/lang-chunk-tap-hold.regression-30.spec.ts` ("is refused while the
-  ja dictionary is in flight") failed in this cycle's smoke, then 3 of 3 alone, and 2 of 2
-  in a clean worktree of `4e006e2` without this cycle's files, although cycles 123 and
-  124's smoke had passed it on the same source. A timeline on that clean build showed the
-  product doing the right thing: `body` turned `inert` with `lang` still `en` at 119 ms
-  and let go at 3124 ms when the delayed ja chunk landed. `lib/i18n.tsx` starts the ja
-  import when the module is first evaluated, and the chunk's `<script>` delays `load`
-  whenever it is inserted before `load` fires; on this build that race lost every time
-  (chunk requested at 119 ms, released at 3120 ms, goto back at 3160 ms), so `page.goto`'s
-  default wait for `load` returned after the hold had lifted and the poll started too
-  late. The spec now returns at `domcontentloaded`, the failed-load test beside it waits
-  for the aborted fetch itself instead of counting on `load`, and the file passed 15 of 15
-  in three repeats.
-
-  A review (two lenses) of the route and the spec fix found no blocker, **2** should-fix
-  items and **8** nits; taken: rows with no retention date were never expired; the route's
-  comment said it made the 180-day promise true when it removes only the image; an
-  operator's exclude reason was overwritten; `expired` counted rows the update had not
-  marked; the error messages reached no log; the fake ignored the table and the selected
-  columns and never exercised a failed update, a one-bucket failure or the run cap; the
-  spec comment blamed Next rather than the app's own module-level import; and the
-  failed-load test had the same race the other way round. Not taken: a group that keeps
-  failing still stops the run (it is logged now), the runbook text is in the pull request
-  rather than the file, because it was part of the refused change, and a stricter check
-  that the tap is refused during the hold, which would widen the spec beyond the race.
-
-  *Gates:* on `4e006e2` before any change: vitest `156 passed (156) / 1302 passed (1302)`.
-  On the tree holding both the draft's code and this cycle's merged changes: `npm run
-  smoke` gives `Test Files 157 passed (157) / Tests 1310 passed (1310)`, **369 passed
-  (7.0m)**, `Ran 176 tests` **OK** and **Smoke test passed.** tsc gives **0**. eslint
-  gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in 3100–3109 refused a curl
-  connection before the run, and smoke printed `ok port 3102 free` and `ok port 3104
-  free`. The merged branch holds this entry and the spec fix; the draft branch adds the
-  route, its tests and the shared helper on top. Only docs changed after the run, and
-  vitest was rerun on the result.
-  *Addendum, same day:* the owner approved the merge, so PR #157 lands with its cron line
-  (`/api/crops/expire`, daily at 09:20 UTC), the runbook paragraph and the README env row.
-  It still removes the image only and keeps the row, as reviewed. Smoke on that tree gives
-  `Test Files 157 passed (157) / Tests 1310 passed (1310)`, **369 passed (9.7m)**, `Ran
-  176 tests` **OK** and **Smoke test passed.**
-
-  Rotation: the cycle 122 entry moved verbatim to the end of
-  `docs/autopilot-changelog.md`, after cycle 121.

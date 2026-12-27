@@ -44,7 +44,7 @@ export const SEO_ROUTES: readonly SeoRoute[] = [
     path: "/scan",
     title: "Skin check with your phone camera | ARU",
     description:
-      "Line up your face with the on-screen guide and ARU takes the photo once the light and angle look right. The camera check runs on your own device.",
+      "Line up your face with the on-screen guide and ARU takes the photo once the brightness and your position look right. The camera check runs on your own device.",
     index: true,
   },
   {

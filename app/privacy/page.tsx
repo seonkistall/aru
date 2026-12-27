@@ -149,6 +149,8 @@ export default function PrivacyPage() {
 
         <h3 className="d3" style={topic}>{t("기본 촬영")}</h3>
         <p className="body" style={line}>{t("기본 촬영은 이 기기에서 처리하고, 원본 전체 사진을 외부로 보내거나 저장하지 않아요.")}</p>
+        {/* aru_scan_memory_v1 in localStorage (lib/scan-memory.ts). No request carries it. */}
+        <p className="body" style={line}>{t("촬영할 때마다 사진에서 읽은 숫자를 이 브라우저에 최대 200번까지 남겨서, 다음 촬영을 평소와 비교할 때 써요. 이 비교 기록은 외부로 보내지 않아요.")}</p>
 
         {/* The quiz answers, the type and the picks are worked out in the browser
             (lib/texture-type.ts, lib/recommend.ts); no request carries them. */}
@@ -201,7 +203,7 @@ export default function PrivacyPage() {
         <p className="body" style={line}>{t("이메일 알림 기록에는 이메일, 동의 문구 버전과 발송 시각이 저장돼요. 해지하거나 마지막 알림을 보낸 뒤 30일 안에 삭제 대상이 됩니다.")}</p>
 
         <h3 className="d3" style={topic}>{t("연구용 저장")}</h3>
-        <p className="body" style={line}>{t("연구용 저장을 선택하면 얼굴 부분 이미지, 라벨과 촬영 품질 정보를 이 브라우저에 최대 120개까지 보관해요. 파일럿에서 별도로 동의한 연구 데이터의 서버 보존 기간은 기본 180일이에요.")}</p>
+        <p className="body" style={line}>{t("연구용 저장을 선택하면 이 브라우저에 얼굴 부분 이미지를 최대 120개, 라벨과 사진에서 읽은 숫자, 촬영 품질 정보를 최대 500개까지 보관해요. 파일럿에서 별도로 동의한 연구 데이터의 서버 보존 기간은 기본 180일이에요.")}</p>
         <p className="body" style={line}>{t("현재 라벨 {labelTotal}개, 연구용 이미지 {imageTotal}개가 이 브라우저에 있어요.", { labelTotal, imageTotal: cropTotal })}</p>
         <div style={actions}>
           <button type="button" className="btn btn-line btn-sm" onClick={exportLabels} disabled={labelTotal === 0} style={action}>{t("라벨 JSONL 내보내기")}</button>
