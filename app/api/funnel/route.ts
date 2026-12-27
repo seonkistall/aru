@@ -1,9 +1,12 @@
 import { getSupabaseAdmin, hasValidSyncToken } from "@/lib/supabase-admin";
+import { cronConfigured } from "@/lib/server/cron-auth";
 import { createRateLimiter, readBoundedJson, requestClientKey, RequestGuardError } from "@/lib/server/request-guard";
 import {
   FUNNEL_INGEST_MAX_EVENTS,
   FUNNEL_INGEST_SCHEMA_VERSIONS,
+  FUNNEL_NOT_MEASURING,
   redactFunnelEvent,
+  type SentFunnelEvent,
 } from "@/lib/funnel-contract";
 import {
   aggregateFunnelSource,
@@ -12,11 +15,13 @@ import {
   FUNNEL_AGGREGATE_ROW_CAP,
   FUNNEL_AGGREGATE_SOURCE_COLUMN,
   unattributedRowCount,
+  weekFourWindow,
   type FunnelAggregate,
   type FunnelAggregateRawRow,
   type FunnelSourceAggregate,
+  type WeekFourRate,
 } from "@/lib/funnel-aggregate";
-import type { FunnelEvent } from "@/lib/funnel";
+import { measurementNotice } from "@/lib/measurement";
 import type { SyncSource } from "@/lib/sync-payload";
 
 export const runtime = "nodejs";
@@ -46,11 +51,14 @@ export const dynamic = "force-dynamic";
  * | an id that already exists | ignored; an existing row is never modified |
  * | a timestamp in 1970 or 2091 | dropped, so range queries stay usable |
  * | a request from another origin | 403 |
- * | a forged `visitorId` | **nothing.** See the note on `ingestRow` |
+ * | a visitor number | left out by `redactFunnelEvent`; the column gets a constant |
+ * | a record from before the effective date | dropped; the notice says none is kept |
+ * | anything while measurement is off | 409, before the body is read; the browser drops it |
+ * | anything while `CRON_SECRET` is missing | 503; the browser keeps it |
  *
- * The flag that makes any of this fire, `NEXT_PUBLIC_FUNNEL_FLUSH`, stays unset.
- * The transport existing is not permission to switch it on — §5 of
- * `docs/funnel-flush-design.md` leaves the PIPA consent basis to the owner.
+ * Off is the state it ships in: `NEXT_PUBLIC_FUNNEL_FLUSH` is unset and the facts the notice
+ * needs are blank (`lib/measurement.ts`). The transport existing is not permission to switch
+ * it on — §5 of `docs/funnel-flush-design.md` leaves the PIPA basis to the owner.
  */
 
 /**
@@ -79,6 +87,9 @@ const ingestLimit = createRateLimiter({ max: RATE_LIMIT_MAX, windowMs: RATE_LIMI
 
 /** Chosen here, never read from the body, so no caller can pass its rows off as an operator sync. */
 const INGEST_SOURCE: SyncSource = "public-funnel";
+
+/** `funnel_events.visitor_id` is `not null`, and /privacy says the visitor number stays in the browser. */
+const VISITOR_NOT_COLLECTED = "not-collected";
 
 type IngestBody = { schemaVersion?: unknown; events?: unknown };
 
@@ -151,6 +162,7 @@ async function readFunnelAggregate(): Promise<FunnelAggregate> {
       rowCap: FUNNEL_AGGREGATE_ROW_CAP,
       tableRows: table.count ?? 0,
       unattributedRows: unattributedRowCount(table.count ?? 0, sources),
+      weekFour: await readWeekFour(supabase),
       sources,
     };
   } catch {
@@ -160,6 +172,33 @@ async function readFunnelAggregate(): Promise<FunnelAggregate> {
   }
 }
 
+/**
+ * Two counts and no rows: browsers that logged their first week, and browsers that logged
+ * their fourth, over the same groups of first weeks. `props` is only ever filtered on, so
+ * this read still brings back nothing about a single browser. `null` when either count
+ * failed, or when measurement is off and there is no start date to count from.
+ */
+async function readWeekFour(supabase: NonNullable<Awaited<ReturnType<typeof getSupabaseAdmin>>>): Promise<WeekFourRate | null> {
+  const notice = measurementNotice();
+  if (!notice) return null;
+  const { from, to, shift, readyAt } = weekFourWindow(Date.now(), notice.startsAt);
+  if (to <= from) return { from, to, readyAt, first: 0, fourth: 0 };
+  const logged = async (week: number, start: number, end: number) => {
+    const { error, count } = await supabase
+      .from("funnel_events")
+      .select("id", { count: "exact", head: true })
+      .eq(FUNNEL_AGGREGATE_SOURCE_COLUMN, INGEST_SOURCE)
+      .eq("kind", "log_saved")
+      // `->` and not `->>`: jsonb compares as a number, text would not.
+      .eq("props->week", week)
+      .gte("ts", start)
+      .lt("ts", end);
+    return error ? null : (count ?? 0);
+  };
+  const [first, fourth] = await Promise.all([logged(1, from, to), logged(4, from + shift, to + shift)]);
+  return first === null || fourth === null ? null : { from, to, readyAt, first, fourth };
+}
+
 export async function POST(request: Request) {
   const declared = Number(request.headers.get("content-length") || "0");
   if (declared > MAX_INGEST_BYTES) {
@@ -167,6 +206,12 @@ export async function POST(request: Request) {
   }
 
   if (!originAllowed(request)) return refuse(403, "Origin is not allowed.");
+
+  const notice = measurementNotice();
+  if (!notice || Date.now() < notice.startsAt) return refuse(FUNNEL_NOT_MEASURING, "Measurement is off.");
+  // The notice says records are deleted within 60 days, and the job that does it refuses to
+  // run without this secret. Nothing is stored that nothing would delete.
+  if (!cronConfigured()) return refuse(503, "Deletion is not set up.");
 
   if (!ingestLimit(requestClientKey(request))) {
     return refuse(429, "Too many funnel posts. Try again in a minute.");
@@ -197,8 +242,8 @@ export async function POST(request: Request) {
 
   const now = Date.now();
   const events = incoming
-    .map((event) => redactFunnelEvent(event as FunnelEvent, now))
-    .filter((event): event is FunnelEvent => event !== null);
+    .map((event) => redactFunnelEvent(event, now, notice.startsAt))
+    .filter((event): event is SentFunnelEvent => event !== null);
   const dropped = incoming.length - events.length;
   if (!events.length) return refuse(400, "No valid funnel events.");
 
@@ -218,15 +263,14 @@ export async function POST(request: Request) {
 /**
  * One row, from a body nobody authenticated.
  *
- * `visitor_id` and `session_id` are `crypto.randomUUID()` values the device generated
- * and the device sent, so a caller can put any string there — including one it read
- * off a shared link or simply guessed. **This route cannot prevent that and does not
- * pretend to**; an unauthenticated ingest that claimed trustworthy visitor identity
- * would be lying. What it can do is bound the damage and keep it visible:
+ * `session_id` is a `crypto.randomUUID()` value the tab generated and sent, so a caller can
+ * put any string there. **This route cannot prevent that and does not pretend to.** What it
+ * can do is bound the damage and keep it visible:
  *
  * - `metadata.source` is the constant above, so these rows are always separable from
  *   `ops-local` ones in any query an operator writes;
- * - `receivedAt` is ARU's own clock, so a skewed or forged `ts` is recoverable;
+ * - `receivedAt` is ARU's own clock, so a skewed or forged `ts` is recoverable, and the
+ *   daily deletion goes by it (`lib/server/usage-retention.ts`);
  * - `ignoreDuplicates` means a write can only ever ADD a row. Guessing an existing
  *   id gets you nothing: `/api/sync`'s plain upsert would have let a caller rewrite
  *   an operator's row through this door, which is the one place where "the same
@@ -235,11 +279,11 @@ export async function POST(request: Request) {
  * The consequence for anyone reading the table: treat `public-funnel` rows as a
  * population, not as evidence about any one visitor.
  */
-function ingestRow(event: FunnelEvent, receivedAt: number) {
+function ingestRow(event: SentFunnelEvent, receivedAt: number) {
   return {
     id: event.id,
     kind: event.kind,
-    visitor_id: event.visitorId,
+    visitor_id: VISITOR_NOT_COLLECTED,
     session_id: event.sessionId,
     props: event.props ?? null,
     metadata: { source: INGEST_SOURCE, receivedAt },

@@ -16531,3 +16531,97 @@ pre-existing warnings, `tsc --noEmit` 13 errors, `npm run smoke` green.
   after the run, and vitest was rerun on the result.
   Rotation: the cycle 123 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 122.
+
+- 2026-12-27 (cycle 127) — **First cycle on the redesign: a hunt over the finished screens,
+  a check of the catalogue against published listings, and what the first 100 visitors need
+  (an entry page per language and two weeks of posts). The catalogue check found the most
+  serious fault of the day: products marked free of an ingredient their own list contains.**
+
+  **Catalogue (`lib/skus.ts`, `lib/ingredients.ts`).** All 22 rows were checked for name,
+  size, price, ingredients and free-of claims, from search results only: no pack, shop page
+  or brand page could be opened here. 18 free-of claims were removed: 6 that
+  a published list contradicts (three "no essential oils", three "no silicones") and 12
+  that nothing supported. 10 were added from complete lists. Every price changed, 12 names,
+  6 sizes and the ingredient tags of 15 rows. `freeOf` now holds only what a complete list
+  or the brand itself supports, and `tests/catalog.test.ts` pins the contradicted ones. A
+  category with no confirmed-free product says so in plain words. When an avoid list and a price limit
+  cannot both hold, the price now gives way first: it used to be the avoid list, so a
+  cheaper product that may hold the ingredient came before a dearer one without it.
+  Names are the ones Korean shops print (the shop links search for them), and prices are
+  the Korean list price, shown as "list price".
+
+  **Recommendations.** What a card says is now what was done: the price chips are worded as
+  the limits they filter by; the avoid sentence no longer claims a label was read; a lone
+  product is not called a comparison; a sheet mask or an eye cream is not the hydration
+  step of every morning and night; an old photo is not "today's camera".
+
+  **Saved results.** An older tab saved its old result over a newer one, and brought a
+  result back after "delete everything" in another tab. A retake in a new tab lost the
+  avoid list, the price limit and the category. A photo from another day steered today's
+  answers. On a shared pilot phone the next participant's photo was combined with the last
+  one's answers. There is one rule now, in `lib/last-result.ts` and
+  `lib/resume-last-result.ts`: the later answers win, a photo joins them only when it was
+  taken after both, and nothing older is written over something newer. A time ahead of the
+  device's clock counts as unknown, so a clock that was once wrong cannot hide what is done
+  later. Every tab carries the time ARU first kept something on the device
+  (`lib/session-store.ts`). "Delete everything" takes the device's copy away, and a tab
+  whose copy no longer matches reads nothing of what it held, even one that was closed off
+  by the browser at that moment. A browser with neither a share sheet nor a clipboard
+  offered nothing; the address is now shown to copy by hand. A friend's page left before
+  its script ran forgot the friend. `tests/fresh-tab-resume.test.ts`,
+  `tests/device-data.test.ts` and `tests/e2e/saved-result.spec.ts`.
+
+  **Weekly log.** A week marked as different was called "same as your usual"; a retake left
+  the old type as the usual one; after a break the chart named months-old weeks "last 2
+  weeks"; a page left open kept last week's answers; where clocks change at midnight one
+  day a year blanked the chart. `tests/skin-log.test.ts`,
+  `tests/skin-log-clock-change.test.ts`.
+
+  **Funnel.** Share rate counted sharers among completed scans and share activation counted
+  only scans, so a visitor who took the test from a friend's link and shared it on read as
+  0% on both. Both now follow the test. The drop-off chart no longer ends a returning
+  visitor at "survey completed 0".
+
+  **Acquisition.** `/t/<language>`: the test's front door in each language, with its own
+  link preview, for a post or a search result (the sitemap has 51 addresses).
+  `docs/launch-kit-2026-12.md`: 14 days of posts in Korean and Japanese for the first 100
+  people, each saying who made it, with 26 images from `scripts/brand/launch-kit.mjs`. A
+  visit to `/t/<language>` counts as `home_viewed`.
+
+  **Speed.** The web font held up the first screen: a Korean type page asked for 15 font
+  files ahead of its own script. The font is now asked for once the script runs
+  (`lib/web-font.ts`), and the page is drawn in the phone's own face until it arrives.
+  Medians of 5 runs each on a slow 4G profile (1.6 Mbps, 150 ms, CPU slowed 4x) against a
+  local server, for `/t/ko/dew?via=friend`: first paint 1160 ms before and 692 ms after,
+  buttons alive at 3536 ms before and 1926 ms after. The gain shrinks with the connection:
+  over HTTP/2 at 30 Mbps the buttons came alive at 859 ms before and 723 ms after. Not
+  measured on Vercel. The report is fetched while the last question is read; on the old
+  build with that one call added, last tap to result went from 610 to 172 ms (medians of
+  3). Texture pictures are kept for a day; before, they went blank for about 0.2 s when
+  a first visit changed to Japanese, Chinese or Arabic. A changed picture now needs a new file name.
+
+  **How it was checked.** A hunt over the merged redesign (six lenses, then a skeptic per
+  batch) reported **32** defects, all reproduced; two of them are one defect. A review of
+  the uncommitted fixes reported **27**: 23 confirmed, 3 refuted, 1 a judgement call. Eleven
+  of those were in the first version of the saved-result rule, which was then written again,
+  and a second review of that version reported **4**, all confirmed and fixed. One of the
+  fixes was the shared start time above, and a review of that alone reported **5**: two tabs
+  opened together on a first visit each wrote a time, and one of them then took its own
+  photo for deleted. All five are fixed; two tabs opened together 20 times wrote different
+  times in 6 and lost nothing. Those last fixes have tests and no outside review. One defect
+  is left and filed: an answer tapped in the first second of a slow, direct visit to
+  `/survey`.
+
+  **Not changed:** the consent items and their audit trail, what is sent anywhere, the
+  merchant hosts and links, `efficacyClean()`, the ML pipeline.
+
+  **Unverified:** every catalogue fact against a real pack (first cl3, cr3, mk1, su2, ey1);
+  what X, Threads and Instagram allow today, which came from search excerpts; anything on a
+  real phone.
+
+  Gates on the final code: `npm run smoke` printed "Smoke test passed." with vitest
+  **1420** (162 files), the mobile suite **650**, and the ML suite **176**. ESLint: 0
+  errors, 2 warnings that were there before. Only docs changed after it, and vitest was
+  rerun on the result.
+  Rotation: the cycle 124 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 123.

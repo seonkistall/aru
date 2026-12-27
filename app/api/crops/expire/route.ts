@@ -1,11 +1,16 @@
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { cronAuthorized } from "@/lib/server/cron-auth";
 import { cropRetentionDays, DAY_MS } from "@/lib/server/crop-retention";
+import { deleteOldUsageRecords } from "@/lib/server/usage-retention";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Scheduled expiry of research crop IMAGES (Vercel Cron, daily). /privacy states that
+// The daily clean-up (Vercel Cron). It also deletes the usage records browsers sent that are
+// past their date (lib/server/usage-retention.ts), first and on its own, so a problem with
+// one half never holds back the other.
+//
+// The rest is the expiry of research crop IMAGES. /privacy states that
 // research data a pilot participant agreed to is kept on the server for 180 days by
 // default, and /api/sync writes that date into crop_samples.retention_until. For every
 // crop past it that is not already deleted this removes the Storage object (the face
@@ -35,9 +40,10 @@ export async function GET(request: Request) {
   if (!cronAuthorized(request)) return Response.json({ ok: false, reason: "unauthorized" }, { status: 401 });
 
   const admin = await getSupabaseAdmin();
-  if (!admin) return Response.json({ ok: true, expired: 0, reason: "not configured (no-op)" });
+  if (!admin) return Response.json({ ok: true, expired: 0, usageDeleted: 0, reason: "not configured (no-op)" });
 
   const now = Date.now();
+  const usage = await deleteOldUsageRecords(admin, now);
   const undatedCutoff = now - cropRetentionDays() * DAY_MS;
   const errors: string[] = [];
   let expired = 0;
@@ -67,10 +73,12 @@ export async function GET(request: Request) {
     if (errors.length) break;
   }
 
+  if (usage.error) errors.push(`funnel_events: ${usage.error}`);
+
   // Counts and Storage/PostgREST messages only: crop ids are random and carry nothing
   // about a person, but the log does not need them to show what the job did.
-  console.info(`[crops/expire] expired=${expired} errors=${errors.length}${errors.length ? ` ${errors.join(" | ")}` : ""}`);
-  return Response.json({ ok: errors.length === 0, expired, errors });
+  console.info(`[crops/expire] expired=${expired} usageDeleted=${usage.deleted} errors=${errors.length}${errors.length ? ` ${errors.join(" | ")}` : ""}`);
+  return Response.json({ ok: errors.length === 0, expired, usageDeleted: usage.deleted, errors });
 }
 
 async function expireRows(admin: Admin, rows: ExpiredRow[], now: number, errors: string[]) {

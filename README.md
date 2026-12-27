@@ -78,9 +78,9 @@ the conditions for stopping: [docs/redesign-2026-12.md](docs/redesign-2026-12.md
   campaign uses)
 - Server-side funnel telemetry:
   [docs/funnel-flush-design.md](docs/funnel-flush-design.md)
-  (the flush path exists and is off — `NEXT_PUBLIC_FUNNEL_FLUSH`; §8 is the ingest
-  endpoint and its attacker table; read §5 before
-  setting it, because a browser cannot hold the sync token)
+  (built and off: it takes `NEXT_PUBLIC_FUNNEL_FLUSH` and every fact in
+  `lib/measurement-facts.ts`; §10 is the notice on `/privacy`, what makes each sentence of it
+  true, and the order to turn it on in; §8 is the ingest endpoint and its attacker table)
 
 ## Current release state
 
@@ -450,7 +450,7 @@ background/resume behaviour.
 | Current scan/survey state | Browser session/local | Restore the recommendation flow | User can delete everything | No transmission by default. Picks and their reasons are computed in the browser |
 | Recent results, usage starts, check-ins | `localStorage` | Return visits and routine tracking | Removed via the registered device-data deletion path | No transmission by default |
 | Scan-model readings (numbers, no photo) | `localStorage` | "평소와 비교" on the next scan | Last 200 scans, removed with the person's result or with full deletion | Never sent. A label saved with research consent holds its own copy (`scanInputs`), which leaves the device only in the JSONL file an operator exports |
-| Anonymous funnel events | `localStorage` | Product funnel diagnostics | Max 1,000 entries, included in full deletion | No transmission by default. When synced or flushed, readable on `/ops` as per-source aggregate counts only — the read never selects `visitor_id` |
+| Anonymous funnel events | `localStorage` | Product funnel diagnostics | Max 1,000 entries, included in full deletion | No transmission by default. Once measurement is on: sent without the visitor number, switched off on `/privacy`, deleted after 50 days. Readable on `/ops` as per-source aggregate counts only — the read never selects `visitor_id` |
 | Training skin crops | Local and private Storage | Consented pilot calibration | 180-day default; deleted/excluded on expiry or withdrawal | `learning_crop` consent + exact pilot scope |
 | Skin crops for AI analysis | Processing memory and the chosen provider | Optional cross-checking | Never stored permanently by ARU | `ai_analysis` consent |
 | Email, consent and send metadata | Private Supabase | 2- and 4-week reminders | Cleanup target 30 days after the 4-week send or unsubscribe | Explicit email opt-in |
@@ -495,7 +495,7 @@ retention period and deletion path are decided.
 |---|---|---|---|
 | `POST /api/analyze` | Optional vision cross-check of consented skin ROIs | Same-origin guard (`Sec-Fetch-Site` / `Origin`) run before anything else, 2,100,000 bytes, JSON/schema, declared media type's signature bytes at offset 0, 1,500,000-byte decoded image ceiling, 10/60s per client key per running instance, 15s provider timeout | 400/403/413/429/502/503; on-device reading kept |
 | `GET/POST /api/sync` | Pilot status check and authenticated batch sync | Sync token, origin allowlist, 5 MiB, 12/60s per IP after auth, consent/scope validation | Rejects unauthenticated, disallowed-origin and oversized bodies |
-| `GET/POST /api/funnel` | Public funnel-event ingest (the flush's endpoint; flush is off), and — behind the sync token on `GET` — the aggregate read of `funnel_events`, split by source | POST is unauthenticated by design: own 20/60s per-IP bucket run first, 32 KiB body cap, same-origin guard, 100 events max, server-side kind/prop re-validation, `metadata.source = public-funnel`, insert-only. The `GET` aggregate needs `SUPABASE_SYNC_TOKEN` and selects `kind, session_id, ts` only — never `visitor_id` | Rejects other origins, oversized and malformed bodies; drops unknown kinds and undeclared prop keys; omits the aggregate without a valid token |
+| `GET/POST /api/funnel` | Public funnel-event ingest (the flush's endpoint; answers 409 while measurement is off), and — behind the sync token on `GET` — the aggregate read of `funnel_events`, split by source | POST is unauthenticated by design: own 20/60s per-IP bucket run first, 32 KiB body cap, same-origin guard, 100 events max, server-side kind/prop re-validation, `metadata.source = public-funnel`, insert-only. The `GET` aggregate needs `SUPABASE_SYNC_TOKEN` and selects `kind, session_id, ts` only — never `visitor_id` | Rejects other origins, oversized and malformed bodies; drops unknown kinds and undeclared prop keys; omits the aggregate without a valid token |
 | `POST /api/reengage/subscribe` | Explicit email opt-in | Same-origin guard (`Sec-Fetch-Site` / `Origin`) run before the limiter, email/schema/body validation, 5/60s per IP, private DB | 403 for a cross-site caller; feature disabled or safe error when unconfigured |
 | `POST /api/reengage/unsubscribe` | Signed unsubscribe | Token signature, expiry and state validation | Rejects tampered/expired tokens |
 | `GET /api/reengage/run` | 2-/4-week sends and retention cleanup | Cron secret compared in constant time, batch of 50, 45s max, withdrawal exclusion | Rejects failed auth; re-runnable within limits |
@@ -803,7 +803,7 @@ All variables are optional and **server-only** — never prefix any of them with
 | `REENGAGE_FROM` | email | server-only | Sender address on a verified domain |
 | `REENGAGE_LINK_BASE` | email | server-only | Production unsubscribe/check-in base URL |
 | `UNSUBSCRIBE_SECRET` | email | server-only | Signing/verification secret |
-| `CRON_SECRET` | email cron, crop expiry | server-only | Authenticates `/api/reengage/run` and `/api/crops/expire`; must differ from `UNSUBSCRIBE_SECRET` |
+| `CRON_SECRET` | email cron, daily deletion | server-only | Authenticates `/api/reengage/run` and `/api/crops/expire` (expired crop images, 50-day-old usage records); `/api/funnel` stores nothing without it; must differ from `UNSUBSCRIBE_SECRET` |
 | `INTERNAL_TOOLS_USER` / `INTERNAL_TOOLS_PASSWORD` | `/ops`, `/pilot`, `/eval` | server-only | Absent ⇒ those routes 404 in production |
 
 If a provider key is missing the corresponding route degrades to a documented

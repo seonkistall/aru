@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FUNNEL_ORDER, type FunnelEventKind } from "@/lib/funnel";
 import {
   aggregateFunnelSource,
@@ -8,8 +8,14 @@ import {
   FUNNEL_AGGREGATE_ROW_CAP,
   FUNNEL_AGGREGATE_SOURCE_COLUMN,
   unattributedRowCount,
+  describeWeekFour,
+  weekFourWindow,
 } from "@/lib/funnel-aggregate";
+import { USAGE_RETENTION_DAYS } from "@/lib/funnel-contract";
+import { MEASUREMENT_FACTS } from "@/lib/measurement-facts";
 import { SYNC_SOURCES } from "@/lib/sync-payload";
+
+vi.mock("@/lib/measurement-facts", () => import("./helpers/sample-measurement-facts"));
 
 /**
  * The read side of `funnel_events`, which nothing had.
@@ -35,7 +41,7 @@ const db = vi.hoisted(() => ({
     table: string;
     columns: string;
     options: { count?: string; head?: boolean } | undefined;
-    filters: { column: string; value: unknown }[];
+    filters: { column: string; value: unknown; op?: "gte" | "lt" }[];
     order?: { column: string; ascending?: boolean };
     limit?: number;
   }[],
@@ -48,6 +54,8 @@ const db = vi.hoisted(() => ({
    * be refused while a filtered read is served — and this is what holds it.
    */
   headError: null as null | { message: string },
+  /** An error on the week-four counts alone. */
+  weekError: null as null | { message: string },
   throws: false,
 }));
 
@@ -59,7 +67,7 @@ vi.mock("@/lib/supabase-admin", () => ({
       from(table: string) {
         return {
           select(columns: string, options?: { count?: string; head?: boolean }) {
-            const call = { table, columns, options, filters: [] as { column: string; value: unknown }[] } as (typeof db.calls)[number];
+            const call = { table, columns, options, filters: [] } as (typeof db.calls)[number];
             db.calls.push(call);
             if (db.throws) throw new Error("client exploded");
 
@@ -73,7 +81,26 @@ vi.mock("@/lib/supabase-admin", () => ({
               return { all: ordered, page: ordered.slice(0, call.limit ?? ordered.length) };
             };
 
+            /** What Postgres would answer: `->` reads jsonb, where 4 is not "4", and a missing
+             *  key matches nothing. */
+            const countFiltered = () =>
+              Object.entries(db.bySource).flatMap(([source, rows]) => rows.map((item) => ({ ...item, source }) as Record<string, unknown>))
+                .filter((item) => call.filters.every(({ column, value, op }) => {
+                  const props = item.props as Record<string, unknown> | undefined;
+                  const actual = column === FUNNEL_AGGREGATE_SOURCE_COLUMN ? item.source : column === "props->week" ? props?.week : item[column];
+                  if (actual === undefined) return false;
+                  return op === "gte" ? Number(actual) >= Number(value) : op === "lt" ? Number(actual) < Number(value) : actual === value;
+                })).length;
+
             const builder = {
+              gte(column: string, value: number) {
+                call.filters.push({ column, value, op: "gte" });
+                return builder;
+              },
+              lt(column: string, value: number) {
+                call.filters.push({ column, value, op: "lt" });
+                return builder;
+              },
               eq(column: string, value: unknown) {
                 call.filters.push({ column, value });
                 return builder;
@@ -88,6 +115,10 @@ vi.mock("@/lib/supabase-admin", () => ({
               },
               then(onFulfilled: (value: unknown) => unknown) {
                 if (db.error) return Promise.resolve({ data: null, error: db.error, count: null }).then(onFulfilled);
+                if (options?.head && call.filters.length) {
+                  const answer = db.weekError ? { data: null, error: db.weekError, count: null } : { data: null, error: null, count: countFiltered() };
+                  return Promise.resolve(answer).then(onFulfilled);
+                }
                 if (options?.head && db.headError) {
                   return Promise.resolve({ data: null, error: db.headError, count: null }).then(onFulfilled);
                 }
@@ -132,6 +163,7 @@ beforeEach(() => {
   db.calls = [];
   db.error = null;
   db.headError = null;
+  db.weekError = null;
   db.throws = false;
 });
 
@@ -260,6 +292,7 @@ describe("the two sources are never pooled", () => {
     expect(ops).toContain("on-device log");
     expect(ops).toContain("<ServerFunnelPanel");
     expect(ops).toContain("aggregate.sources.map");
+    expect(ops).toContain("describeWeekFour(aggregate.weekFour)");
   });
 });
 
@@ -320,6 +353,100 @@ describe("the three normal states today", () => {
     const ops = aggregate.sources.find((entry: { source: string }) => entry.source === "ops-local");
     expect(ops.totalRows).toBe(0);
     expect(ops.truncated).toBe(false);
+  });
+});
+
+/** The number the weekly log is kept or dropped on (docs/redesign-2026-12.md). */
+describe("how many who logged a first week logged a fourth", () => {
+  const DAY = 86_400_000;
+  const seoul = (at: string) => Date.parse(`${at}T00:00:00+09:00`);
+  const startsAt = seoul(MEASUREMENT_FACTS.effectiveDate!); // Wednesday 8 January 2025
+  const logged = (week: number, ts: number, session = `${week}-${ts}`) => ({ ...row("log_saved", session, ts), props: { week } });
+  const flag = process.env.NEXT_PUBLIC_FUNNEL_FLUSH;
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_FUNNEL_FLUSH = "on";
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (flag === undefined) delete process.env.NEXT_PUBLIC_FUNNEL_FLUSH;
+    else process.env.NEXT_PUBLIC_FUNNEL_FLUSH = flag;
+  });
+  const at = async (now: number) => {
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    return (await aggregateFor()).weekFour;
+  };
+
+  it("starts with the first whole week after sending did, once its fourth week is over", () => {
+    const first = seoul("2025-01-13");
+    expect(weekFourWindow(startsAt, startsAt)).toMatchObject({ from: first, readyAt: seoul("2025-02-10") });
+    const before = weekFourWindow(seoul("2025-02-10") - 1, startsAt);
+    expect(before.to).toBeLessThanOrEqual(before.from);
+    expect(weekFourWindow(seoul("2025-02-10"), startsAt)).toEqual({ from: first, to: first + 7 * DAY, shift: 21 * DAY, readyAt: seoul("2025-02-10") });
+    // A start on a Monday loses no week.
+    expect(weekFourWindow(first, first).from).toBe(first);
+  });
+
+  it("never looks for a first week the daily deletion may already have reached, nor a fourth that is not over", () => {
+    for (let day = 60; day < 120; day++) {
+      const now = startsAt + day * DAY + 5 * 60 * 60 * 1000;
+      const { from, to, shift } = weekFourWindow(now, startsAt);
+      expect(from, `day ${day}`).toBeGreaterThanOrEqual(now - USAGE_RETENTION_DAYS * DAY);
+      expect(to + shift, `day ${day}`).toBeLessThanOrEqual(now);
+      expect([21, 28], `day ${day}`).toContain((to - from) / DAY);
+    }
+  });
+
+  it("counts both weeks over the same newcomers, and only browsers' own records", async () => {
+    const monday = seoul("2025-01-13");
+    db.bySource["public-funnel"] = [
+      logged(1, monday), logged(1, monday + 2 * DAY), logged(1, monday + 7 * DAY - 1), logged(1, monday + 6 * DAY),
+      logged(4, monday + 21 * DAY), // their fourth week
+      logged(2, monday + 7 * DAY), logged(3, monday + 14 * DAY),
+      // Outside: first weeks before sending covered a whole one, and ones whose fourth week is not over.
+      logged(1, monday - 1), logged(4, monday + 21 * DAY - 1),
+      logged(1, monday + 7 * DAY), logged(4, monday + 28 * DAY),
+      // An event of another kind, and a week written as text.
+      { ...row("scan_started", "x", monday), props: { week: 1 } },
+      { ...row("log_saved", "y", monday), props: { week: "1" } },
+      row("log_saved", "z", monday),
+    ];
+    db.bySource["ops-local"] = [logged(1, monday), logged(4, monday + 21 * DAY)];
+    expect(await at(seoul("2025-02-10"))).toEqual({ from: monday, to: monday + 7 * DAY, readyAt: seoul("2025-02-10"), first: 4, fourth: 1 });
+  });
+
+  it("reads back a count, and no row, prop or id", async () => {
+    await at(seoul("2025-03-03"));
+    const counts = db.calls.filter((call) => call.options?.head && call.filters.length);
+    expect(counts).toHaveLength(2);
+    for (const call of counts) expect(call).toMatchObject({ table: "funnel_events", columns: "id", options: { count: "exact", head: true } });
+  });
+
+  it("asks nothing before there is a group to count, and says when there will be", async () => {
+    expect(await at(startsAt + 5 * DAY)).toMatchObject({ readyAt: seoul("2025-02-10"), first: 0, fourth: 0 });
+    expect(db.calls.filter((call) => call.options?.head && call.filters.length)).toEqual([]);
+  });
+
+  // Nothing links the two records of one browser, so "3 of 2 browsers" and "nobody" can both
+  // be wrong readings of the same two counts.
+  it("prints the two counts side by side, whichever is larger", () => {
+    const say = (first: number, fourth: number) =>
+      describeWeekFour({ from: seoul("2025-01-13"), to: seoul("2025-01-20"), readyAt: seoul("2025-02-10"), first, fourth });
+    expect(say(8, 2)).toBe("25% (first week: 8, fourth week: 2; first weeks from 2025-01-13 to 2025-01-19)");
+    expect(say(2, 3)).toContain("first week: 2, fourth week: 3");
+    expect(say(0, 3)).toMatch(/^— \(first week: 0, fourth week: 3;/);
+    expect(describeWeekFour({ from: 2, to: 1, readyAt: seoul("2025-02-10"), first: 0, fourth: 0 })).toBe("— (first number on 2025-02-10)");
+  });
+
+  it("is null, not zero, when measurement is off or a count failed, and the rest of the panel stands", async () => {
+    db.weekError = { message: "refused" };
+    expect(await at(seoul("2025-03-03"))).toBeNull();
+    vi.useRealTimers();
+    delete process.env.NEXT_PUBLIC_FUNNEL_FLUSH;
+    db.weekError = null;
+    const aggregate = await aggregateFor();
+    expect(aggregate).toMatchObject({ available: true, weekFour: null });
+    expect(aggregate.sources).toHaveLength(2);
   });
 });
 

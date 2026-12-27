@@ -9,15 +9,19 @@ import { checkinCount, clearCareIntents, getCareIntents, productUseCount } from 
 import { clearCommerceClickEvents, commerceClickCounts } from "@/lib/funnel";
 import { t, useLanguage } from "@/lib/i18n";
 import { clearAllDeviceData, DEVICE_DATA_KEY, remainingDeviceDataKeys, type DeviceStorage } from "@/lib/device-data";
+import { AdvanceNoticeText, USAGE_SWITCH_ID } from "@/app/components/advance-notice";
+import { useMeasurement } from "@/app/use-measurement";
 import { useOnReturn } from "@/app/use-on-return";
 import { getScanHistory } from "@/lib/scan-history";
 import { getScanMemory } from "@/lib/scan-memory";
 import { holdSavedReading } from "@/lib/leave-out";
 import { sessionRemove } from "@/lib/session-store";
-import { funnelFlushActive } from "@/lib/funnel-flush";
+import { measurementNotice } from "@/lib/measurement";
+import { MEASUREMENT_FACTS } from "@/lib/measurement-facts";
 import { clearHalfLog } from "@/lib/half-log";
 import { getShelf, getSkinLog } from "@/lib/skin-log";
 import { jumpTo } from "@/lib/page-nav";
+import { UsageContact, UsageSection } from "./usage-section";
 
 // Isolated (LRI…PDI), or an Arabic sentence reorders the date inside the version.
 const SHOWN_VERSION = `\u2066${CONSENT_VERSION}\u2069`;
@@ -76,6 +80,12 @@ export default function PrivacyPage() {
   const confirmHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneStatusRef = useRef<HTMLParagraphElement>(null);
   const shownDeleteState = useRef(deleteState);
+  const notice = measurementNotice();
+  const { phase, off, held, read: readMeasurement } = useMeasurement();
+  // The page says what is true when it is read: sending changes several sentences below, and
+  // for a browser that switched it off some of them stay as they were.
+  const on = phase === "on";
+  const sending = on && !off;
 
   function readCounts() {
     setLabelTotal(labelCount());
@@ -172,11 +182,15 @@ export default function PrivacyPage() {
   return (
     <main className="page page-top">
       <h1 className="d2">{t("사진과 데이터는 이렇게 사용해요")}</h1>
-      <p className="body" style={{ marginTop: 10 }}>{t("기본 촬영은 기기에서 처리하고, 필요한 기능만 직접 선택할 수 있어요.")}</p>
+      <p className="body" style={{ marginTop: 10 }}>{on ? t("기본 촬영은 기기에서 처리해요. 서버로 보내는 것과 끄는 방법도 아래에 적었어요.") : t("기본 촬영은 기기에서 처리하고, 필요한 기능만 직접 선택할 수 있어요.")}</p>
+      {phase === "announced" && <AdvanceNoticeText off={off} onJump={(event) => jumpTo(event, USAGE_SWITCH_ID)} />}
 
       <div style={{ marginTop: 20 }}>
         <Glance href="#device" title={t("기기에서 먼저 확인해요")} body={t("기본 촬영에서는 원본 사진을 외부로 보내거나 저장하지 않아요.")} />
-        <Glance href="#chosen" title={t("선택한 기능만 사용해요")} body={t("AI 분석, 연구용 저장과 이메일 알림은 각각 따로 선택할 수 있어요.")} />
+        {on && (off
+          ? <Glance href="#usage" title={t("이용 기록 보내기")} body={t("이 브라우저에서는 꺼 두었어요.")} />
+          : <Glance href="#usage" title={t("이용 기록은 서버로 보내요")} body={t("ARU를 어떻게 쓰는지 세는 데만 써요. 이 화면에서 끌 수 있어요.")} />)}
+        <Glance href="#chosen" title={on ? t("이 세 가지는 선택할 때만 써요") : t("선택한 기능만 사용해요")} body={t("AI 분석, 연구용 저장과 이메일 알림은 각각 따로 선택할 수 있어요.")} />
         <Glance href="#delete" title={t("언제든 관리할 수 있어요")} body={t("이 기기에 저장된 결과와 활동 기록을 확인하거나 삭제할 수 있어요.")} />
       </div>
 
@@ -198,8 +212,8 @@ export default function PrivacyPage() {
         <p className="body" style={line}>{t("질문에 답한 내용과 내 제형, 추천 제품은 이 브라우저 안에서 계산하고 저장해요. 답변은 외부로 보내지 않아요.")}</p>
 
         {/* aru_skin_log_v1 and aru_shelf_v1 in localStorage (lib/skin-log.ts). No request
-            carries either one; the only trace that could leave the device is the week count
-            named in the usage-record section below. */}
+            carries either one; the usage records say only that a week was saved and which one
+            it is since the first. */}
         <h3 className="d3" style={topic}>{t("주간 기록과 화장대")}</h3>
         <p className="body" style={line}>{t("매주 남기는 답변, 직접 적은 제품 이름과 시작한 날은 이 브라우저에만 저장돼요. 이 내용은 외부로 보내지 않아요.")}</p>
         <p className="body" style={line}>{t("2주·4주 체크인에 남긴 답변도 이 브라우저에만 저장돼요.")}</p>
@@ -211,13 +225,18 @@ export default function PrivacyPage() {
         {/* aru_funnel_events_v1 and aru_funnel_visitor_v1 in localStorage (lib/funnel.ts). */}
         <h3 className="d3" style={topic}>{t("이용 기록")}</h3>
         <p className="body" style={line}>{t("화면 이동과 버튼 누름 같은 이용 기록 최대 1,000개와 이 기기에서 만든 무작위 방문자 번호도 이 브라우저에 남아요. ‘모두 지우기’로 함께 지워져요.")}</p>
+        <p className="body" style={line}>{on ? t("이용 기록 보내기가 켜져 있으면 그중 일부를 서버로 보내요.") : t("지금은 이 기록을 외부로 보내지 않아요.")}</p>
 
         {/* aru_friend_type_v1 in sessionStorage: one of eight type names (lib/share-type.ts). */}
         <h3 className="d3" style={topic}>{t("친구가 보낸 링크")}</h3>
         <p className="body" style={line}>{t("친구가 보낸 타입 링크를 열면 그 타입 이름과 페이지 언어만 이 탭에 남겨서, 내 결과와 비교하고 같은 언어로 보여드릴 때 써요. 누가 보냈는지는 저장하지 않아요.")}</p>
+        {sending && <p className="body" style={line}>{t("친구 링크로 들어왔다는 사실은 이용 기록에 들어가요.")}</p>}
 
         <h3 className="d3" style={topic}>{t("제품·상담 링크")}</h3>
         <p className="body" style={line}>{t("제품 판매처 링크를 누르면 판매처와 링크를 누른 화면이 이 기기에 기록돼요. ‘제품과 상담 정보 보기’로 여는 화면에서는 어떤 제품이나 상담처의 어떤 링크인지와 언어도 함께 기록돼요. 링크 클릭은 구매를 뜻하지 않으며, ARU는 결제나 주문 정보를 저장하지 않아요.")}</p>
+        {/* app/api/out: the redirect adds utm_* with the placement and the SKU to the shop's address. */}
+        <p className="body" style={line}>{t("판매처로 넘어갈 때는 ARU 서버를 거쳐요. ARU에서 왔다는 표시, 제품 번호와 누른 화면이 주소에 함께 붙고, 제품 화면에서는 화면 언어도 붙어요.")}</p>
+        {sending && <p className="body" style={line}>{t("판매처 링크라면 판매처와 누른 화면은 이용 기록으로도 보내고, 제품 화면에서는 언어도 함께 보내요.")}</p>}
         <p className="body" style={line}>{t("제품 사용 시작을 직접 기록하면 제품 ID, 이름과 시작 시각이 2주·4주 체크인을 위해 이 기기에 저장돼요.")}</p>
         <p className="body" style={line}>{t("현재 제품·상담 링크 기록은 {careTotal}개예요.", { careTotal })}</p>
         <div style={actions}>
@@ -225,18 +244,10 @@ export default function PrivacyPage() {
         </div>
       </section>
 
-      {funnelFlushActive() && (
-        // Rendered only while NEXT_PUBLIC_FUNNEL_FLUSH is on, for the same reason
-        // CommerceDisclosure switches wording on its own flag: the page must state what is
-        // true at the time it is read, and with the flush off this transfer does not
-        // happen. Its own section, because nobody is asked before it is sent, so it does
-        // not belong under "only if you choose".
-        <section style={section}>
-          <h2 className="d2">{t("이용 기록 전송")}</h2>
-          <p className="body" style={line}>{t("화면 이동과 버튼 누름 같은 이용 기록이 ARU 서버로 전송돼요. 사진, 직접 입력한 내용, 이름이나 연락처는 보내지 않고, 이 기기에서 만든 무작위 방문자·세션 번호만 함께 저장돼요.")}</p>
-          <p className="body" style={line}>{t("주간 기록에서는 저장했다는 사실과 지금까지 기록한 주 수만 이용 기록에 들어가요.")}</p>
-        </section>
-      )}
+      {/* There from the day the notice is complete, before anything is sent, so that the
+          switch can be used in advance. Its own section, because nobody is asked before these
+          are sent: it does not belong under "only if you choose". */}
+      {notice && <UsageSection notice={notice} off={off} onSwitch={readMeasurement} />}
 
       <section id="chosen" style={section}>
         <h2 className="d2">{t("선택했을 때만 저장하거나 보내는 것")}</h2>
@@ -275,7 +286,8 @@ export default function PrivacyPage() {
         {deleteState === "confirm" && (
           <div style={{ marginTop: 20, paddingTop: 20, borderTop: "1px solid var(--line)" }}>
             <h3 ref={confirmHeadingRef} tabIndex={-1} className="d3" style={{ outline: "none" }}>{t("이 기기의 데이터를 모두 지울까요?")}</h3>
-            <p className="body" style={line}>{t("촬영 결과, 질문 답변, 체크인과 설정이 삭제돼요. 이메일 알림과 연구 서버 데이터는 포함되지 않아요.")}</p>
+            <p className="body" style={line}>{held ? t("촬영 결과, 질문 답변, 체크인과 설정이 삭제돼요. 이메일 알림, 연구 서버 데이터, 이미 보낸 이용 기록은 포함되지 않아요.") : t("촬영 결과, 질문 답변, 체크인과 설정이 삭제돼요. 이메일 알림과 연구 서버 데이터는 포함되지 않아요.")}</p>
+            {(notice || held) && off && <p className="body" style={line}>{t("이용 기록 보내기는 꺼진 상태로 남아요.")}</p>}
             <p className="body" style={line}>{t("주간 기록과 화장대에 적은 제품도 함께 지워져요.")}</p>
             <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 8, marginTop: 16 }}>
               <button type="button" className="btn btn-line" onClick={() => setDeleteState("idle")}>{t("취소")}</button>
@@ -293,6 +305,8 @@ export default function PrivacyPage() {
 
         <h3 className="d3" style={topic}>{t("서버 기록 삭제")}</h3>
         <p className="body" style={line}>{t("이 기기의 데이터를 지워도 이메일 알림과 연구 서버 기록은 삭제되지 않아요. 이메일은 받은 메일의 해지 링크로, 연구 데이터는 파일럿 운영자에게 참여자·세션 ID로 요청해 주세요.")}</p>
+        {held && <p className="body" style={line}>{t("이미 보낸 이용 기록은 60일 안에 자동으로 지워져요.")}</p>}
+        {held && !notice && <UsageContact {...MEASUREMENT_FACTS} />}
       </section>
 
       <hr className="rule" style={{ marginTop: 48 }} />

@@ -58,6 +58,13 @@ export const DEVICE_DATA_KEY = {
   friendType: "aru_friend_type_v1",
 } as const;
 
+/**
+ * "off" while the visitor has switched usage records off on /privacy; absent otherwise. Kept
+ * apart from the list below on purpose: "delete all" would switch sending back on without a
+ * word, so /privacy says next to the switch, and before the deletion, that this one stays.
+ */
+export const USAGE_SENDING_KEY = "aru_usage_sending_v1";
+
 type DeviceDataArea = "local" | "session";
 type DeviceDataGroup = "preferences" | "scan" | "survey" | "research" | "activity" | "analytics";
 type DeviceDataEntry = { key: (typeof DEVICE_DATA_KEY)[keyof typeof DEVICE_DATA_KEY]; area: DeviceDataArea; group: DeviceDataGroup };

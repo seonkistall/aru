@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AdvanceNotice } from "./components/advance-notice";
 import { ReturnPanel } from "./components/return-panel";
 import { MoodFromLink } from "./components/mood-from-link";
 import { useFunnelPageView } from "./use-funnel-page-view";
@@ -77,6 +78,7 @@ export default function Home() {
           <Link href="/guide/toner-for-oily-skin" className="link" style={{ display: "flex" }}>Toners for oily skin</Link>
         </section>
 
+        <AdvanceNotice />
         <hr className="rule" />
         <footer style={{ paddingTop: 18 }}>
           <p className="small">{t("ARU는 화장품 고르기를 돕는 앱이에요. 피부 질환을 진단하지 않아요.")}</p>

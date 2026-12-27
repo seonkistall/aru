@@ -1,19 +1,36 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as syncPost } from "@/app/api/sync/route";
 import {
   buildFunnelFlushBody,
   flushFunnelEvents,
+  FUNNEL_DEVICE_ONLY_KEYS,
   FUNNEL_FLUSH_FLAG,
   FUNNEL_PROP_KEYS,
-  funnelFlushActive,
   redactFunnelEvent,
+  setUsageSending,
+  usageSendingOff,
 } from "@/lib/funnel-flush";
-import { FUNNEL_ORDER, type FunnelEvent } from "@/lib/funnel";
+import { clearAllDeviceData, DEVICE_DATA_KEYS, remainingDeviceDataKeys, USAGE_SENDING_KEY } from "@/lib/device-data";
+import { USAGE_RETENTION_DAYS } from "@/lib/funnel-contract";
+import { FUNNEL_ORDER, getFunnelEvents, recordFunnelEvent, type FunnelEvent } from "@/lib/funnel";
+import { MEASUREMENT_FACTS } from "@/lib/measurement-facts";
+
+// Every "it sends" test below runs as if the owner had filled the notice in. That the file
+// ships blank, and that blank means nothing is sent, is in tests/measurement.test.ts.
+vi.mock("@/lib/measurement-facts", () => import("./helpers/sample-measurement-facts"));
 
 const root = resolve(import.meta.dirname, "..");
+// Before the copy below: once process.env is a plain object, setting TZ on it does nothing.
+process.env.TZ = "Asia/Seoul";
 const originalEnv = { ...process.env };
+/** Midnight in Korea on the sample effective date. */
+const STARTS_AT = Date.parse(`${MEASUREMENT_FACTS.effectiveDate}T00:00:00+09:00`);
+
+beforeEach(() => {
+  process.env[FUNNEL_FLUSH_FLAG] = "on";
+});
 
 afterEach(() => {
   process.env = { ...originalEnv };
@@ -28,7 +45,7 @@ function event(overrides: Partial<FunnelEvent> = {}): FunnelEvent {
     visitorId: "visitor-1",
     sessionId: "session-1",
     props: { retake: false, source: "roi-calibrated" },
-    ts: 1_760_000_000_000,
+    ts: Date.now() - 60_000,
     ...overrides,
   };
 }
@@ -47,17 +64,31 @@ function installStorage(seed: Record<string, string> = {}) {
 }
 
 describe("funnel flush gate", () => {
-  // Nothing about any user's browser may change until the owner sets the flag, and
-  // an exact "on" is what keeps a stray "true" or "1" from opening an egress path.
-  it("is off unless the deploy turns it on", () => {
-    delete process.env[FUNNEL_FLUSH_FLAG];
-    expect(funnelFlushActive()).toBe(false);
-    process.env[FUNNEL_FLUSH_FLAG] = "off";
-    expect(funnelFlushActive()).toBe(false);
-    process.env[FUNNEL_FLUSH_FLAG] = "true";
-    expect(funnelFlushActive()).toBe(false);
+  const attempt = async (events: FunnelEvent[], now?: number) => {
+    const bodies: string[] = [];
+    const result = await flushFunnelEvents({
+      events,
+      now,
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        bodies.push(String(init.body));
+        return new Response("{}", { status: 202 });
+      }) as unknown as typeof fetch,
+    });
+    return { result, bodies };
+  };
+
+  // An exact "on" is what keeps a stray "true" or "1" from opening an egress path.
+  it("makes no request at all unless the deploy turns it on", async () => {
+    installStorage();
+    for (const value of [undefined, "off", "true", "1", "ON"]) {
+      if (value === undefined) delete process.env[FUNNEL_FLUSH_FLAG];
+      else process.env[FUNNEL_FLUSH_FLAG] = value;
+      const { result, bodies } = await attempt([event()]);
+      expect(result.outcome, String(value)).toBe("disabled");
+      expect(bodies, String(value)).toEqual([]);
+    }
     process.env[FUNNEL_FLUSH_FLAG] = "on";
-    expect(funnelFlushActive()).toBe(true);
+    expect((await attempt([event()])).result.outcome).toBe("sent");
   });
 
   // A green flag test proves nothing about the browser if the read is never inlined.
@@ -67,24 +98,129 @@ describe("funnel flush gate", () => {
   // correctly here, in node — would be undefined in every browser and the flag could
   // never be turned on. The test above cannot see that; this one can.
   it("reads the flag through a literal Next can inline", () => {
-    const source = readFileSync(resolve(root, "lib/funnel-flush.ts"), "utf8");
-    const body = source.slice(source.indexOf("export function funnelFlushActive"));
+    const source = readFileSync(resolve(root, "lib/measurement.ts"), "utf8");
+    const body = source.slice(source.indexOf("export function measurementSwitchedOn"));
     expect(body).toContain('process.env.NEXT_PUBLIC_FUNNEL_FLUSH === "on"');
     expect(body).not.toContain("process.env[");
+    for (const file of ["lib/funnel-flush.ts", "app/api/funnel/route.ts", "app/components/funnel-flush.tsx"]) {
+      expect(readFileSync(resolve(root, file), "utf8"), file).not.toContain("process.env.NEXT_PUBLIC_FUNNEL_FLUSH");
+    }
   });
 
-  it("makes no request at all while the flag is off", async () => {
-    delete process.env[FUNNEL_FLUSH_FLAG];
-    let calls = 0;
+  it("sends nothing before the effective date, whatever the notice day", async () => {
+    installStorage();
+    const early = event({ ts: STARTS_AT - 1000 });
+    expect((await attempt([early], STARTS_AT - 1)).result.outcome).toBe("disabled");
+    expect((await attempt([event({ ts: STARTS_AT })], STARTS_AT)).result.outcome).toBe("sent");
+  });
+
+  // 150 is more than one body holds: were the old ones sliced in first and dropped later, the
+  // record behind them would wait for the second send.
+  it("sends only records made on or after the effective date, and is not held up by older ones", async () => {
+    installStorage();
+    const old = Array.from({ length: 150 }, (_, i) => event({ id: `old-${i}`, ts: STARTS_AT - 1 - i }));
+    const { result, bodies } = await attempt([...old, event({ id: "first-day", ts: STARTS_AT })], STARTS_AT + 1000);
+    expect(result).toMatchObject({ outcome: "sent", attempted: 1 });
+    expect((JSON.parse(bodies[0]) as { events: { id: string }[] }).events.map((sent) => sent.id)).toEqual(["first-day"]);
+  });
+
+  // Closing the tab can lose the answer to the last send, so the same record is offered again
+  // next time. By then the daily job may have deleted it, and storing it again would keep it
+  // past the 60 days /privacy promises.
+  it("does not offer a record again once the server may have deleted it", async () => {
+    installStorage();
+    const now = STARTS_AT + 300 * 86_400_000;
+    const kept = event({ id: "kept", ts: now - USAGE_RETENTION_DAYS * 86_400_000 });
+    const { bodies } = await attempt([event({ id: "deleted", ts: kept.ts - 1 }), kept], now);
+    expect((JSON.parse(bodies[0]) as { events: { id: string }[] }).events.map((sent) => sent.id)).toEqual(["kept"]);
+  });
+});
+
+describe("the off switch on /privacy", () => {
+  const send = async () => {
+    const ids: string[] = [];
     const result = await flushFunnelEvents({
-      events: [event()],
-      fetchImpl: (async () => {
-        calls++;
-        return new Response("{}", { status: 200 });
+      fetchImpl: (async (_url: string, init: RequestInit) => {
+        ids.push(...(JSON.parse(String(init.body)) as { events: { id: string }[] }).events.map((sent) => sent.id));
+        return new Response("{}", { status: 202 });
       }) as unknown as typeof fetch,
     });
+    return { outcome: result.outcome, ids };
+  };
+  const latest = () => getFunnelEvents().at(-1)!.id;
+
+  it("is on until somebody switches it off, and then nothing is sent", async () => {
+    installStorage();
+    expect(usageSendingOff()).toBe(false);
+    recordFunnelEvent("home_viewed");
+    expect(setUsageSending(false)).toBe(true);
+    expect(usageSendingOff()).toBe(true);
+    expect(await send()).toEqual({ outcome: "disabled", ids: [] });
+  });
+
+  it("never sends what was recorded while it was off, even after it is switched back on", async () => {
+    installStorage();
+    recordFunnelEvent("home_viewed");
+    setUsageSending(false);
+    recordFunnelEvent("survey_viewed");
+    expect(setUsageSending(true)).toBe(true);
+    expect(await send()).toEqual({ outcome: "empty", ids: [] });
+    recordFunnelEvent("reco_viewed");
+    expect(await send()).toEqual({ outcome: "sent", ids: [latest()] });
+  });
+
+  it("covers a full log, so that none of it slips out later", async () => {
+    installStorage();
+    setUsageSending(false);
+    for (let i = 0; i < 1005; i++) recordFunnelEvent("home_viewed");
+    expect(getFunnelEvents()).toHaveLength(1000);
+    setUsageSending(true);
+    expect((await send()).outcome).toBe("empty");
+  });
+
+  // "모두 지우기" would otherwise switch sending back on without a word.
+  it("outlives deleting everything ARU stored, and is not counted as left behind", () => {
+    const data = installStorage();
+    recordFunnelEvent("home_viewed");
+    setUsageSending(false);
+    const storage = (globalThis as unknown as { localStorage: Storage }).localStorage;
+    expect(clearAllDeviceData({ local: storage, session: storage })).toEqual([]);
+    expect(remainingDeviceDataKeys({ local: storage, session: storage })).toEqual([]);
+    expect(getFunnelEvents()).toEqual([]);
+    expect(usageSendingOff()).toBe(true);
+    expect([...data.keys()]).toEqual([USAGE_SENDING_KEY]);
+    expect(DEVICE_DATA_KEYS.map((entry) => entry.key as string)).not.toContain(USAGE_SENDING_KEY);
+  });
+
+  it("says so when the browser did not keep the choice", () => {
+    installStorage();
+    const storage = (globalThis as unknown as { localStorage: Storage }).localStorage;
+    const { setItem } = storage;
+    const full = () => {
+      throw new Error("quota");
+    };
+    storage.setItem = full;
+    expect(setUsageSending(false)).toBe(false);
+    expect(usageSendingOff()).toBe(false);
+
+    storage.setItem = setItem;
+    expect(setUsageSending(false)).toBe(true);
+    recordFunnelEvent("home_viewed");
+    // The records made while off could not be retired, so it must not switch on.
+    storage.setItem = full;
+    expect(setUsageSending(true)).toBe(false);
+    expect(usageSendingOff()).toBe(true);
+  });
+
+  it("counts a browser that refuses storage as off", async () => {
+    installStorage();
+    const storage = (globalThis as unknown as { localStorage: Storage }).localStorage;
+    storage.getItem = () => {
+      throw new Error("blocked");
+    };
+    expect(usageSendingOff()).toBe(true);
+    const result = await flushFunnelEvents({ events: [event()], fetchImpl: (() => { throw new Error("must not be called"); }) as unknown as typeof fetch });
     expect(result.outcome).toBe("disabled");
-    expect(calls).toBe(0);
   });
 });
 
@@ -109,8 +245,11 @@ describe("what the flush is allowed to carry", () => {
     // Cycle 6 kept the GyeolSyncPayload shape here with the four arrays pinned empty.
     // The body has no field for them at all now, so a swap to buildLocalSyncPayload()
     // is a type error rather than a silently larger payload.
-    expect(Object.keys(body).sort()).toEqual(["clientGeneratedAt", "events", "schemaVersion"]);
+    // Nor for the time of sending, which the list on /privacy does not name.
+    expect(Object.keys(body).sort()).toEqual(["events", "schemaVersion"]);
     expect(body.events).toHaveLength(1);
+    // Here and not only in redactFunnelEvent: this is what is posted.
+    expect(body.events[0]).toEqual({ id: "evt-1", kind: "scan_completed", sessionId: "session-1", props: undefined, ts: expect.any(Number) });
     // No field anywhere in the body may carry an image, whatever route it took in.
     expect(JSON.stringify(body)).not.toContain("data:image");
   });
@@ -125,7 +264,8 @@ describe("what the flush is allowed to carry", () => {
       crop: "data:image/png;base64,AAAA",
     } as unknown as FunnelEvent;
     const clean = redactFunnelEvent(dirty);
-    expect(Object.keys(clean ?? {}).sort()).toEqual(["id", "kind", "props", "sessionId", "ts", "visitorId"]);
+    expect(Object.keys(clean ?? {}).sort()).toEqual(["id", "kind", "props", "sessionId", "ts"]);
+    expect(JSON.stringify(clean)).not.toContain("visitor-1");
     expect(JSON.stringify(clean)).not.toContain("example.com");
     expect(JSON.stringify(clean)).not.toContain("data:image");
   });
@@ -138,6 +278,22 @@ describe("what the flush is allowed to carry", () => {
       props: { reason: "permission", freeText: "사용자가 입력한 문장", nested: { a: 1 } } as never,
     }));
     expect(clean?.props).toEqual({ reason: "permission" });
+  });
+
+  // "사진에서 읽은 내용, 테스트의 답, 추천 제품은 넣지 않아요" on /privacy is this list.
+  it("keeps on the device how a photo was read, the concern count and the pick count", () => {
+    for (const [kind, keys] of Object.entries(FUNNEL_DEVICE_ONLY_KEYS)) {
+      const sent = redactFunnelEvent(event({ kind: kind as FunnelEvent["kind"], props: Object.fromEntries(keys.map((key) => [key, 1])) }));
+      expect(sent, kind).not.toBeNull();
+      expect(sent?.props, kind).toBeUndefined();
+      for (const key of keys) expect(FUNNEL_PROP_KEYS[kind as FunnelEvent["kind"]], kind).not.toContain(key);
+    }
+    expect(FUNNEL_DEVICE_ONLY_KEYS).toEqual({
+      scan_started: ["mode"],
+      scan_completed: ["retake", "source"],
+      survey_completed: ["concerns", "hasScan"],
+      reco_viewed: ["scanApplied", "picks"],
+    });
   });
 
   it("drops an event whose kind is not a funnel kind", () => {
@@ -173,8 +329,15 @@ describe("what the flush is allowed to carry", () => {
     // test must fail loudly rather than pass on an empty scan.
     expect(found.length).toBeGreaterThanOrEqual(12);
 
-    const undeclared = found.filter(({ kind, key }) => !(FUNNEL_PROP_KEYS[kind as keyof typeof FUNNEL_PROP_KEYS] ?? []).includes(key));
+    const declared = (kind: string) => [
+      ...(FUNNEL_PROP_KEYS[kind as keyof typeof FUNNEL_PROP_KEYS] ?? []),
+      ...(FUNNEL_DEVICE_ONLY_KEYS[kind as keyof typeof FUNNEL_DEVICE_ONLY_KEYS] ?? []),
+    ];
+    const undeclared = found.filter(({ kind, key }) => !declared(kind).includes(key));
     expect(undeclared, `undeclared funnel props: ${JSON.stringify(undeclared)}`).toEqual([]);
+    // useFunnelPageView is the other way in, and it takes no props.
+    const pageViews = files.filter((file) => /useFunnelPageView\([^)]*,/.test(readFileSync(resolve(root, file), "utf8")));
+    expect(pageViews, "a page view that carries props needs scanning here").toEqual([]);
     expect(Object.keys(FUNNEL_PROP_KEYS).sort()).toEqual([...FUNNEL_ORDER].sort());
   });
 });
@@ -201,7 +364,6 @@ describe("the flush cannot authenticate against /api/sync", () => {
 describe("the flush cursor", () => {
   it("does not re-send events a server already acknowledged", async () => {
     installStorage({ aru_funnel_flushed_v1: JSON.stringify(["evt-1"]) });
-    process.env[FUNNEL_FLUSH_FLAG] = "on";
     const bodies: string[] = [];
     const result = await flushFunnelEvents({
       events: [event({ id: "evt-1" }), event({ id: "evt-2" })],
@@ -279,5 +441,16 @@ describe("the flush cursor", () => {
     expect(result.outcome).toBe("rejected");
     expect(result.status).toBe(401);
     expect(data.get("aru_funnel_flushed_v1")).toBeUndefined();
+  });
+
+  // A device whose clock runs days fast believes measurement has begun. Its records are from
+  // before the date, whatever they say, and offering them again after it would store them.
+  it("retires what the server says came while measurement was off, and keeps what it could not store", async () => {
+    const data = installStorage();
+    const answer = async (status: number, id: string) =>
+      (await flushFunnelEvents({ events: [event({ id })], fetchImpl: (async () => new Response("{}", { status })) as unknown as typeof fetch })).outcome;
+    expect(await answer(503, "later")).toBe("rejected");
+    expect(await answer(409, "early")).toBe("rejected");
+    expect(JSON.parse(data.get("aru_funnel_flushed_v1") ?? "[]")).toEqual(["early"]);
   });
 });

@@ -29,7 +29,7 @@ node scripts/brand/launch-kit.mjs /tmp/aru-fonts <저장할 폴더>
 
 ## 매일 적을 숫자
 
-측정(`NEXT_PUBLIC_FUNNEL_FLUSH`)이 꺼져 있는 동안에는 완료율과 공유율을 볼 수 없습니다. 그때까지는 아래 표만 남깁니다.
+측정(`docs/funnel-flush-design.md` 10절)이 꺼져 있는 동안에는 완료율과 공유율을 볼 수 없습니다. 그때까지는 아래 표만 남깁니다.
 
 - X: 내 게시물의 막대그래프 아이콘에서 링크 클릭
 - Instagram: 프로페셔널 계정(무료) 인사이트에서 프로필 링크 탭과 스토리 링크 스티커 탭

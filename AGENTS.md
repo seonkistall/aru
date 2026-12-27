@@ -192,7 +192,8 @@ BACKEND API:
   /api/funnel     → Public funnel-event ingest. The ONLY unauthenticated write
                     surface: own rate-limit bucket, 32 KiB cap, origin guard,
                     server-side kind/prop revalidation, insert-only,
-                    metadata.source = "public-funnel". See docs/funnel-flush-design.md §8
+                    metadata.source = "public-funnel". 409 while measurement is off.
+                    See docs/funnel-flush-design.md §8 and §10
   /api/out        → Retailer click-through with attribution
   /api/reengage/* → Reminder subscribe / unsubscribe / scheduled run
 
@@ -251,7 +252,8 @@ ML PIPELINE (offline):
 | [app/globals.css](app/globals.css) | Design tokens and shared classes (`btn`, `chip`, `row`, `page`) |
 | [app/api/sync/route.ts](app/api/sync/route.ts) | Batch upload endpoint, rate limiting, token validation |
 | [app/api/funnel/route.ts](app/api/funnel/route.ts) | Public funnel ingest — unauthenticated; read its header before editing |
-| [lib/funnel-contract.ts](lib/funnel-contract.ts) | The kind/prop allowlist BOTH the browser flush and the ingest route import. One copy on purpose |
+| [lib/funnel-contract.ts](lib/funnel-contract.ts) | The kind/prop allowlist BOTH the browser flush and the ingest route import. One copy on purpose. A key added here must be named on /privacy first |
+| [lib/measurement.ts](lib/measurement.ts) | Whether usage records may be sent: the flag, the owner's facts (`lib/measurement-facts.ts`, blank as shipped, never guessed) and the two dates |
 | [app/ops/page.tsx](app/ops/page.tsx) | Research dashboard, ML readiness band calculation |
 | [supabase/schema.sql](supabase/schema.sql) | Database schema: labels, crops, consent, pilot_notes |
 | [ml/aru_axes.py](ml/aru_axes.py) | Axis registry: level counts, which axes get a camera head |

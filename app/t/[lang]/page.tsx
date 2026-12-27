@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AdvanceNotice } from "@/app/components/advance-notice";
 import { ArrowIcon } from "@/app/components/brand";
 import { HomeView } from "@/app/components/home-view";
 import { TextureImage, texBg } from "@/app/components/texture-image";
@@ -76,6 +77,7 @@ export default async function LanguageEntryPage({ params }: Params) {
           ))}
         </ul>
         <Link href="/survey" className="btn btn-ink" style={{ marginTop: 28 }}>{say("내 제형 찾기")}</Link>
+        <AdvanceNotice />
         <p className="small" style={{ marginTop: 24 }}>{say("화장품을 고를 때 참고하는 취향 분류예요. 피부 질환을 진단하지 않아요.")}</p>
         <Link href="/privacy" className="link link-muted">{say("개인정보와 동의")}</Link>
       </div>

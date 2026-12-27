@@ -16,10 +16,16 @@ import { FUNNEL_ORDER, type FunnelEvent, type FunnelEventKind, type FunnelProps 
  * `tests/funnel-ingest.test.ts` fails if the route re-declares any of this locally.
  */
 
-/** The body `POST /api/funnel` accepts. Old versions stay listed so a cached bundle keeps working. */
-export const FUNNEL_INGEST_SCHEMA_VERSIONS = ["2026-09-17.funnel.v1"] as const;
+/**
+ * The body `POST /api/funnel` accepts. v1 is refused rather than kept for old bundles: it
+ * carried the visitor number, and a build that sends it has no notice and no off switch.
+ */
+export const FUNNEL_INGEST_SCHEMA_VERSIONS = ["2026-12-27.funnel.v2"] as const;
 export type FunnelIngestSchemaVersion = (typeof FUNNEL_INGEST_SCHEMA_VERSIONS)[number];
-export const FUNNEL_INGEST_SCHEMA: FunnelIngestSchemaVersion = "2026-09-17.funnel.v1";
+export const FUNNEL_INGEST_SCHEMA: FunnelIngestSchemaVersion = "2026-12-27.funnel.v2";
+
+/** A usage record as it leaves the browser: the one on the device without its visitor number. */
+export type SentFunnelEvent = Omit<FunnelEvent, "visitorId">;
 
 /**
  * Events per request. 100 × ~200 bytes sits an order of magnitude under the byte cap,
@@ -27,6 +33,20 @@ export const FUNNEL_INGEST_SCHEMA: FunnelIngestSchemaVersion = "2026-09-17.funne
  * 10,000 tiny events is refused on the count before anything iterates it.
  */
 export const FUNNEL_INGEST_MAX_EVENTS = 100;
+
+/**
+ * How long the server keeps a record a browser sent, in days from when it arrived. /privacy
+ * says 60: the daily job goes by this, so a run or two may fail and a database backup may
+ * hold a deleted row for another week without that sentence becoming false.
+ */
+export const USAGE_RETENTION_DAYS = 50;
+
+/**
+ * What the route answers while measurement is off or has not begun, by its own clock. Its own
+ * status because the browser then drops those records: they are from before the start, even if
+ * the device's clock says otherwise. A 503 means "could not store them", and they are kept.
+ */
+export const FUNNEL_NOT_MEASURING = 409;
 
 /** Same 40 characters `sanitizeProps` applies on-device. Re-applied, never trusted. */
 export const FUNNEL_PROP_STRING_MAX = 40;
@@ -56,10 +76,10 @@ export const FUNNEL_TS_FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
  * prop passes that filter intact. On-device that is a contained mistake. Across a
  * network it is an egress of free text, so the boundary gets its own allowlist.
  *
- * Every entry is a key some call site actually passes today; the empty arrays are the
- * page-view kinds, which carry nothing but the fact of the view.
- * `tests/funnel-flush.test.ts` fails if a call site anywhere in `app/` or `lib/` uses
- * a key that is not listed here.
+ * Every entry is a key some call site actually passes today, and every one is named in the
+ * notice on /privacy ("무엇을 보내나요"). `tests/funnel-flush.test.ts` fails if a call site
+ * anywhere in `app/` or `lib/` uses a key that is neither here nor in
+ * `FUNNEL_DEVICE_ONLY_KEYS`.
  */
 export const FUNNEL_PROP_KEYS: Record<FunnelEventKind, readonly string[]> = {
   home_viewed: [],
@@ -67,17 +87,29 @@ export const FUNNEL_PROP_KEYS: Record<FunnelEventKind, readonly string[]> = {
   scan_opened: [],
   camera_blocked: ["reason"],
   camera_interrupted: ["reason"],
-  scan_started: ["mode"],
-  scan_completed: ["retake", "source"],
+  scan_started: [],
+  scan_completed: [],
   survey_viewed: [],
-  survey_completed: ["concerns", "hasScan"],
-  reco_viewed: ["scanApplied", "picks"],
+  survey_completed: [],
+  reco_viewed: [],
   care_viewed: [],
   checkin_opened: [],
   log_viewed: [],
-  log_saved: ["weeks"],
+  log_saved: ["week"],
   share_clicked: ["surface", "mode"],
   commerce_clicked: ["placement", "merchant"],
+};
+
+/**
+ * Recorded on the device and never sent: how a photo was taken and read, how many concerns
+ * were picked and how many products were shown. The notice says photos, answers and picks
+ * are not in the records, and nothing on /ops reads these.
+ */
+export const FUNNEL_DEVICE_ONLY_KEYS: Partial<Record<FunnelEventKind, readonly string[]>> = {
+  scan_started: ["mode"],
+  scan_completed: ["retake", "source"],
+  survey_completed: ["concerns", "hasScan"],
+  reco_viewed: ["scanApplied", "picks"],
 };
 
 export function redactFunnelProps(kind: FunnelEventKind, props: unknown): FunnelProps | undefined {
@@ -101,30 +133,29 @@ export function redactFunnelProps(kind: FunnelEventKind, props: unknown): Funnel
  * Constructed, never spread. On the browser side a stored event is JSON that was on
  * disk in a browser ARU does not control; on the server side it is a JSON object from
  * the open internet. Either way `{ ...event }` forwards whatever a future version, a
- * bug, a hand-edited localStorage entry or an attacker put on it. The five fields
- * below plus `props` are everything `funnel_events` has a column for.
+ * bug, a hand-edited localStorage entry or an attacker put on it. The visitor number is
+ * left behind here: /privacy says it stays in the browser.
  *
  * Returns null — drop the event — rather than throwing, for a kind that is not in
- * `FUNNEL_ORDER`, an empty or missing id, an empty visitor/session id, or a timestamp
- * outside the plausibility window.
+ * `FUNNEL_ORDER`, an empty or missing id, an empty session id, or a timestamp outside the
+ * plausibility window or before `since`, the day the notice says sending starts.
  */
-export function redactFunnelEvent(event: FunnelEvent, now = Date.now()): FunnelEvent | null {
+export function redactFunnelEvent(event: unknown, now = Date.now(), since = FUNNEL_TS_MIN): SentFunnelEvent | null {
   if (!event || typeof event !== "object") return null;
-  if (!FUNNEL_ORDER.includes(event.kind)) return null;
-  if (typeof event.id !== "string" || !event.id) return null;
-  if (!Number.isFinite(event.ts)) return null;
-  if (event.ts < FUNNEL_TS_MIN || event.ts > now + FUNNEL_TS_FUTURE_SLACK_MS) return null;
-  const visitorId = String(event.visitorId ?? "").slice(0, FUNNEL_ID_MAX);
-  const sessionId = String(event.sessionId ?? "").slice(0, FUNNEL_ID_MAX);
-  // Both columns are `not null`, and "" satisfies that while being unusable: a row
-  // with no session id is in no funnel and counts towards no ratio.
-  if (!visitorId || !sessionId) return null;
+  const { id, kind, sessionId, props, ts } = event as Partial<Record<keyof FunnelEvent, unknown>>;
+  if (!FUNNEL_ORDER.includes(kind as FunnelEventKind)) return null;
+  if (typeof id !== "string" || !id) return null;
+  if (typeof ts !== "number" || !Number.isFinite(ts)) return null;
+  if (ts < Math.max(FUNNEL_TS_MIN, since) || ts > now + FUNNEL_TS_FUTURE_SLACK_MS) return null;
+  // The column is `not null`, and "" satisfies that while being unusable: a row with no
+  // session id is in no funnel and counts towards no ratio.
+  const session = String(sessionId ?? "").slice(0, FUNNEL_ID_MAX);
+  if (!session) return null;
   return {
-    id: event.id.slice(0, FUNNEL_ID_MAX),
-    kind: event.kind,
-    visitorId,
-    sessionId,
-    props: redactFunnelProps(event.kind, event.props),
-    ts: event.ts,
+    id: id.slice(0, FUNNEL_ID_MAX),
+    kind: kind as FunnelEventKind,
+    sessionId: session,
+    props: redactFunnelProps(kind as FunnelEventKind, props),
+    ts,
   };
 }
