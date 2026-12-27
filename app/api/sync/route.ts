@@ -1,6 +1,7 @@
 import { auditCommerceOverrides } from "@/lib/commerce";
 import { SKUS } from "@/lib/skus";
 import { getSupabaseAdmin, hasValidSyncToken, isSupabaseSyncConfigured } from "@/lib/supabase-admin";
+import { cropRetentionUntil } from "@/lib/server/crop-retention";
 import { createRateLimiter, readBoundedJson, requestClientKey, RequestGuardError } from "@/lib/server/request-guard";
 import { latestConsentGranted, SYNC_SCHEMA_VERSIONS, type GyeolSyncPayload, type SyncResult, type SyncSource } from "@/lib/sync-payload";
 
@@ -497,18 +498,9 @@ function hasCropConsent(payload: GyeolSyncPayload, sample: GyeolSyncPayload["cro
   return latestConsentGranted(payload, "learning_crop", scope);
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 function retentionUntil(ts: number) {
-  const base = Number.isFinite(ts) ? ts : Date.now();
-  // An unset or blank value is the default, and so is one that is not a finite number (a
-  // typo, "Infinity") or that overflows the date: either used to give NaN or Infinity,
-  // which wrote retention_until as null and let the retention skip pass every crop.
-  const raw = (process.env.SUPABASE_CROP_RETENTION_DAYS ?? "").trim();
-  const parsed = raw ? Number(raw) : 180;
-  const days = Number.isFinite(parsed) ? Math.max(1, parsed) : 180;
-  const until = base + days * DAY_MS;
-  return Number.isFinite(until) ? until : base + 180 * DAY_MS;
+  // The reading /api/crops/expire uses too: lib/server/crop-retention.ts.
+  return cropRetentionUntil(Number.isFinite(ts) ? ts : Date.now());
 }
 
 /** A crop with a valid capture time that is past its retention_until. */
