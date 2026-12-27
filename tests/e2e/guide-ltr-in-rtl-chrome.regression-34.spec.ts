@@ -60,6 +60,15 @@ import { expect, test } from "@playwright/test";
  * delayed-chunk probe with no `aru.lang` set saw `inert` **never** over 6093ms
  * of polling. Recorded as a finding, not fixed here — the hold lives in
  * `lib/i18n.tsx` and narrowing it is not this spec's subject.
+ *
+ * 2026-12 redesign. The hand-drawn Korean face, `data-guide-root` and its companion rule
+ * are gone; the stylesheet now changes the face, the heading sizes and the line breaking
+ * for ja, zh and ar from `html[lang]`, and `app/guide/guide-view.tsx` states the English
+ * values inline on its own root. So the font case below moved from ko to ja, whose chrome
+ * does get another face. The calls to action lost their arrow on purpose (the shared arrow
+ * icon mirrors itself under `html[dir=rtl]`), so the arrow order check became the order of
+ * a product row and of a fact row. The per-language comparison no longer samples 19
+ * fields: it reads the box, the type and the transform of every element in the guide.
  */
 
 const VIEWPORT = { width: 360, height: 800 };
@@ -86,11 +95,7 @@ async function open(browser: import("@playwright/test").Browser, lang: string, p
   return { context, page };
 }
 
-/**
- * Everything that moved. Reads the guide's own geometry, never the chrome's, so
- * `html[lang]`/`html[dir]` are deliberately absent — they are SUPPOSED to differ
- * per locale and are asserted separately.
- */
+/** The pieces whose order or side is asserted by name below. */
 async function snapshot(page: import("@playwright/test").Page) {
   return page.evaluate(() => {
     const round = (n: number) => Math.round(n * 100) / 100;
@@ -107,32 +112,19 @@ async function snapshot(page: import("@playwright/test").Page) {
         .filter((r) => r.width > 1)
         .map((r) => ({ x: round(r.x), right: round(r.right) }));
     };
-    const charBox = (el: Element | null, ch: string) => {
-      const node = el?.firstChild;
-      if (!node || node.nodeType !== Node.TEXT_NODE) return null;
-      const text = node.textContent ?? "";
-      const i = text.indexOf(ch);
-      if (i < 0) return null;
-      const range = document.createRange();
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const r = range.getBoundingClientRect();
-      return { x: round(r.x), right: round(r.right) };
-    };
 
     const main = document.querySelector("main");
     const h1 = document.querySelector("h1");
     const ul = document.querySelector("main ul");
     const li = document.querySelector("main ul li");
-    const cta = document.querySelector('[data-guide-cta="scan"]');
-    const dd = document.querySelector("[data-guide-row] dd");
+    const row = document.querySelector("[data-guide-row]");
     const crossLink = document.querySelector("[data-guide-cross-link]");
     const style = (el: Element | null, prop: string) =>
       el ? getComputedStyle(el).getPropertyValue(prop) : null;
 
     return {
+      chromeFontFamily: style(document.body, "font-family"),
       mainDirection: style(main, "direction"),
-      mainTextAlign: style(main, "text-align"),
       h1FontFamily: style(h1, "font-family"),
       h1LineHeight: style(h1, "line-height"),
       h1Box: box(h1),
@@ -142,15 +134,39 @@ async function snapshot(page: import("@playwright/test").Page) {
       ulBox: box(ul),
       liBox: box(li),
       liDirection: style(li, "direction"),
-      ddLines: lines(dd),
-      ctaBox: box(cta),
-      ctaArrow: charBox(cta, "→"),
-      ctaFirstWord: charBox(cta, "T"),
+      rowPicture: box(row?.querySelector("img") ?? null),
+      rowName: lines(row?.querySelector("h3") ?? null),
+      factLabel: lines(row?.querySelector("dt") ?? null),
+      factValue: lines(row?.querySelector("dd") ?? null),
       crossLinkBox: box(crossLink),
       crossLinkSentenceLines: lines(crossLink?.parentElement ?? null),
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
     };
+  });
+}
+
+/**
+ * One line per element of the guide: where it is, how its text runs and how it is set.
+ * The chrome is left out, and `y` is measured from the guide's own top, because
+ * `html[lang]`/`html[dir]` and the header are SUPPOSED to differ per locale. `transform`
+ * is here because a mirrored icon keeps its box.
+ */
+async function everyElement(page: import("@playwright/test").Page) {
+  return page.evaluate(() => {
+    const main = document.querySelector("main")!;
+    const top = main.getBoundingClientRect().y;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const props = ["direction", "text-align", "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "word-break", "line-break", "transform"];
+    return [main, ...main.querySelectorAll("*")].map((el, i) => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return [
+        `${i} <${el.tagName.toLowerCase()}> ${(el.textContent ?? "").slice(0, 24)}`,
+        [r.x, r.y - top, r.width, r.height].map(round).join(","),
+        ...props.map((prop) => `${prop}: ${style.getPropertyValue(prop)}`),
+      ].join(" | ");
+    });
   });
 }
 
@@ -178,10 +194,10 @@ for (const path of PATHS) {
 
       // English prose starts at the left edge of the container, not the right.
       for (const line of s.h1Lines!) expect(line.x).toBe(s.ulBox!.x);
-      expect(s.ddLines![0].x).toBeLessThan(180);
 
-      // The CTA's arrow follows its label instead of preceding it.
-      expect(s.ctaArrow!.x).toBeGreaterThan(s.ctaFirstWord!.right);
+      // A product row reads picture then name, and a fact reads its label then its value.
+      expect(s.rowName![0].x).toBeGreaterThanOrEqual(s.rowPicture!.right);
+      expect(s.factValue![0].x).toBeGreaterThanOrEqual(s.factLabel![0].right);
 
       // "Another guide: <link>" keeps its two runs in reading order.
       expect(s.crossLinkSentenceLines![0].x).toBeLessThan(s.crossLinkBox!.x);
@@ -192,38 +208,39 @@ for (const path of PATHS) {
       await context.close();
     });
 
-    test("renders its English heading in the Latin display face under a Korean chrome", async ({
-      browser,
-    }) => {
-      // html[lang="ko"] is the only locale app/globals.css does not hand
-      // --font-display: var(--font-sans), so before the fix this h1 was drawn in
-      // the Korean hand-drawn face at 1.1 leading. Compared against `en` rather
-      // than against a font name, because the token is what the rule sets.
-      const ko = await open(browser, "ko", path);
-      const koSnap = await snapshot(ko.page);
-      await ko.context.close();
+    test("keeps its English type under a chrome that sets another face", async ({ browser }) => {
+      // app/globals.css hands ja, zh and ar their own --font-sans and heading metrics.
+      // Compared against `en` rather than against a font name, because the token is what
+      // the rule sets.
+      const ja = await open(browser, "ja", path);
+      const jaSnap = await snapshot(ja.page);
+      await ja.context.close();
 
       const en = await open(browser, "en", path);
       const enSnap = await snapshot(en.page);
       await en.context.close();
 
-      expect(koSnap.h1FontFamily).toBe(enSnap.h1FontFamily);
-      expect(koSnap.h1LineHeight).toBe(enSnap.h1LineHeight);
-      expect(koSnap.h1Box).toEqual(enSnap.h1Box);
+      // The condition is real: the chrome around the guide did change face.
+      expect(jaSnap.chromeFontFamily).not.toBe(enSnap.chromeFontFamily);
+
+      expect(jaSnap.h1FontFamily).toBe(enSnap.h1FontFamily);
+      expect(jaSnap.h1LineHeight).toBe(enSnap.h1LineHeight);
+      expect(jaSnap.h1Box).toEqual(enSnap.h1Box);
     });
 
     test("measures the same under every saved language", async ({ browser }) => {
-      const snaps: Record<string, Awaited<ReturnType<typeof snapshot>>> = {};
+      const elements: Record<string, string[]> = {};
       for (const lang of LANGS) {
         const { context, page } = await open(browser, lang, path);
-        snaps[lang] = await snapshot(page);
+        elements[lang] = await everyElement(page);
         await context.close();
       }
-      // Not an attribute check: every field here is a computed style, a bounding
-      // box or a text-run rect.
+      expect(elements.en.length).toBeGreaterThan(100);
       for (const lang of LANGS) {
         if (lang === "en") continue;
-        expect(snaps[lang], `saved language ${lang} must lay out like en`).toEqual(snaps.en);
+        expect(elements[lang], `saved language ${lang}`).toHaveLength(elements.en.length);
+        const moved = elements[lang].flatMap((line, i) => (line === elements.en[i] ? [] : [`${lang}: ${line}\n  en: ${elements.en[i]}`]));
+        expect(moved, `saved language ${lang} must lay out like en`).toEqual([]);
       }
     });
 

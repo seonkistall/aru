@@ -74,6 +74,8 @@ export const FUNNEL_PROP_KEYS: Record<FunnelEventKind, readonly string[]> = {
   reco_viewed: ["scanApplied", "picks"],
   care_viewed: [],
   checkin_opened: [],
+  log_viewed: [],
+  log_saved: ["weeks"],
   share_clicked: ["surface", "mode"],
   commerce_clicked: ["placement", "merchant"],
 };

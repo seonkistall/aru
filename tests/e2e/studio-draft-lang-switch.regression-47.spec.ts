@@ -1,8 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import type { Lang } from "@/lib/i18n/core";
+import { tIn } from "@/lib/i18n/server";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
+import type { TextureKey } from "@/lib/texture-type";
 
 /**
- * Regression: a language switch on `/studio` threw away the card copy the visitor
- * had typed.
+ * Regression: a language switch on `/studio` threw away what the visitor had chosen for
+ * the card.
  *
  * `LanguageProvider` remounts the whole subtree under `key={active}`
  * (`lib/i18n.tsx`), so every piece of React state goes with the discarded tree.
@@ -11,26 +15,33 @@ import { expect, test } from "@playwright/test";
  * preset back instead of their own words. Measured on a production build at 360x800
  * through the real picker: a headline typed as `내 피부, 오늘은 최고` came back as
  * `Calm and\ncomfortable texture` on the tap to `en`, on both the textarea and the
- * card itself.
- *
- * `/studio` is the share card's only renderer and it is linked from the `/scan`
- * result screen, so it is the editing step in front of the one image this product
- * puts into a chat.
- *
- * The fix is the pattern `/survey` (`surveyDraft`) and `/checkin` (`checkinDraft`)
- * already use: the card copy is mirrored into `sessionStorage` under
+ * card itself. The fix mirrored the card into `sessionStorage` under
  * `DEVICE_DATA_KEY.studioDraft`, registered in `lib/device-data.ts` so "delete my
- * device data" clears it. It is written only once the visitor has typed, because the
- * preset and the scan prefill are rebuilt on every mount in the language on screen
- * and a frozen copy of either would stop translating — which the second test pins.
- * Nothing new goes in `localStorage`, the `key={active}` remount is untouched, and
- * what the share sheet is handed is unchanged.
+ * device data" clears it.
+ *
+ * 2026-12 redesign: the card is the visitor's texture type and there is nothing to type
+ * on it. The one choice left is the size, and it lives under the same key as
+ * `{"format":"story"|"post"}`. What the older cases protected is asserted on that:
+ *  - the choice survives a language switch and is session-scoped (typed copy, before);
+ *  - an untouched page stores nothing, and the words on the card follow the language
+ *    (the untouched card and the preset, before);
+ *  - the card follows the newest scan, not whatever was on screen when the draft was
+ *    written (a draft typed over an older scan, before);
+ *  - a draft of the older shape, still in a tab that was open over the release, puts none
+ *    of its text on the card.
  */
 
 const DRAFT_KEY = "aru_studio_draft_v1";
-const TYPED = "내 피부, 오늘은 최고";
+const STORY = "스토리 9:16";
+const POST = "게시물 3:4";
+/** The card's own width over its height. */
+const RATIO = { [STORY]: 360 / 640, [POST]: 360 / 480 };
 
-async function switchLanguage(page: import("@playwright/test").Page, label: string, code: string) {
+// Near the line on shine and reactivity on purpose, so one scan can move the type.
+const SURVEY = { type: "중성", concerns: [], category: "세럼", budget: 999999, avoid: [], feel: { bare: 2, noon: 1, react: 1 } };
+const scan = (oil: number, redness: number) => ({ oil, redness, pores: 0, confidence: 0.8, retakeRecommended: false });
+
+async function switchLanguage(page: Page, label: string, code: string) {
   await page.click('button[aria-label="Language"]');
   await page.getByRole("option", { name: new RegExp(label) }).click();
   await expect
@@ -43,127 +54,94 @@ async function switchLanguage(page: import("@playwright/test").Page, label: stri
     .toBe(false);
 }
 
-function startInKorean(page: import("@playwright/test").Page) {
-  return page.addInitScript(() => {
-    try {
+async function startInKorean(page: Page, draft?: string) {
+  await page.addInitScript(
+    ([survey, stored, key]) => {
+      if (sessionStorage.getItem("__seeded")) return;
+      sessionStorage.setItem("__seeded", "1");
       localStorage.setItem("aru.lang", "ko");
-    } catch {
-      /* private mode — the in-memory fallback keeps the session working */
-    }
-  });
-}
-
-test("a language switch on /studio keeps the card copy the visitor typed", async ({ page }) => {
-  await startInKorean(page);
+      sessionStorage.setItem("gyeol_survey", survey as string);
+      if (stored) sessionStorage.setItem(key as string, stored);
+    },
+    [JSON.stringify(SURVEY), draft ?? null, DRAFT_KEY] as const,
+  );
   await page.goto("/studio");
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
+}
 
-  const headline = page.locator("#studio-headline");
-  await expect(headline).toBeVisible();
-  // Nothing is stored until the visitor types, so the draft cannot be what carries
-  // the preset across the next two switches.
-  expect(await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
+const size = (page: Page, lang: Lang, format: string) => page.locator("main").getByRole("button", { name: tIn(lang, format), exact: true });
 
-  await headline.fill(TYPED);
-  // Two text inputs per read row (name, then value); the first row's value field.
-  // Addressed by position rather than by its `aria-label`, because that label is
-  // itself translated and the assertions below run after the switch.
-  const firstValue = page.locator("main input").nth(1);
-  await firstValue.fill("아주 좋음");
-  await expect(page.locator("main h2")).toHaveText(TYPED);
+/** The size that is pressed, and the card really drawn in it. */
+async function expectSize(page: Page, lang: Lang, format: typeof STORY | typeof POST) {
+  await expect(size(page, lang, format), `${lang}: ${format} is not the chosen size`).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('main button[aria-pressed="true"]')).toHaveCount(1);
+  const card = (await page.getByTestId("share-card").boundingBox())!;
+  expect(card.width / card.height).toBeCloseTo(RATIO[format], 2);
+}
+
+/** Every word of the card's type, in one language. */
+async function expectCard(page: Page, lang: Lang, key: TextureKey) {
+  const card = page.getByTestId("share-card");
+  await expect(card.getByRole("heading", { level: 2 })).toHaveText(new RegExp(`^${tIn(lang, TEXTURE_COPY[key].name).split(/\s+/).join("\\s*")}$`));
+  await expect(card.getByText(tIn(lang, TEXTURE_COPY[key].line), { exact: true })).toBeVisible();
+}
+
+const draftOf = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY);
+
+test("a language switch on /studio keeps the size the visitor chose", async ({ page }) => {
+  await startInKorean(page);
+  await expectSize(page, "ko", STORY);
+  await size(page, "ko", POST).click();
+  await expectSize(page, "ko", POST);
 
   await switchLanguage(page, "English", "en");
-  await expect(headline, "en must keep the typed headline").toHaveValue(TYPED);
-  await expect(page.locator("main h2"), "the card itself must keep it too").toHaveText(TYPED);
-  await expect(page.locator("main input").nth(1)).toHaveValue("아주 좋음");
+  await expectSize(page, "en", POST);
+  await expectCard(page, "en", "cotton");
 
   await switchLanguage(page, "日本語", "ja");
-  await expect(headline, "ja must keep it as well").toHaveValue(TYPED);
-  await expect(page.locator("main h2")).toHaveText(TYPED);
+  await expectSize(page, "ja", POST);
+  await expectCard(page, "ja", "cotton");
 
-  // The draft is session-scoped and holds exactly the card, and nothing like it is in
-  // localStorage.
-  const draft = await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY);
-  expect(draft).not.toBeNull();
-  const parsed = JSON.parse(draft!) as { headline: string; reads: { label: string; value: string }[] };
-  expect(parsed.headline).toBe(TYPED);
-  expect(parsed.reads).toHaveLength(4);
-  expect(parsed.reads[0].value).toBe("아주 좋음");
+  // The draft is session-scoped and holds the choice and nothing else; nothing like it is
+  // in localStorage.
+  expect(JSON.parse((await draftOf(page))!)).toEqual({ format: "post" });
   expect(await page.evaluate((key) => localStorage.getItem(key), DRAFT_KEY)).toBeNull();
 });
 
-test("an untouched /studio card still translates, and leaves no draft", async ({ page }) => {
+test("an untouched /studio card translates, and leaves no draft", async ({ page }) => {
   await startInKorean(page);
-  await page.goto("/studio");
-  await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
-
-  const headline = page.locator("#studio-headline");
-  const korean = await headline.inputValue();
-  expect(korean).not.toBe("");
+  await expectCard(page, "ko", "cotton");
 
   await switchLanguage(page, "English", "en");
-  await expect(headline, "a card nobody edited must follow the language").not.toHaveValue(korean);
-  expect(await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
+  await expectCard(page, "en", "cotton");
+  await expectSize(page, "en", STORY);
+  expect(await draftOf(page)).toBeNull();
 });
 
-// Added by the cycle 72 supervisor review. A preset tapped AFTER typing is the
-// build's copy again, not the visitor's, so it must translate like the untouched
-// card does. Before the review fix the draft kept recording after the tap, froze
-// the Korean preset, and handed it back on the switch to `en` — a Korean headline
-// on an English card, which the pre-draft page never did.
-test("a preset tapped after typing translates again on a language switch", async ({ page }) => {
+test("the card follows a newer scan, and the chosen size stays", async ({ page }) => {
   await startInKorean(page);
-  await page.goto("/studio");
-  await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
+  await page.evaluate((value) => sessionStorage.setItem("gyeol_scan", value), JSON.stringify(scan(0, 0)));
+  await page.reload();
+  await expectCard(page, "ko", "cotton");
+  await size(page, "ko", POST).click();
 
-  const headline = page.locator("#studio-headline");
-  await headline.fill(TYPED);
-  await page.getByRole("button", { name: "유분 케어" }).click();
-  await expect(headline).toHaveValue("윤기가\n도드라지는 결");
+  // Same scan, reloaded: the choice is still there.
+  await page.reload();
+  await expectSize(page, "ko", POST);
 
-  await switchLanguage(page, "English", "en");
-  await expect(headline, "the preset is not the visitor's copy, so it must not stay Korean").not.toHaveValue("윤기가\n도드라지는 결");
-  await expect(headline).not.toHaveValue(TYPED);
-  expect(await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
+  // A new scan in the same tab: shinier, so another type.
+  await page.evaluate((value) => sessionStorage.setItem("gyeol_scan", value), JSON.stringify(scan(2, 0)));
+  await page.reload();
+  await expectCard(page, "ko", "foam");
+  await expect(page.getByTestId("share-card").getByText(TEXTURE_COPY.cotton.line)).toHaveCount(0);
+  await expectSize(page, "ko", POST);
 });
 
-// Added by the cycle 72 supervisor review. The draft holds the four read VALUES as
-// well as the headline, so a draft from an older scan would put that scan's readings
-// on the card of a newer one — the one image this product puts into a chat, showing
-// the wrong skin. A draft is kept only for the scan it was typed over.
-function reads(oil: string, headline: string) {
-  const bucket = (value: string) => ({ value, level: 1, calm: true });
-  return {
-    oil: bucket(oil),
-    pores: bucket("결 매끈"),
-    redness: bucket("붉은기 낮음"),
-    overall: bucket("편안한 편"),
-    headline,
-    confidence: 0.8,
-    confidenceLabel: "높음",
-    retakeRecommended: false,
-    retakeReasons: [],
-    signals: [],
-    source: "test",
-  };
-}
-
-test("a draft typed over one scan does not survive onto a newer scan", async ({ page }) => {
-  await startInKorean(page);
-  await page.goto("/studio");
-  await page.evaluate((value) => sessionStorage.setItem("gyeol_reads", value), JSON.stringify(reads("유분 적음", "첫 스캔")));
-  await page.reload();
-  const headline = page.locator("#studio-headline");
-  await expect(headline).toHaveValue("첫 스캔");
-
-  await headline.fill(TYPED);
-  // Same scan, reloaded: the visitor's words still win.
-  await page.reload();
-  await expect(headline).toHaveValue(TYPED);
-
-  // A new scan in the same tab.
-  await page.evaluate((value) => sessionStorage.setItem("gyeol_reads", value), JSON.stringify(reads("유분 많음", "두 번째 스캔")));
-  await page.reload();
-  await expect(headline, "the newer scan's prefill, not the older draft").toHaveValue("두 번째 스캔");
-  await expect(page.locator("main input").nth(1)).toHaveValue("유분 많음");
+test("card text kept by the older editor does not reach the card", async ({ page }) => {
+  const typed = "내 피부, 오늘은 최고";
+  await startInKorean(page, JSON.stringify({ headline: typed, reads: [{ label: "유분", value: "아주 좋음", calm: true }], scan: null }));
+  await expectCard(page, "ko", "cotton");
+  await expectSize(page, "ko", STORY);
+  await expect(page.locator("main")).not.toContainText(typed);
+  await expect(page.locator("main")).not.toContainText("아주 좋음");
 });

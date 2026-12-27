@@ -1,42 +1,118 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
+/**
+ * The phone layout, measured in a browser: every control big enough, inside the screen,
+ * showing its whole label, and not under something else.
+ *
+ * 2026-12 redesign. The old landing callout, the /studio text editor and the report's
+ * two-button commerce row no longer exist. What each case held moved with the thing it was
+ * about: the first tap on `/`, the two buttons under the card on /studio, the shop link on
+ * each product card, the first shop button on /care. The tab bar is new, fixed over every
+ * screen someone comes back to, so it has cases of its own.
+ */
 const languages = ["ko", "en", "ja", "zh", "ar"] as const;
 const survey = {
   type: "복합성",
   concerns: ["모공", "유분"],
-  budget: 25000,
+  budget: 29000,
   avoid: [],
   category: "토너",
+  feel: { bare: 1, noon: 3, react: 1 },
 };
+/** Breakouts put the consultation link and its line above the products on /care. */
+const breakouts = { ...survey, concerns: ["트러블", "민감"], category: "세럼", budget: 999999 };
+const DAY = 86_400_000;
+
+type Seed = { lang?: string; survey?: object | null; startedDaysAgo?: number | null; logged?: boolean };
+
+/** Device storage as a visitor would have it. With a survey they also have a last result,
+ *  which is what /log and the landing page read. */
+const seed = (target: Page | BrowserContext, { lang = "ko", survey: answers = null, startedDaysAgo = null, logged = false }: Seed = {}) =>
+  target.addInitScript(
+    ({ l, s, started, now, week }) => {
+      if (sessionStorage.getItem("__seeded")) return;
+      sessionStorage.setItem("__seeded", "1");
+      localStorage.setItem("aru.lang", l);
+      if (s) {
+        sessionStorage.setItem("gyeol_survey", JSON.stringify(s));
+        localStorage.setItem("aru_last_result", JSON.stringify({ survey: s, scan: null, reads: null, ts: now }));
+      }
+      if (started) {
+        localStorage.setItem("gyeol_purchases", JSON.stringify([{ id: "layout-use", sku_id: "cr3", name: "레드 블레미쉬 수분 크림", confirmedUse: true, ts: started }]));
+      }
+      if (week) {
+        const row = { base: "jelly", shine: 1, thirst: 1, quick: 1 };
+        localStorage.setItem("aru_skin_log_v1", JSON.stringify([2, 1, 0].map((ago) => ({ ...row, ts: now - ago * week }))));
+      }
+    },
+    { l: lang, s: answers, started: startedDaysAgo === null ? 0 : Date.now() - startedDaysAgo * DAY, now: Date.now(), week: logged ? 7 * DAY : 0 },
+  );
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  expect(box, `${locator} has no box`).not.toBeNull();
+  return box!;
+}
 
 async function expectInsideViewport(page: Page, locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const box = await boxOf(locator);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
 async function expectTapHeight(locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box).not.toBeNull();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
+  expect((await boxOf(locator)).height).toBeGreaterThanOrEqual(44);
 }
 
-test("localized home copy stays inside required viewports", async ({ browser }) => {
+/** The label fits the box it is drawn in: nothing overflows the screen when it does not,
+ *  the words are just cut. */
+async function expectWholeLabel(locator: Locator, what: string) {
+  const { scrollWidth, clientWidth, text } = await locator.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    text: element.textContent?.trim().slice(0, 40) ?? "",
+  }));
+  expect(scrollWidth, `${what} "${text}" is clipped: content ${scrollWidth}px in a ${clientWidth}px box`).toBeLessThanOrEqual(clientWidth + 1);
+}
+
+/** Waits for a screen that is empty until the device store has been read. */
+async function open(page: Page, route: string) {
+  await page.goto(route);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+test("the landing page fits, and its first tap is on the first screen", async ({ browser }) => {
   test.setTimeout(120_000);
   for (const width of [320, 360, 393, 768]) {
     for (const lang of languages) {
       const context = await browser.newContext({ viewport: { width, height: width === 768 ? 1024 : 800 } });
-      await context.addInitScript((nextLang) => localStorage.setItem("aru.lang", nextLang), lang);
+      await seed(context, { lang });
       const page = await context.newPage();
-      await page.goto("/");
-      await page.evaluate(() => document.fonts.ready);
+      await open(page, "/");
       await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
-      await expectInsideViewport(page, page.getByTestId("hero-callout"));
-      await expectInsideViewport(page, page.getByRole("heading", { level: 1 }));
-      const primary = page.locator("[data-primary-action='scan']");
+      const headline = page.getByRole("heading", { level: 1 });
+      await expectInsideViewport(page, headline);
+      // The coloured block clips what leaves it, so a headline too wide for it never widens
+      // the page: it is only cut.
+      await expectWholeLabel(headline, `${lang} at ${width}`);
+      const primary = page.locator("[data-primary-action='quiz']");
       await expectInsideViewport(page, primary);
       await expectTapHeight(primary);
+      const { y, height } = await boxOf(primary);
+      expect(y + height, `${lang} at ${width}: the button that starts the test is below the first screen`).toBeLessThanOrEqual(page.viewportSize()!.height);
+
+      // The strip that previews the eight textures. Eight across a phone cannot be 44px
+      // wide each, so the width is held to WCAG 2.5.8's 24px and the height to the rest.
+      const swatches = page.locator("main section").first().getByRole("group").getByRole("button");
+      await expect(swatches).toHaveCount(8);
+      for (const swatch of await swatches.all()) {
+        await expectInsideViewport(page, swatch);
+        await expectTapHeight(swatch);
+        expect((await boxOf(swatch)).width).toBeGreaterThanOrEqual(24);
+      }
+
       const layout = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
         offenders: [...document.querySelectorAll("body *")]
@@ -57,8 +133,8 @@ test("localized home copy stays inside required viewports", async ({ browser }) 
 });
 
 test("camera fallback remains an accessible touch target", async ({ page }) => {
+  await seed(page);
   await page.addInitScript(() => {
-    localStorage.setItem("aru.lang", "ko");
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
       value: {
@@ -66,42 +142,55 @@ test("camera fallback remains an accessible touch target", async ({ page }) => {
       },
     });
   });
-  await page.goto("/scan");
-  const start = page.getByRole("button", { name: "카메라로 살펴보기" });
-  await expect(start).toBeVisible();
-  await start.click();
-  const fallback = page.getByRole("link", { name: "카메라 없이 설문으로 시작하기" });
+  await open(page, "/scan");
+  await page.getByTestId("scan-start").click();
+  await expect(page.getByTestId("scan-start")).toHaveCount(0);
+  const fallback = page.getByRole("main").locator('a[href="/survey"]');
   await expect(fallback).toBeVisible();
   await expectTapHeight(fallback);
 });
 
-test("studio editor does not clip controls at 360px", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("aru.lang", "ko"));
-  await page.goto("/studio");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+test("studio shows the whole card with both its buttons, without scrolling, in every locale", async ({ browser }) => {
+  test.setTimeout(90_000);
+  for (const lang of languages) {
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    await seed(context, { lang, survey });
+    const page = await context.newPage();
+    await open(page, "/studio");
+    const card = page.getByTestId("share-card");
+    const controls = page.getByRole("main").getByRole("button");
+    await expect(controls, `${lang}: two formats, share and save`).toHaveCount(4);
 
-  const controls = page.locator("main button, main input, main textarea");
-  for (let index = 0; index < await controls.count(); index += 1) {
-    const control = controls.nth(index);
-    await expectInsideViewport(page, control);
-    await expectTapHeight(control);
+    for (const format of [0, 1]) {
+      await controls.nth(format).click();
+      await expect(controls.nth(format)).toHaveAttribute("aria-pressed", "true");
+      await expectInsideViewport(page, card);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+      for (const control of await controls.all()) {
+        await expectInsideViewport(page, control);
+        await expectTapHeight(control);
+        await expectWholeLabel(control, lang);
+        const { y, height } = await boxOf(control);
+        expect(y + height, `${lang}, format ${format}: a button is below the first screen`).toBeLessThanOrEqual(800);
+      }
+    }
+    await context.close();
   }
 });
 
 test("routine reminder and privacy path are usable in the TWA viewport", async ({ page }) => {
-  await page.addInitScript((value) => {
-    localStorage.setItem("aru.lang", "ko");
-    sessionStorage.setItem("gyeol_survey", JSON.stringify(value));
-  }, survey);
-  await page.goto("/report");
-  await page.getByRole("tab", { name: /오늘부터 가볍게 시작할 루틴/ }).click();
+  await seed(page, { survey });
+  await open(page, "/report");
+  await openReportTab(page, 2);
 
-  await expectTapHeight(page.getByRole("textbox", { name: "이메일 주소" }));
-  await expectTapHeight(page.getByRole("button", { name: "이메일로 알림 받기" }));
-  await expectTapHeight(page.getByText("리마인드 발송을 위해 이메일 저장에 동의해요").locator(".."));
+  const form = page.locator("form", { has: page.locator('input[type="email"]') });
+  await expectTapHeight(form.getByRole("textbox"));
+  await expectTapHeight(form.getByRole("button"));
+  await expectTapHeight(form.locator("label", { has: page.getByRole("checkbox") }));
 
-  const privacy = page.getByRole("link", { name: "개인정보와 동의" });
-  await expect(privacy).toHaveAttribute("href", "/privacy");
+  const privacy = page.getByRole("main").locator('a[href="/privacy"]');
+  await expect(privacy).toHaveCount(1);
+  await expectTapHeight(privacy);
   await privacy.click();
   await expect(page).toHaveURL(/\/privacy$/);
 });
@@ -122,6 +211,9 @@ test("routine reminder and privacy path are usable in the TWA viewport", async (
  * reaches `ready` the same way it does on a phone. The landmarker is not mocked — it
  * may well fail to load here, and it does not have to succeed: the checklist, the
  * toggles and the capture button all render on `phase === "ready"` alone.
+ *
+ * 2026-12 redesign: the capture button is sticky at the bottom of the screen, so the last
+ * control under it is checked too.
  */
 const FAKE_CAMERA = () => {
   const canvas = document.createElement("canvas");
@@ -152,11 +244,10 @@ test("the live camera screen does not clip or shrink its controls in any locale"
   test.setTimeout(180_000);
   for (const lang of languages) {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-    await context.addInitScript((nextLang) => localStorage.setItem("aru.lang", nextLang), lang);
+    await seed(context, { lang });
     await context.addInitScript(FAKE_CAMERA);
     const page = await context.newPage();
-    await page.goto("/scan");
-    await page.evaluate(() => document.fonts.ready);
+    await open(page, "/scan");
 
     await page.getByTestId("scan-start").click();
     // The quality checklist is the first thing `phase === "ready"` renders that has
@@ -182,8 +273,9 @@ test("the live camera screen does not clip or shrink its controls in any locale"
           clientWidth: element.clientWidth,
         }))
         // A text node laid out wider than the box it sits in is the shape of the
-        // cycle-22 defect: nothing overflows the viewport, the label is just cut.
-        .filter((box) => box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1),
+        // cycle-22 defect: nothing overflows the viewport, the label is just cut. A box
+        // one pixel wide is the screen-reader-only heading, which is cut on purpose.
+        .filter((box) => box.clientWidth > 1 && box.scrollWidth > box.clientWidth + 1),
     }));
 
     expect(layout.scrollWidth, JSON.stringify({ lang, offenders: layout.offenders }, null, 2))
@@ -213,148 +305,223 @@ test("the live camera screen does not clip or shrink its controls in any locale"
       }
     }
     expect(small, `${lang}: controls under 44px`).toEqual([]);
+    expect(await lastControlAtTheEnd(page), `${lang}: the end of the screen`).toMatchObject({ reachable: true });
     await context.close();
   }
 });
 
 /**
- * The picks step's commerce row, measured in a browser rather than asserted from source.
+ * The shop link on each product card, measured in a browser rather than asserted from source.
  *
- * The `/report` case above clicks straight to the ROUTINE tab, so step 2 — the one
- * carrying `placement=report_summary`, the out-click the repository's whole revenue
- * arithmetic rests on — had never been laid out by any test. The source contract
- * (`tests/mobile-layout-contract.test.ts`) checks that `reportCommerceAction` exists and
- * is not `position: fixed`; it cannot see a collapsed flex box, which is the lesson
- * cycle 24 wrote down about `infoLinkBtn` and the same one again.
- *
- * Two assertions per control, and the second is not redundant. A width floor alone
- * passes a box that is wide enough to tap and still cuts its label mid-word; a clipping
- * check alone passes a box that shows its whole label at 20px wide. The defect this was
- * written against fails both.
+ * This replaces the case about the report's commerce row (`placement=report_summary`),
+ * whose out-link had once collapsed to a sliver beside the link to /care, in the paler
+ * colour of the two. The row is gone and the card's own link (`placement=report_product`)
+ * is now the only way out of /report that can earn anything, so it holds the same three
+ * things: wide enough to tap, its whole label showing, and the loudest control in its card.
+ * A width floor alone passes a box that cuts its label mid-word; a clipping check alone
+ * passes a box that shows its whole label at 20px wide.
  */
-test("the report's commerce row keeps both CTAs tappable and legible", async ({ browser }) => {
+test("the shop link on every product card is tappable, legible and the loudest thing on it", async ({ browser }) => {
   test.setTimeout(180_000);
-  for (const lang of languages) {
-    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-    await context.addInitScript(
-      ([nextLang, value]) => {
-        localStorage.setItem("aru.lang", nextLang as string);
-        sessionStorage.setItem("gyeol_survey", JSON.stringify(value));
-      },
-      [lang, survey] as const,
-    );
-    const page = await context.newPage();
-    await page.goto("/report");
-    await page.evaluate(() => document.fonts.ready);
-    // Step 2 by position, not by label: the tab's text is localised five ways and the
-    // point of this case is that every locale reaches the same row.
-    await page.getByRole("tab").nth(1).click();
+  for (const width of [320, 360]) {
+    for (const lang of languages) {
+      const context = await browser.newContext({ viewport: { width, height: 800 } });
+      await seed(context, { lang, survey: breakouts });
+      const page = await context.newPage();
+      await open(page, "/report");
+      await openReportTab(page, 1);
 
-    // Bound to `report_summary`, not to `/api/out`: the same step also carries three
-    // `report_product` links inside the product cards, which lay out at 288px and are
-    // not in the collapsing row. A `first()` over `/api/out` picks one of those and the
-    // case passes while the defect is on screen — checked, not assumed.
-    const row = page.locator('main section', {
-      has: page.locator('a[href*="placement=report_summary"]'),
-    }).last();
-    const buy = row.locator('a[href*="placement=report_summary"]');
-    const care = row.locator('a[href="/care"]');
-    await expect(buy, `${lang}: the report_summary out-link is not on the picks step`).toBeVisible();
-    await expect(care, `${lang}: the /care hand-off is not in the commerce row`).toBeVisible();
-
-    for (const [name, locator] of [["out-link", buy], ["care link", care]] as const) {
-      const box = await locator.boundingBox();
-      expect(box, `${lang} ${name}: no box`).not.toBeNull();
-      const metrics = await locator.evaluate((element) => ({
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth,
-        text: element.textContent?.trim().slice(0, 40) ?? "",
-      }));
-      expect(
-        box!.width,
-        `${lang} ${name} "${metrics.text}" is ${box!.width.toFixed(1)}px wide against --tap-min: 44px`,
-      ).toBeGreaterThanOrEqual(44);
-      expect(
-        metrics.scrollWidth,
-        `${lang} ${name} "${metrics.text}" is clipped: content ${metrics.scrollWidth}px in a ${metrics.clientWidth}px box`,
-      ).toBeLessThanOrEqual(metrics.clientWidth + 1);
-      await expectTapHeight(locator);
-      await expectInsideViewport(page, locator);
+      const cards = page.getByTestId("product-card");
+      await expect(cards, `${lang}: this seed gives three picks`).toHaveCount(3);
+      for (const card of await cards.all()) {
+        const buy = card.locator('a[href*="placement=report_product"]');
+        const use = card.getByRole("button");
+        await expect(buy).toHaveCount(1);
+        await expect(use).toHaveCount(1);
+        const what = `${lang} at ${width}`;
+        for (const control of [buy, use]) {
+          expect((await boxOf(control)).width, what).toBeGreaterThanOrEqual(44);
+          await expectWholeLabel(control, what);
+          await expectTapHeight(control);
+          await expectInsideViewport(page, control);
+        }
+        expect((await boxOf(buy)).width, `${what}: the shop link is narrower than the button under it`).toBeGreaterThanOrEqual((await boxOf(use)).width);
+        expect(await loudness(buy), `${what}: the shop link is not the loudest control on its card`).toBeGreaterThan(await loudness(use));
+      }
+      await context.close();
     }
-
-    // Tappable and legible was never the whole of it: the row also has to read as if
-    // the merchant link were the action. It did not — the out-link was on the pale
-    // `--surface-tint` at `flex: 1` while the internal /care link took the filled
-    // `--plum` at `flex: 1.3`, so the paying CTA was both the quieter one and the
-    // narrower one, and in ko it wrapped onto two lines while /care sat on one.
-    const paint = async (locator: typeof buy) =>
-      locator.evaluate((element) => getComputedStyle(element).backgroundColor);
-    const filled = await paint(buy);
-    expect(filled, `${lang}: the out-link is not the filled CTA in this row`).not.toBe(await paint(care));
-    // Same treatment as the product cards' merchant CTA, taken from one of the
-    // product cards on this very step rather than hard-coded as an rgb triple.
-    const cardBuy = page.locator('a[href*="placement=report_product"]').first();
-    expect(filled, `${lang}: the out-link is not painted like the product cards' CTA`).toBe(await paint(cardBuy));
-    const buyBox = await buy.boundingBox();
-    const careBox = await care.boundingBox();
-    expect(
-      buyBox!.width,
-      `${lang}: the out-link (${buyBox!.width.toFixed(1)}px) is narrower than the /care link (${careBox!.width.toFixed(1)}px)`,
-    ).toBeGreaterThanOrEqual(careBox!.width);
-
-    await context.close();
   }
 });
 
-test("/care's paying merchant link carries the affordance its clinic rows already have", async ({ browser }) => {
-  // Found at 360px: on /care the merchant buttons and the clinic buttons are the same
-  // pale `--paper` box with a `--line` border, and it was the CLINIC rows — which earn
-  // nothing — that carried the `--plum` go-arrow, while the merchant out-link, the only
-  // thing on the page that can earn anything, carried none. The alternates behind
-  // "다른 판매처 보기" deliberately keep the arrow-less box, so this asserts exactly one
-  // arrow per product card rather than one per merchant button.
-  for (const lang of ["ko", "en"]) {
-    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-    await context.addInitScript(
-      ([nextLang]) => {
-        localStorage.setItem("aru.lang", nextLang as string);
-        sessionStorage.setItem(
-          "gyeol_survey",
-          JSON.stringify({ type: "지성", concerns: ["모공"], budget: 30000, avoid: [], category: "토너" }),
-        );
-      },
-      [lang] as const,
-    );
-    const page = await context.newPage();
-    await page.goto("/care");
-    await page.evaluate(() => document.fonts.ready);
+/** How far a control's fill stands from white paper, 0 to 1. An unfilled one is 0. */
+const loudness = (locator: Locator) =>
+  locator.evaluate((element) => {
+    const [r, g, b, a = 1] = getComputedStyle(element).backgroundColor.match(/[\d.]+/g)!.map(Number);
+    return a * (1 - (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255);
+  });
 
-    const merchantButtons = page.getByRole("button").filter({ hasText: /올리브영|Olive Young/ });
-    // Auto-waiting assertion before the count, not `document.fonts.ready`: /care builds
-    // its picks in a mount effect, so a bare count() can read 0 on a slow run while the
-    // section header is already painted — which is how this case went red in one smoke
-    // run before the merchant rows existed.
-    await expect(merchantButtons.first(), `${lang}: no merchant button on /care`).toBeVisible();
-    const count = await merchantButtons.count();
+test("/care puts the first shop on the first screen, and every shop button says it leads out", async ({ browser }) => {
+  test.setTimeout(180_000);
+  // Found at 360px on the old page: the clinic rows, which earn nothing, carried the
+  // go-arrow while the merchant out-link carried none. The first shop is also the page's
+  // reason to exist, so it has to be there before any scrolling, clear of the tab bar, and
+  // with the longest text above it (a visitor who named breakouts).
+  for (const lang of languages) {
+    for (const [name, answers] of [["plain", survey], ["breakouts", breakouts]] as const) {
+      const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      await seed(context, { lang, survey: answers });
+      const page = await context.newPage();
+      await open(page, "/care");
 
-    // Every collapsed card shows its primary merchant, and each of those carries an arrow.
-    for (let i = 0; i < count; i += 1) {
-      await expect(
-        merchantButtons.nth(i).locator(".aru-dir-arrow"),
-        `${lang}: the primary merchant link has no go-arrow`,
-      ).toHaveCount(1);
+      const products = page.getByTestId("care-product");
+      // Auto-waiting before the count: /care builds its picks in a mount effect.
+      await expect(products.first()).toBeVisible();
+      const what = `${lang}, ${name}`;
+      for (const product of await products.all()) {
+        const shop = product.locator('[id^="care-merchants-"] button');
+        await expect(shop, `${what}: one shop per product until more are asked for`).toHaveCount(1);
+        await expect(shop.locator(".aru-dir-arrow"), `${what}: the shop button has no go-arrow`).toHaveCount(1);
+        // Drawn in the label's colour, so it cannot vanish into the button.
+        const [arrow, label] = await shop.evaluate((element) => [getComputedStyle(element.querySelector(".aru-dir-arrow svg")!).stroke, getComputedStyle(element).color]);
+        expect(arrow, `${what}: the arrow is not the colour of the words beside it`).toBe(label);
+        await expectTapHeight(shop);
+        await expectWholeLabel(shop, what);
+      }
+      const clinic = page.locator("#care-clinic button");
+      expect(await clinic.count()).toBeGreaterThan(0);
+      for (const row of await clinic.all()) await expect(row.locator(".aru-dir-arrow")).toHaveCount(1);
+
+      const first = await boxOf(products.first().locator('[id^="care-merchants-"] button'));
+      const bar = await boxOf(page.locator("nav.tabbar"));
+      expect(first.y + first.height, `${what}: the first shop button is not clear of the tab bar on the first screen`).toBeLessThanOrEqual(bar.y);
+      await context.close();
     }
+  }
+});
 
-    // And it is the same arrow the clinic rows on this page use, not a new one.
-    const clinicArrow = page.getByRole("button", { name: /피부과|dermatolog/i }).first().locator(".aru-dir-arrow");
-    await expect(clinicArrow).toHaveCount(1);
-    const colour = async (l: import("@playwright/test").Locator) =>
-      l.evaluate((el) => getComputedStyle(el as HTMLElement).color);
-    expect(
-      await colour(merchantButtons.first().locator(".aru-dir-arrow")),
-      `${lang}: the merchant arrow is not the colour the clinic rows use`,
-    ).toBe(await colour(clinicArrow));
+/* ── The tab bar ──────────────────────────────────────────────────────── */
 
+const CONTROLS = "main a[href], main button, main input, main summary";
+
+/** Scrolls to the very end and reports the last control there: how much of it is left
+ *  uncovered by anything fixed or sticky, and whether a tap in its middle would land. */
+async function lastControlAtTheEnd(page: Page) {
+  return page.evaluate(async (selector) => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const shown = [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 1 && rect.height > 1 && getComputedStyle(element).visibility !== "hidden";
+    });
+    const last = shown.reduce((lowest, element) => (element.getBoundingClientRect().bottom > lowest.getBoundingClientRect().bottom ? element : lowest));
+    const rect = last.getBoundingClientRect();
+    const bar = document.querySelector("nav.tabbar")?.getBoundingClientRect();
+    const floor = bar ? bar.top : window.innerHeight;
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      control: (last.textContent || last.getAttribute("aria-label") || last.tagName).trim().slice(0, 40),
+      bottom: Math.round(rect.bottom),
+      floor: Math.round(floor),
+      reachable: rect.bottom <= floor + 0.5 && Boolean(hit && (last.contains(hit) || hit.contains(last))),
+    };
+  }, CONTROLS);
+}
+
+/** Every state of the four tabbed screens, and the landing page once there is a result. */
+const TABBED: { name: string; route: string; seed: Seed; then?: (page: Page) => Promise<void> }[] = [
+  { name: "/ coming back", route: "/", seed: { survey } },
+  { name: "/report type", route: "/report", seed: { survey } },
+  { name: "/report products", route: "/report", seed: { survey: breakouts }, then: (page) => openReportTab(page, 1) },
+  { name: "/report routine", route: "/report", seed: { survey }, then: (page) => openReportTab(page, 2) },
+  { name: "/care", route: "/care", seed: { survey: breakouts } },
+  { name: "/care without a result", route: "/care", seed: {} },
+  { name: "/log unanswered", route: "/log", seed: { survey, startedDaysAgo: 21 } },
+  { name: "/log answered", route: "/log", seed: { survey, startedDaysAgo: 7, logged: true } },
+  { name: "/log without a result", route: "/log", seed: {} },
+  { name: "/checkin with nothing started", route: "/checkin", seed: {} },
+  { name: "/checkin due", route: "/checkin", seed: { startedDaysAgo: 21 } },
+];
+
+for (const lang of languages) {
+  test(`${lang}: the tab bar covers no last control, and its own five fit`, async ({ browser }) => {
+    test.setTimeout(180_000);
+    for (const viewport of [{ width: 320, height: 568 }, { width: 360, height: 800 }]) {
+      for (const screen of TABBED) {
+        const context = await browser.newContext({ viewport });
+        await seed(context, { ...screen.seed, lang });
+        const page = await context.newPage();
+        await open(page, screen.route);
+        await screen.then?.(page);
+        const what = `${lang} at ${viewport.width}, ${screen.name}`;
+        const bar = page.locator("nav.tabbar");
+        await expect(bar, what).toBeVisible();
+        expect(await lastControlAtTheEnd(page), what).toMatchObject({ reachable: true });
+
+        const tabs = bar.getByRole("link");
+        await expect(tabs, what).toHaveCount(5);
+        await expect(bar.locator('[aria-current="page"]'), `${what}: one tab is the current one`).toHaveCount(1);
+        for (const tab of await tabs.all()) {
+          const box = await boxOf(tab);
+          expect(Math.min(box.width, box.height), `${what}: a tab is under 44px`).toBeGreaterThanOrEqual(44);
+          await expectInsideViewport(page, tab);
+          await expectWholeLabel(tab, what);
+        }
+        await context.close();
+      }
+    }
+  });
+}
+
+test("a single task carries no tab bar, and its last control can still be reached", async ({ browser }) => {
+  test.setTimeout(90_000);
+  for (const lang of ["ko", "ar"]) {
+    for (const [route, state] of [["/", {}], ["/survey", {}], ["/scan", {}], ["/studio", { survey }], ["/privacy", { survey }], ["/unsubscribe", {}], [`/t/${lang}/dew`, { survey }]] as [string, Seed][]) {
+      const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      await seed(context, { ...state, lang });
+      const page = await context.newPage();
+      await open(page, route);
+      await expect(page.locator("nav.tabbar"), `${lang} ${route}`).toHaveCount(0);
+      expect(await lastControlAtTheEnd(page), `${lang} ${route}`).toMatchObject({ reachable: true });
+      await context.close();
+    }
+  }
+});
+
+/**
+ * Walking the page with Tab, the browser scrolls each control just into view, which for a
+ * control further down means the bottom edge of the window: behind a fixed bar. WCAG 2.2
+ * SC 2.4.11 (AA) fails when the focused control is entirely covered.
+ */
+test("a control reached by keyboard is never behind the tab bar", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const covered: string[] = [];
+  for (const screen of TABBED) {
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    await seed(context, { ...screen.seed, lang: "en" });
+    const page = await context.newPage();
+    await open(page, screen.route);
+    await screen.then?.(page);
+    // From the top of the page, whatever the step above had focused.
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.scrollTo(0, 0);
+      window.getSelection()?.collapse(document.body, 0);
+    });
+    let stops = 0;
+    for (; stops < 80; stops += 1) {
+      await page.keyboard.press("Tab");
+      const at = await page.evaluate(() => {
+        const element = document.activeElement as HTMLElement | null;
+        const bar = document.querySelector("nav.tabbar")!;
+        if (!element || element === document.body || bar.contains(element)) return null;
+        const rect = element.getBoundingClientRect();
+        return { text: (element.textContent || element.getAttribute("aria-label") || element.tagName).trim().slice(0, 40), top: rect.top, bar: bar.getBoundingClientRect().top };
+      });
+      if (!at) break;
+      if (at.top >= at.bar) covered.push(`${screen.name}: "${at.text}" starts at ${Math.round(at.top)}, the bar at ${Math.round(at.bar)}`);
+    }
+    expect(stops, `${screen.name}: Tab walked through nothing`).toBeGreaterThan(1);
     await context.close();
   }
+  expect(covered).toEqual([]);
 });

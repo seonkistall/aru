@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { firstVisitLang } from "@/lib/i18n";
 import { EN } from "@/lib/i18n/en";
 
 const root = resolve(import.meta.dirname, "..");
@@ -99,24 +100,26 @@ describe("Google Play submission pack", () => {
     }
   });
 
-  it("keeps reviewer steps aligned with the production UI labels", () => {
+  it("walks the reviewer through the buttons the app has now", () => {
     const reviewer = readFileSync(file("reviewer-instructions.md"), "utf8");
-    const home = readFileSync(resolve(root, "app", "page.tsx"), "utf8");
-    const report = readFileSync(resolve(root, "app", "report", "page.tsx"), "utf8");
-    expect(reviewer).toContain("카메라 없이 설문으로 시작하기");
-    expect(reviewer).toContain("내 피부 살펴보기");
-    expect(reviewer).toContain("개인정보와 동의");
+    const steps: [label: string, screen: string][] = [
+      ["내 제형 찾기", "app/page.tsx"],
+      ["카메라로 피부 보기", "app/page.tsx"],
+      ["나에게 맞는 제품 보기", "app/report/page.tsx"],
+      ["루틴", "app/report/page.tsx"],
+      ["개인정보와 동의", "app/report/page.tsx"],
+      ["카메라로 살펴보기", "app/scan/page.tsx"],
+      ["카메라 없이 질문 5개로 시작하기", "app/scan/page.tsx"],
+    ];
+    for (const [label, screen] of steps) {
+      expect(reviewer, label).toContain(`(${label})`);
+      expect(readFileSync(resolve(root, screen), "utf8"), screen).toContain(`t("${label}")`);
+    }
     expect(reviewer).toContain("`/privacy`");
-    expect(home).toContain('t("카메라 없이 설문으로 시작하기")');
-    expect(home).toContain('t("내 피부 살펴보기")');
-    expect(report).toContain('t("개인정보와 동의")');
-    expect(reviewer).not.toContain("설문만 할래요");
-    expect(reviewer).not.toContain("카메라로 시작");
   });
 
   /**
-   * The test above only checks that three Korean ids are t("…") calls. Step 6 of the
-   * camera path named **AI 분석 전송(선택)**, an id no component renders in any language
+   * The test above only checks the labels it lists. Step 6 of the camera path once named **AI 분석 전송(선택)**, an id no component renders in any language
    * (the toggle is t("더 자세한 AI 분석")), and nothing checked it. So every bold label
    * must be either a message id rendered through t("…") under app/ or that id's English
    * text from lib/i18n/en.ts.
@@ -140,33 +143,31 @@ describe("Google Play submission pack", () => {
   });
 
   /**
-   * The Data safety worksheet said the survey never leaves the device and named the dead
-   * AI toggle label. /report sends survey-derived fields to /api/reason on every view
-   * (and on to OpenAI while OPENAI_API_KEY is set), so the worksheet must declare that
-   * path and must not name a label the app does not render.
-   *
-   * Found by the cycle 122 bug hunt.
+   * The survey-derived request /report used to make (`/api/reason`, and OpenAI behind it)
+   * was removed in the 2026-12 redesign, so the worksheet may say the answers stay on the
+   * device. This holds the two together: the claim is only allowed while no consumer
+   * screen but the consented scan and the email opt-in posts anywhere.
    */
-  it("declares the /api/reason survey fields in the Data safety worksheet", () => {
+  it("says the survey stays on the device, and the code agrees", () => {
     const worksheet = readFileSync(file("data-safety.md"), "utf8");
-    expect(worksheet).toContain("POST /api/reason");
-    expect(worksheet).toContain("api.openai.com");
+    expect(worksheet).toMatch(/설문 답변[^\n]*브라우저 저장소에만 보관/);
+    expect(worksheet).not.toContain("/api/reason");
     expect(worksheet).not.toContain("AI 분석 전송(선택)");
-    expect(worksheet).not.toMatch(/설문은 기기 밖으로 전송하지 않/);
-    expect(worksheet).not.toMatch(/설문 답변[^\n]*브라우저 저장소에만 보관/);
+    const requests = readdirSync(resolve(root, "app"), { recursive: true, encoding: "utf8" })
+      .filter((name) => /\.tsx?$/.test(name) && !/^(api|ops|pilot|eval)\//.test(name))
+      .flatMap((name) => [...readFileSync(resolve(root, "app", name), "utf8").matchAll(/fetch\(\s*["'`](\/api\/[a-z/-]*)/g)].map((hit) => hit[1]));
+    expect(requests.sort()).toEqual(["/api/analyze", "/api/reengage/subscribe", "/api/reengage/unsubscribe"]);
   });
 
   /**
-   * defaultLang() in lib/i18n.tsx returns "en" and nothing reads the device language,
-   * so a reviewer on a fresh install sees "Start with the questionnaire", not
-   * 카메라 없이 설문으로 시작하기. Each bold label is therefore the English text,
-   * followed in parentheses by the Korean id it comes from, for a reviewer who has
-   * switched to 한국어.
-   *
-   * Found by the cycle 122 bug hunt.
+   * A first launch follows the device language and is English when ARU does not speak it
+   * (`firstVisitLang`), so a reviewer may meet either text. Each bold label is the English
+   * one, followed in parentheses by the Korean id it comes from.
    */
-  it("leads each label with the English a fresh install shows, Korean in parentheses", () => {
-    expect(readFileSync(resolve(root, "lib", "i18n.tsx"), "utf8")).toMatch(/function defaultLang\(\): Lang \{\s*return "en";/);
+  it("gives each label in English with its Korean in parentheses, and says which one shows first", () => {
+    expect(firstVisitLang("/", ["fr-FR"])).toBe("en");
+    expect(firstVisitLang("/", ["ko-KR", "en-US"])).toBe("ko");
+    expect(readFileSync(file("reviewer-instructions.md"), "utf8")).toContain("the first launch follows the device language");
     const reviewer = readFileSync(file("reviewer-instructions.md"), "utf8");
     const ids = renderedMessageIds();
     const mismatched = boldLabels(reviewer)

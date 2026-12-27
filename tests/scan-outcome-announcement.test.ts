@@ -188,7 +188,10 @@ describe("the result card's survey hand-off", () => {
     const start = page.indexOf("{phase === \"result\" && reads && (");
     expect(start, "the result block moved").toBeGreaterThan(-1);
     const result = page.slice(start);
-    expect(result).toMatch(/<Link\s+href="\/survey"[^>]*>\s*\{t\("설문으로 이어가기"\)\}\s*<\/Link>/);
-    expect(result).not.toMatch(/<a\s+href="\/survey"/);
+    expect(result).toMatch(/<Link\s+href="\/survey"[^>]*>\s*\{t\("질문 5개에 답하고 결과 보기"\)\}/);
+    // Someone who has answered already goes to the result; a full load there would drop
+    // the reading a storage-refusing browser holds in memory only.
+    expect(result).toMatch(/<Link\s+href="\/report"[\s\S]*?t\("이 사진까지 반영한 결과 보기"\)\}[\s\S]*?<\/Link>/);
+    expect(result).not.toMatch(/<a\s+href="\/(survey|report)"/);
   });
 });

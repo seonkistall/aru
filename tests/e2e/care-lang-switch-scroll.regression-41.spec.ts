@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /**
  * Regression: a language switch on `/care` threw the visitor back to the top of the page.
@@ -28,11 +28,20 @@ import { expect, test } from "@playwright/test";
  * independent case rather than one that only has to survive the first. The second case uses
  * an offset past one viewport, which a loading branch merely padded to `100vh` would not
  * hold.
+ *
+ * REDESIGN, 2026-12. The header scrolls away with the page now (`.app-header` in
+ * app/globals.css); it used to be pinned. So a finger can only change the language near the
+ * top of the page, and the way to do it from a scrolled one is to open the list, scroll with
+ * it open and pick: the list hangs up to about 280px below the top. The first test does
+ * exactly that, with a real tap at the place the language is on the screen. The other two
+ * keep the original offsets, 400 and 900, which no finger reaches any more: they send the
+ * press to the picker directly, because the empty one-viewport frame is still one passive
+ * effect away in `app/care/page.tsx` and a deep offset is where it is plain to see.
  */
 
 const SURVEY = { type: "복합성", concerns: ["모공", "유분"], budget: 25000, avoid: [], category: "토너" };
 
-// Five switches through the real picker, which is what the brief's "at least 5" means. The
+// Five switches, which is what the brief's "at least 5" means. The
 // list ends back on Korean so the page the visitor started in is also a destination.
 const SWITCHES = [
   ["en", "English"],
@@ -46,7 +55,7 @@ const SWITCHES = [
 // difference between locales without admitting a clamp.
 const TOLERANCE = 2;
 
-async function openCare(page: import("@playwright/test").Page) {
+async function openCare(page: Page) {
   await page.addInitScript((survey) => {
     try {
       localStorage.setItem("aru.lang", "ko");
@@ -79,9 +88,11 @@ async function openCare(page: import("@playwright/test").Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-async function switchLanguage(page: import("@playwright/test").Page, label: string, code: string) {
-  await page.click('button[aria-label="Language"]');
-  await page.getByRole("option", { name: new RegExp(label) }).click();
+const picker = (page: Page) => page.getByRole("button", { name: "Language" });
+const languageOption = (page: Page, label: string) => page.getByRole("option", { name: new RegExp(label) });
+
+/** The remounted page, in the language that was picked. */
+async function switched(page: Page, code: string) {
   await expect
     .poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 })
     .toBe(code === "zh" ? "zh-CN" : code);
@@ -93,34 +104,69 @@ async function switchLanguage(page: import("@playwright/test").Page, label: stri
   await expect(page.locator('[id^="care-merchants-"] button').first()).toBeVisible({ timeout: 20_000 });
 }
 
-async function runSwitches(page: import("@playwright/test").Page, offset: number, cases: readonly (readonly [string, string])[]) {
-  for (const [code, label] of cases) {
-    await page.evaluate((y) => window.scrollTo(0, y), offset);
-    await expect.poll(async () => page.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000 }).toBe(offset);
-    await page.evaluate(() => {
-      (window as unknown as { __aruFrames: unknown[] }).__aruFrames.length = 0;
-    });
-
-    await switchLanguage(page, label, code);
-
-    const after = await page.evaluate(() => Math.round(window.scrollY));
-    const frames = await page.evaluate(
-      () => (window as unknown as { __aruFrames: Array<[number, number, number]> }).__aruFrames,
-    );
-    const minHeight = frames.length ? Math.min(...frames.map((f) => f[2])) : -1;
-    // Printed on every run: the minimum scrollHeight observed across the switch is what
-    // says whether the empty branch was ever laid out.
-    console.log(
-      `[care-scroll] offset=${offset} -> ${code}: scrollY=${after} frames=${frames.length} minScrollHeight=${minHeight}`,
-    );
-    expect(
-      Math.abs(after - offset),
-      `${code}: /care lost the scroll position across the switch (scrollY ${after}, expected ${offset}±${TOLERANCE}, minimum scrollHeight seen ${minHeight})`,
-    ).toBeLessThanOrEqual(TOLERANCE);
-  }
-  // No merchant link was followed at any point.
-  expect(await page.evaluate(() => (window as unknown as { __aruOpened: string[] }).__aruOpened)).toEqual([]);
+/** Puts the page at `offset` and empties the frame record, so what it holds afterwards is
+ *  the switch and nothing before it. */
+async function scrollToOffset(page: Page, offset: number) {
+  await page.evaluate((y) => window.scrollTo(0, y), offset);
+  await expect.poll(async () => page.evaluate(() => Math.round(window.scrollY)), { timeout: 10_000 }).toBe(offset);
+  await page.evaluate(() => {
+    (window as unknown as { __aruFrames: unknown[] }).__aruFrames.length = 0;
+  });
 }
+
+async function expectKept(page: Page, code: string, offset: number) {
+  const after = await page.evaluate(() => Math.round(window.scrollY));
+  const frames = await page.evaluate(
+    () => (window as unknown as { __aruFrames: Array<[number, number, number]> }).__aruFrames,
+  );
+  const minHeight = frames.length ? Math.min(...frames.map((f) => f[2])) : -1;
+  // Printed on every run: the minimum scrollHeight observed across the switch is what
+  // says whether the empty branch was ever laid out.
+  console.log(
+    `[care-scroll] offset=${offset} -> ${code}: scrollY=${after} frames=${frames.length} minScrollHeight=${minHeight}`,
+  );
+  expect(
+    Math.abs(after - offset),
+    `${code}: /care lost the scroll position across the switch (scrollY ${after}, expected ${offset}±${TOLERANCE}, minimum scrollHeight seen ${minHeight})`,
+  ).toBeLessThanOrEqual(TOLERANCE);
+}
+
+const noShopOpened = async (page: Page) =>
+  expect(await page.evaluate(() => (window as unknown as { __aruOpened: string[] }).__aruOpened)).toEqual([]);
+
+async function runSwitches(page: Page, offset: number, cases: readonly (readonly [string, string])[]) {
+  for (const [code, label] of cases) {
+    await scrollToOffset(page, offset);
+    // `dispatchEvent` and not `click()`, which would scroll to the control first.
+    await picker(page).dispatchEvent("click");
+    await languageOption(page, label).dispatchEvent("click");
+    await switched(page, code);
+    await expectKept(page, code, offset);
+  }
+  // No shop link was followed at any point.
+  await noShopOpened(page);
+}
+
+test("a language picked from the open list, with the page scrolled under it, keeps the place", async ({ page }) => {
+  test.setTimeout(180_000);
+  await openCare(page);
+  for (const [code, label] of SWITCHES) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await picker(page).click();
+    const option = languageOption(page, label);
+    await expect(option).toBeVisible();
+    // As far down as this language can still be seen whole.
+    const offset = await option.evaluate((el) => Math.floor(el.getBoundingClientRect().top + window.scrollY) - 4);
+    expect(offset, `${code}: too close to the top to tell a kept position from a lost one`).toBeGreaterThan(40);
+    await scrollToOffset(page, offset);
+    // A tap where the finger would land. `click()` could scroll on its own.
+    const box = (await option.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await switched(page, code);
+    await expectKept(page, code, offset);
+  }
+  await noShopOpened(page);
+});
 
 test("/care keeps the scroll position across five language switches", async ({ page }) => {
   test.setTimeout(180_000);
@@ -132,6 +178,6 @@ test("/care keeps a scroll position past the first viewport across a language sw
   test.setTimeout(180_000);
   await openCare(page);
   // 900 is past the 800px viewport, so a loading branch padded to one screen height would
-  // still clamp here; the page is 1731px tall in ko, so 900 is reachable.
+  // still clamp here; the page is about 2,400px tall in ko, en and ja, so 900 is reachable.
   await runSwitches(page, 900, [["en", "English"], ["ja", "日本語"]] as const);
 });

@@ -1,8 +1,14 @@
 # 아루 ARU
 
-ARU는 계정 없이 선택형 온디바이스 카메라 관찰과 짧은 설문을 결합해, 사용자의 선호·예산·사용 맥락에 맞는 K-뷰티 제품 후보와 일상 루틴을 제안하는 모바일 우선 웹앱입니다.
+**질문 5개로 내 피부가 어떤 화장품 제형에 가까운지 알려 주고, 어울리는 K-뷰티 제품을 골라 주는 모바일 우선 웹앱입니다.**
 
-카메라를 사용하지 않아도 설문만으로 전체 추천 흐름을 완료할 수 있습니다. ARU의 카메라 결과는 현재 사진에서 보이는 미용적 경향을 설명하는 보조 정보이며, 의료 진단·치료·질환 모니터링이 아닙니다.
+한국어, 영어, 일본어, 중국어 간체, 아랍어로 쓸 수 있습니다. 답변에 따라 여덟 가지 제형(수분젤, 젤리, 이슬, 거품, 크림, 멜팅밤, 밀크, 코튼) 가운데 하나를 알려 주고, 제품 종류마다 최대 세 개를 이유와 함께 보여 주며, 아침과 저녁 루틴을 짧게 정리합니다. 가입도 사진도 필요 없습니다. 기기 안에서 도는 카메라 판독은 원할 때 더하는 단계입니다.
+
+결과를 중심으로 두 가지 흐름이 더 있습니다. 친구에게 내 제형을 보내면 둘이 하나만 사도 되는 제품을 볼 수 있고, 일주일에 세 번 누르는 기록으로 제품을 시작하기 전과 후를 나란히 볼 수 있습니다.
+
+제형은 화장품을 고를 때 참고하는 취향 분류이고, 카메라 결과는 사진 한 장에서 보이는 경향입니다. 어느 쪽도 의료 진단·치료·질환 모니터링이 아닙니다.
+
+이 구조를 택한 이유, 월 10만 달러까지 필요한 숫자와 중단 기준은 [docs/redesign-2026-12.md](docs/redesign-2026-12.md)에 있습니다.
 
 - Production: <https://aru-beauty.vercel.app>
 - 데모 영상(3분): <https://youtu.be/oc-ccLo-yn0>
@@ -21,9 +27,9 @@ ARU는 계정 없이 선택형 온디바이스 카메라 관찰과 짧은 설문
 
 | 영역 | 현재 상태 | 확인된 증거 | 다음 게이트 |
 |---|---|---|---|
-| 소비자 Web | Product polish Production 배포·canary 완료 | PR #55, merge `024784c`, deployment `dpl_FCKydr4QKpM5Zh28aGrkxev6Ad8U`, 전체 smoke와 post-deploy 모바일/API canary | 이후 코드·환경 변경 시 동일 gate 반복 |
+| 소비자 Web | 2026-12-27에 모든 화면을 다시 설계. 오른쪽 증거는 이전 화면의 것 | 새 화면의 자동 검증은 [AUTOPILOT](docs/AUTOPILOT.md)의 cycle 126. 이전: PR #55, merge `024784c`, deployment `dpl_FCKydr4QKpM5Zh28aGrkxev6Ad8U`, 전체 smoke와 post-deploy 모바일/API canary | 이후 코드·환경 변경 시 동일 gate 반복 |
 | 보안·데이터 경계 | Production 검증 완료 | 9개 앱 테이블 RLS, `anon`/`authenticated` 직접 권한 거부, 비공개 crop bucket, CSP, Firewall, runtime secret 검증 | schema·secret 변경 시 운영 검증 반복 |
-| 모바일 UI/UX | 4개 viewport·KO/EN/JA/ZH 카피 회귀 통과 | 9개 핵심 route × 4개 언어 × 4개 viewport, 총 144개 텍스트 핏 조합과 320px 수동 브라우저 QA 통과 | 새 화면·번역 추가 시 동일 매트릭스 확장 |
+| 모바일 UI/UX | 4개 viewport·5개 언어 카피 회귀 통과 | 소비자 화면 전체를 실제로 만나는 상태별로 × 5개 언어 × 4개 viewport(320~768px): 잘린 글자와 가로 스크롤 없음 (`tests/e2e/product-copy-fit.spec.ts`) | 새 화면·번역 추가 시 동일 매트릭스 확장 |
 | Android 카메라 | Galaxy S25 Edge 기본 흐름 PASS | 권한, 전면 미러링, 품질 게이트, 촬영 완료, 재촬영 | 조도·반사·가림·background/resume와 iPhone Safari 매트릭스 |
 | iPhone Safari 카메라 | Production·WebKit lifecycle PASS, 실기기 PENDING | PR #60, merge `ece4617`, deployment `dpl_EZK8pi9EHAC75bZ2YwFKCBRZtLY9`; 공개 Production에서 KO/EN/JA/ZH, background, `mute`, `ended`, `pagehide`, 명시적 재개 5건 통과 | 최신·이전 iOS Safari 물리 단말 권한·렌즈·회전·촬영 매트릭스 |
 | 이메일 | 코드·정책 구현 완료 | 명시적 opt-in, 서명·만료 해지, 철회 제외, 보존 정리 테스트 | 검증 도메인으로 실제 수신·해지·cron 확인 |
@@ -36,8 +42,9 @@ ARU는 계정 없이 선택형 온디바이스 카메라 관찰과 짧은 설문
 
 K-뷰티 구매자는 많은 제품 수와 과장된 표현 때문에 자신에게 맞는 후보를 빠르게 좁히기 어렵습니다. ARU는 다음 원칙으로 이 문제를 줄입니다.
 
-- 계정 생성 없이 모바일에서 바로 시작합니다.
-- 카메라는 선택 사항이며, 실패하거나 거부해도 설문 흐름을 계속할 수 있습니다.
+- 계정도 사진도 없이 모바일에서 바로 시작합니다.
+- 제품 이름을 꺼내기 전에, 간직하거나 보낼 만한 답을 먼저 줍니다.
+- 카메라는 선택 사항이며, 실패하거나 거부해도 질문으로 끝까지 갈 수 있습니다.
 - 피부 사진 전체보다 T-zone과 양 볼의 피부 ROI 품질을 우선 확인합니다.
 - 추천 후보는 최대 3개로 제한하고, 선택 근거와 아침·저녁 사용 루틴을 함께 보여줍니다.
 - 판매처 이동과 실제 사용 시작을 다른 행동으로 기록합니다.
@@ -55,26 +62,41 @@ K-뷰티 구매자는 많은 제품 수와 과장된 표현 때문에 자신에�
 
 ## 핵심 사용자 흐름
 
-### 1. 카메라 여정
+### 1. 테스트
 
-`홈 → 스캔 권한/선택 동의 → 피부 ROI 품질 게이트 → 자동 또는 수동 촬영 → 결과 확인/재촬영 → 설문 → 리포트 → 판매처·케어·공유 → 선택형 사용 시작/체크인`
+`홈(또는 공유된 타입 페이지) → 질문 5개 → 제형 → 제품 → 루틴 → 판매처·케어·공유·주간 기록`
+
+1. 앞의 세 질문(아무것도 안 발랐을 때, 점심쯤, 새 제품을 썼을 때)이 윤기·당김·반응 세 축을 정합니다. 축마다 높음과 낮음이 있어 여덟 타입이 됩니다(`lib/texture-type.ts`).
+2. 네 번째는 요즘 신경 쓰이는 것, 다섯 번째는 피하고 싶은 성분입니다. 둘 다 건너뛸 수 있습니다.
+3. 답변은 `lib/recommend.ts`가 원래 쓰던 피부 타입과 고민으로도 바뀝니다. 제품 종류와 가격대는 질문 대신 기본값에서 시작하는 필터입니다.
+4. 결과는 제형, 제품, 루틴 세 탭입니다. 추천 이유는 제품 정보와 답변으로 브라우저에서 만들고, 둘 다 서버로 보내지 않습니다.
+
+### 2. 선택형 카메라 단계
+
+`홈 또는 결과 → 스캔 권한/선택 동의 → 피부 ROI 품질 게이트 → 자동 또는 수동 촬영 → 결과 확인/재촬영 → 질문, 이미 답했다면 바로 결과`
 
 1. 사용자가 `/scan`에 진입하면 카메라 목적과 저장·전송 선택을 먼저 확인합니다.
 2. 전면 카메라의 얼굴 랜드마크로 T-zone과 양 볼의 피부 ROI를 정렬합니다.
 3. 얼굴 크기·중앙 정렬·정면 각도·밝기·흔들림·피부 ROI 상태를 연속 품질 틱으로 평가합니다.
 4. 자동 촬영은 2틱 연속 통과 후 카운트다운을 시작하며, 조건을 이탈하면 취소합니다.
 5. 캡처 직후 원본 해상도로 다시 검증하고 추가 2프레임을 분석해 일시적 노이즈를 줄입니다.
-6. 품질이 부족하면 이유와 조정 방법을 보여주고 재촬영 또는 설문 전용 진행을 제공합니다.
+6. 품질이 부족하면 이유와 조정 방법을 보여주고 재촬영 또는 질문만으로 진행을 제공합니다. 품질이 낮은 사진은 추천에 쓰지 않고, 결과에 그렇게 적습니다.
 7. iPhone Safari에서 탭 전환이나 camera track 중단이 발생하면 기존 stream을 해제하고, 사용자가 명시적으로 카메라를 다시 켤 수 있는 복구 화면을 제공합니다.
 8. AI 교차 검증과 학습용 crop은 서로 다른 명시적 동의를 받은 경우에만 실행합니다.
 
-### 2. 설문 전용 여정
+카메라 권한 거부, 지원하지 않는 브라우저, 모델 로딩 실패, 저조도는 모두 질문으로 이어지고, 사진이 없으면 스캔 근거를 만들지 않습니다.
 
-`홈 → 설문 → 리포트 → 판매처·케어·공유 → 선택형 사용 시작/체크인`
+### 친구에게 제형 보내기
 
-- 카메라 권한 거부, 지원하지 않는 브라우저, 모델 로딩 실패, 저조도 또는 사용자의 선택 모두 같은 설문 fallback으로 연결됩니다.
-- 카메라 결과가 없으면 리포트는 스캔 근거를 만들지 않고 설문 답변만 사용합니다.
-- AI provider key가 없거나 provider가 실패해도 로컬 추천과 템플릿 설명으로 완료됩니다.
+`결과 → /t/<언어>/<타입>?via=friend → 친구가 테스트 → 두 제형과 같이 쓸 수 있는 단계`
+
+링크에는 타입만 들어갑니다. 친구의 탭이 세션 저장소에 그 타입을 기억해 두고, 여섯 가지 기본 단계 가운데 둘이 같이 써도 되는 것을 보여 줍니다(`lib/share-type.ts`). 친구가 자기 결과를 다시 보내오면 처음 보낸 사람도 테스트를 다시 하지 않고 같은 비교를 봅니다.
+
+### 주간 기록
+
+`/log → 세 번 누르기(덜, 평소만큼, 더) → 이번 주 제형 → 12주 차트`
+
+답변, 제품 이름, 시작한 날은 브라우저 저장소에만 남습니다(`lib/skin-log.ts`). 시작일이 있는 제품은 전과 후에 “평소보다 더”였던 주를 세어 보여 주고, 제품 때문인지는 알 수 없다고 옆에 적습니다. 매주 알림은 기기에서 만드는 캘린더 파일이라 주소가 필요 없습니다.
 
 ### 3. 연구·파일럿 여정
 
@@ -98,14 +120,16 @@ K-뷰티 구매자는 많은 제품 수와 과장된 표현 때문에 자신에�
 
 | 경로 | 역할 | 실패·보호 동작 |
 |---|---|---|
-| `/` | 제품 소개, 언어 전환, 카메라/설문 시작 | 핵심 CTA는 360px에서 44px 터치 타깃 유지 |
+| `/` | 테스트 입구. 다시 온 사람에게는 내 제형과 이번 주 기록 | 핵심 컨트롤은 360px에서 44px 터치 타깃 유지 |
+| `/survey` | 질문 5개 | 답하던 내용은 새로고침과 언어 전환 뒤에도 유지 |
+| `/report` | 제형, 제품(종류마다 최대 3개), 루틴 | 답변이 없으면 `/survey`, 뒤 단계에서 뒤로 가면 제형 화면이 먼저 |
+| `/t/<언어>/<타입>` | 공개 타입 페이지 40개, 언어마다 주소 하나 | 서버 렌더링, 없는 언어나 타입은 404 |
+| `/log` | 주간 기록과 쓰는 제품 | 결과가 없으면 테스트로 안내, 아무것도 전송하지 않음 |
 | `/scan` | 카메라 품질 게이트, 캡처, 온디바이스 분석 | 권한·모델·품질 실패 시 재시도 또는 `/survey` |
-| `/survey` | 피부 고민, 선호, 예산, 제외 조건 설문 | 세션 기준 조회·완료 이벤트를 분리 기록 |
-| `/report` | 최대 3개 후보, 선택 이유, 신뢰 설명 | AI 실패 시 검증된 로컬 템플릿 사용 |
-| `/care` | 아침·저녁 루틴, 사용 시작, 판매처 | 판매처 클릭과 사용 시작을 분리 |
-| `/reco` | 추천 후보 비교·후속 탐색 | 검증되지 않은 가격·재고·리뷰 비표시 |
-| `/studio` | 공유 카드 편집·Web Share | 실스캔 결과가 있으면 안전하게 prefill |
-| `/checkin` | 사용 후 2·4주 체크인 | 로컬/구독 상태가 없으면 안전한 안내 |
+| `/care` | 추천 제품별 판매처와 병원 상담 안내 | 판매처 클릭과 사용 시작을 분리, 링크 묶음마다 고지 문구 |
+| `/reco` | `/report`로 이동 | |
+| `/studio` | 내 제형을 스토리·피드 크기 이미지로 | 결과가 없으면 테스트로 안내, 파일 공유가 안 되면 저장 |
+| `/checkin` | 사용 후 2·4주 체크인 | 이 브라우저에서 시작한 제품이 없으면 안전한 안내 |
 | `/privacy` | 데이터 목적·전송·보존·삭제 설명 | Production 공개 URL로 사용 |
 | `/unsubscribe` | 서명된 이메일 구독 해지 | 누락·변조·만료 토큰 거부 |
 | `/pilot`, `/ops`, `/eval` | 연구 참가·운영·평가 도구 | 허용 환경이 아니면 Production 404 |
@@ -120,8 +144,7 @@ flowchart LR
     W --> R["설문·추천·루틴"]
     L --> R
     L -. "별도 AI 동의" .-> A["/api/analyze"]
-    R -. "선택형 카피 보정" .-> X["/api/reason"]
-    A & X --> P["Gemini / OpenAI"]
+    A --> P["Gemini / OpenAI"]
     W --> D["브라우저 로컬 데이터"]
     D -. "파일럿 scope + sync token" .-> S["/api/sync"]
     S --> B["비공개 Supabase"]
@@ -174,7 +197,7 @@ ARU는 단순히 “얼굴이 보이는가”보다 “분석할 피부 영역�
 
 | 데이터 | 기본 위치 | 목적 | 보존·삭제 | 전송 조건 |
 |---|---|---|---|---|
-| 현재 스캔·설문 상태 | 브라우저 세션/로컬 | 추천 흐름 복원 | 사용자가 전체 삭제 가능 | `/report`를 열 때마다 피부 타입, 선택한 제품 카테고리, 겹치는 설문 고민, 예산 구간, 제외 성분(그 제품이 모두 충족할 때)과 화면의 추천 이유 문구(카메라가 읽은 고민 이름이 들어갈 수 있음)를 동의 단계 없이 `/api/reason`으로 전송하고, `OPENAI_API_KEY`가 설정된 동안 추천 이유 문구를 뺀 나머지는 OpenAI로 전달. ARU는 저장하지 않음. 그 밖에는 기본 전송 없음 |
+| 현재 스캔·설문 상태 | 브라우저 세션/로컬 | 추천 흐름 복원 | 사용자가 전체 삭제 가능 | 기본 전송 없음. 추천 제품과 추천 이유는 브라우저에서 계산 |
 | 최근 결과·사용 시작·체크인 | `localStorage` | 재방문과 루틴 추적 | 등록된 기기 데이터 삭제 경로로 제거 | 기본 전송 없음 |
 | 익명 퍼널 이벤트 | `localStorage` | 제품 퍼널 진단 | 최대 1,000개, 전체 삭제 포함 | 기본 전송 없음 |
 | 학습용 피부 crop | 로컬 및 비공개 Storage | 동의한 파일럿 캘리브레이션 | 기본 180일, 만료·철회 시 삭제/제외 | `learning_crop` 동의 + 정확한 파일럿 scope |
@@ -189,7 +212,7 @@ ARU는 단순히 “얼굴이 보이는가”보다 “분석할 피부 영역�
 - `SUPABASE_SERVICE_ROLE_KEY`, sync token, cron/unsubscribe secret, Resend key와 AI provider key는 서버에서만 사용합니다.
 - 비밀 값에는 `NEXT_PUBLIC_` 접두사를 붙이지 않습니다.
 - Supabase runtime은 유효한 HTTPS/loopback URL, service-role 형식, 32자 이상 sync token만 구성 완료로 인정하며 Vercel 마스킹 문자열은 거부합니다.
-- `/api/analyze`, `/api/reason`, subscribe와 sync는 byte·schema·rate 경계를 먼저 통과해야 외부 작업을 시작합니다.
+- `/api/analyze`, subscribe와 sync는 byte·schema·rate 경계를 먼저 통과해야 외부 작업을 시작합니다.
 - 외부 AI provider 요청은 15초 timeout을 사용하고, 실패 시 안전한 오류 또는 로컬 템플릿으로 종료합니다.
 - Vercel Firewall은 provider를 호출할 수 있는 POST 경로에 전역 제한을 두고, route별 limiter를 2차 방어로 유지합니다.
 - CSP는 same-origin script, worker, media와 연결을 기본으로 강제합니다.
@@ -204,7 +227,6 @@ ARU는 단순히 “얼굴이 보이는가”보다 “분석할 피부 영역�
 | API | 용도 | 주요 방어 | 안전한 실패 |
 |---|---|---|---|
 | `POST /api/analyze` | 동의한 피부 ROI의 선택형 vision 교차 검증 | 2,100,000 byte, JSON/schema, IP당 10회/60초, provider 15초 timeout | 400/413/429/502/503; 로컬 분석 유지 |
-| `POST /api/reason` | 추천 이유 문구의 선택형 LLM 보정 | 32,768 byte, JSON/schema, IP당 10회/60초, provider 15초 timeout, 출력 claim filter | 검증된 템플릿 fallback |
 | `GET/POST /api/sync` | 파일럿 상태 확인과 인증된 batch sync | sync token, origin allowlist, 5 MiB, 인증 후 IP당 12회/60초, consent/scope 검증 | 비인증·불허 origin·과대 body 거부 |
 | `POST /api/reengage/subscribe` | 명시적 이메일 opt-in | limiter보다 먼저 same-origin guard(`Sec-Fetch-Site` / `Origin`), email/schema/body 검증, IP당 5회/60초, private DB | cross-site 호출은 403; 미구성 시 기능 비활성 또는 안전한 오류 |
 | `POST /api/reengage/unsubscribe` | 서명된 해지 | token 서명·만료·상태 검증 | 변조·만료 token 거부 |
@@ -245,26 +267,29 @@ AI 전송·학습 동의율은 성장 최적화 대상이 아니라 안전 KPI�
 
 ### 글꼴과 다국어
 
-- 본문과 KO/EN/JA/ZH UI는 npm 패키지로 self-host하는 Pretendard Variable을 사용합니다.
-- 짧은 한국어 브랜드 display에만 OFL-1.1의 Nanum Pen Script 5.2.7을 제한적으로 사용합니다.
-- EN/JA/ZH 제목은 가독성을 위해 Pretendard로 자동 전환합니다.
+- 한국어와 영어는 npm 패키지로 self-host하는 Pretendard Variable을 사용합니다.
+- 일본어, 중국어, 아랍어는 각 플랫폼의 해당 문자 글꼴을 먼저 사용합니다. Pretendard는 한자를 한국식으로 그리기 때문입니다.
 - 런타임 폰트 CDN 요청은 없습니다.
-- 지원 언어는 한국어, 영어, 일본어, 중국어 간체이며 번역 키 커버리지를 테스트합니다.
+- 지원 언어는 한국어, 영어, 일본어, 중국어 간체, 아랍어(RTL)이며 번역 키 커버리지를 테스트합니다. 첫 방문은 타입 페이지 주소, 브라우저 언어, 영어 순으로 정합니다.
 
 ## 저장소 구조
 
 ```text
 app/
-├─ api/                       analyze, reason, sync, reengage, out route
+├─ api/                       analyze, sync, reengage, out route
 ├─ scan/                      카메라 stream·landmarker·품질·분석·UI orchestration
-├─ survey/ report/ care/      핵심 추천 퍼널
-├─ studio/ checkin/           공유와 사용 후 체크인
+├─ survey/ report/ care/      테스트, 결과, 살 곳
+├─ t/                         언어마다 주소가 있는 공개 타입 페이지
+├─ log/ checkin/              주간 기록과 사용 후 체크인
+├─ studio/                    공유용 제형 이미지
 ├─ privacy/ unsubscribe/      개인정보와 구독 해지
 └─ pilot/ ops/ eval/          Production 기본 차단 연구 도구
 lib/
 ├─ server/                    request guard, 입력 검증, 내부 접근, 해지 token
-├─ i18n/                      KO 기본 + EN/JA/ZH 번역
+├─ i18n/                      KO 원문 키 + EN/JA/ZH/AR 번역
 ├─ consent/crops/device-data  동의·보존·기기 데이터 계약
+├─ texture-type/texture-copy  여덟 제형과 문구
+├─ share-type/skin-log        같이 쓰는 제품과 주간 기록
 └─ recommend/commerce/funnel  추천·판매처·퍼널 도메인 로직
 public/
 ├─ vendor/mediapipe/          self-hosted 모델·WASM·JS
@@ -339,9 +364,8 @@ npm run dev
 | `CRON_SECRET` | 이메일 cron | server-only | 발송 route 인증 |
 | `GEMINI_API_KEY` | 선택형 vision | server-only | `/api/analyze` Gemini provider |
 | `GEMINI_MODEL` | 선택형 vision | server-only | 미지정 시 `gemini-2.0-flash` |
-| `OPENAI_API_KEY` | 선택형 vision/reason | server-only | OpenAI provider |
+| `OPENAI_API_KEY` | 선택형 vision | server-only | OpenAI provider |
 | `OPENAI_VISION_MODEL` | 선택형 vision | server-only | 미지정 시 `gpt-4o-mini` |
-| `OPENAI_REASON_MODEL` | 선택형 reason | server-only | 미지정 시 `gpt-5.6-luna` |
 | `VISION_PROVIDER` | 선택형 vision | server-only | `gemini` 또는 `openai` |
 
 정확한 생성·적용·검증 순서는 다음 문서를 사용합니다.
@@ -372,11 +396,11 @@ git diff --check
 `npm run smoke`는 현재 다음을 묶어서 검사합니다.
 
 - ESLint와 TypeScript/Next.js Production build
-- Vitest 58개 파일, 290개 테스트
-- Playwright Chromium 모바일 E2E 41개
-- Playwright WebKit 26.5 iPhone profile 카메라 lifecycle E2E 5개
-- KO/EN/JA/ZH 홈과 핵심 callout
-- 9개 핵심 route × KO/EN/JA/ZH × 320/360/393/768px, 총 144개 텍스트 핏 조합
+- Vitest 단위 테스트 (2026-12-27 기준 160개 파일, 1,347개)
+- Playwright Chromium 모바일 E2E (같은 날 기준 625개)
+- 카메라가 중단됐다 돌아오는 iPhone 시나리오. 실제 WebKit에서는 `npm run test:ios-safari`로 따로 실행
+- 질문 5개, 제형 결과, 공유, 친구 비교, 주간 기록 흐름
+- 소비자 화면 전체 × 5개 언어 × 320/360/393/768px 텍스트 핏
 - 카메라 권한 거부 fallback
 - Studio, 리마인더, 개인정보 화면
 - 잘린 문구, 깨진 문자, 다국어 키 누출, 가로 overflow와 44px 미만 핵심 터치 타깃
@@ -489,7 +513,7 @@ node scripts/generate-play-assets.mjs
 현재 README가 설명하는 기반은 다음 순서로 강화되었습니다.
 
 1. Supabase RLS를 활성화하고 브라우저 `anon`/`authenticated` 직접 권한을 차단했습니다.
-2. `/api/analyze`, `/api/reason`에 body 제한, schema 검증, per-IP 제한과 provider timeout을 추가했습니다.
+2. `/api/analyze`와 `/api/reason`(2026-12-27에 삭제)에 body 제한, schema 검증, per-IP 제한과 provider timeout을 추가했습니다.
 3. 파일럿 participant/session scoped consent fallback을 제거하고 회귀 테스트로 고정했습니다.
 4. Galaxy S25 Edge의 권한·미러링·품질 게이트·촬영·재촬영 기본 흐름을 확인했습니다.
 5. MediaPipe model/WASM/JS를 same-origin으로 자체 제공하고 asset smoke를 추가했습니다.

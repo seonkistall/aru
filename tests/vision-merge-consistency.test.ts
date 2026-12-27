@@ -4,7 +4,7 @@ import { headlineFor, localizedNarrative, narrativeFor, overallFor, type Bucket,
 // Dictionaries load per locale in the browser (lib/i18n/core.ts); this test
 // switches language synchronously, so it registers all four up front.
 import "@/lib/i18n/all";
-import { getLang, setCurrentLang } from "@/lib/i18n/core";
+import { getLang, setCurrentLang, type Lang } from "@/lib/i18n/core";
 
 /**
  * `mergeVisionAnalysis` rewrites oil, redness and pores when a vision key is configured
@@ -117,6 +117,25 @@ describe("mergeVisionAnalysis keeps the report agreeing with itself", () => {
       const en = localizedNarrative(next);
       expect(ko).not.toContain("붉은기가 눈에 띄어요");
       expect(en).toContain("redness looks low");
+    } finally {
+      setCurrentLang(previous);
+    }
+  });
+
+  // The Korean template's ", … . … ." around translated clauses gave English a lower-case
+  // sentence start and Japanese half-width punctuation.
+  it("joins the three clauses with each language's own punctuation", () => {
+    const next = merged();
+    const previous = getLang();
+    const said = (lang: Lang) => {
+      setCurrentLang(lang);
+      return localizedNarrative(next);
+    };
+    try {
+      expect(said("en")).toMatch(/^[A-Z][^.]*, [^.]*, and [^.]*\.$/);
+      expect(said("ja")).toMatch(/^[^,.。]*、[^,.。]*、[^,.。]*。$/);
+      expect(said("zh")).toMatch(/^[^,.。]*，[^,.。]*，[^,.。]*。$/);
+      expect(said("ar")).toMatch(/^[^,.]*، [^,.]*، [^,.]*\.$/);
     } finally {
       setCurrentLang(previous);
     }

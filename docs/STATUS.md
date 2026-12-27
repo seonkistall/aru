@@ -1,6 +1,8 @@
 # ARU 출시 준비 상태
 
-최종 갱신: 2026-07-20
+최종 갱신: 2026-12-27
+
+> 2026-12-27에 소비자 화면과 흐름을 전부 다시 만들었습니다([redesign-2026-12.md](redesign-2026-12.md)). 아래의 화면·카피·모바일 증거는 그 이전 화면의 것이고, 보안·데이터·Android 서명 증거는 그대로 유효합니다. 새 화면의 자동 검증 결과는 [AUTOPILOT.md](AUTOPILOT.md)의 최근 사이클에 있습니다. 새 화면은 아직 실제 iPhone과 Android 기기에서 확인하지 않았습니다.
 
 제품 계약: [PRD.md](PRD.md)
 
@@ -23,7 +25,7 @@
 ## 이번 production-readiness 트랙에서 완료한 코드
 
 - Supabase 앱 테이블 RLS 활성화, 브라우저 역할 직접 권한 철회와 회귀 검증
-- `/api/analyze`, `/api/reason` body 크기·스키마·rate·timeout 경계
+- `/api/analyze` body 크기·스키마·rate·timeout 경계
 - enforced CSP와 Vercel Firewall provider 경로 합산 20회/60초 전역 제한
 - 파일럿 participant/session 범위 동의 fallback 제거
 - iPhone Safari background·`mute`·`ended`·`pagehide` stream 해제와 명시적 재개 흐름, KO/EN/JA/ZH WebKit 회귀
@@ -45,8 +47,9 @@
 
 ## 현재 제품 흐름
 
-- 카메라: `/` → `/scan` → `/survey` → `/report` → `/care` 또는 `/studio`
-- 설문 전용: `/` → `/survey` → `/report` → `/care` 또는 `/studio`
+- 테스트: `/` 또는 `/t/<언어>/<타입>` → `/survey` → `/report` → 판매처, `/care`, `/studio`
+- 선택형 카메라: `/` 또는 `/report` → `/scan` → `/survey` 또는 `/report`
+- 재방문: `/` → `/log`, 제품 사용을 시작했다면 `/checkin`
 - 연구 운영: 명시적으로 허용된 환경의 `/pilot` → `/ops` → `/eval`
 - 이메일: opt-in subscribe → 2주/4주 cron → 서명 unsubscribe → 30일 뒤 cleanup
 

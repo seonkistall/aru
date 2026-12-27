@@ -1,4 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import { recommend, type ScanReads, type Survey } from "@/lib/recommend";
+import { openReportTab } from "./support/quiz";
 
 /**
  * The returning visitor's path, seeded the way a returning visitor actually arrives:
@@ -20,16 +23,23 @@ import { expect, test } from "@playwright/test";
  * what older builds wrote differently is its CONTENTS, so the two legacy cases below
  * are a truthy non-survey (pre-cycle-32, when the guard was a truthiness check) and a
  * wrong-shaped `reads` (pre-cycle-33). Both must still land on a live screen.
+ *
+ * 2026-12 redesign: the return panel offers the weekly log and the result, and a new scan
+ * moved from it to the tab bar. The products tab has one shop link per card, so three
+ * where there were four (the summary's own link is gone), and the kind and price are chips
+ * on it: with no picks, the row of kinds is a third way out and the shortest one. The shop
+ * hand-off to /care is in the tab bar when there are picks and in the empty state when
+ * there are none.
  */
 
 // The survey the app writes, and the same survey with a category no SKU declares.
 // `grep -o 'category: "[^"]*"' lib/skus.ts | sort | uniq -c` lists the eight the
 // catalogue stocks; 앰플 is not one of them, and neither is it in `CATEGORIES`
-// (`app/survey/page.tsx`), so only a stored record can carry it.
-const SURVEY = { type: "복합성", concerns: ["모공", "붉은기"], budget: 29000, avoid: ["향료"], category: "세럼" };
+// (`lib/survey-start.ts`), so only a stored record can carry it.
+const SURVEY: Survey = { type: "복합성", concerns: ["모공", "붉은기"], budget: 29000, avoid: ["향료"], category: "세럼" };
 const SURVEY_DROPPED_CATEGORY = { ...SURVEY, category: "앰플" };
 
-const SCAN = { oil: 2, redness: 1, pores: 1, confidence: 0.82, retakeRecommended: false, source: "roi" };
+const SCAN: ScanReads = { oil: 2, redness: 1, pores: 1, confidence: 0.82, retakeRecommended: false, source: "roi" };
 
 // Every string here is what the real generators in `lib/skin.ts` produce for
 // oil level 2 / redness 1 / pores 1 at confidence 0.82 — `headlineFor`,
@@ -59,7 +69,7 @@ const READS = {
   ],
 };
 
-const ERROR_BOUNDARY = "앗, 잠깐 멈췄어요";
+const ERROR_BOUNDARY = tIn("ko", "앗, 잠깐 멈췄어요");
 
 // localStorage ONLY. sessionStorage is deliberately untouched: a returning visitor
 // opens a new tab, and it is the empty sessionStorage that sends both revenue screens
@@ -71,155 +81,128 @@ function seedLocalOnly(record: string | null) {
   if (record !== null) localStorage.setItem("aru_last_result", record);
 }
 
-async function settle(page: import("@playwright/test").Page) {
+/** For an assertion that something is NOT there: whatever mounts late has mounted. */
+async function settle(page: Page) {
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(600);
 }
 
-async function openPicksStep(page: import("@playwright/test").Page) {
-  const tabs = page.locator('[role="tab"]');
-  await expect(tabs).toHaveCount(3);
-  await tabs.nth(1).click();
-  await page.waitForTimeout(300);
+async function open(page: Page, record: string | null) {
+  await page.addInitScript(seedLocalOnly, record);
+  await page.goto("/");
 }
 
-test("a saved result whose category the catalogue dropped keeps a live picks step", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(
-    seedLocalOnly,
-    JSON.stringify({ survey: SURVEY_DROPPED_CATEGORY, scan: SCAN, reads: READS, ts: Date.now() })
-  );
-  const page = await context.newPage();
-
-  // The banner is the entry point, and it has to be there for the rest to be reachable.
-  await page.goto("/");
-  await settle(page);
-  await expect(page.locator('[data-testid="return-banner"] a[href="/report"]')).toBeVisible();
-
-  await page.goto("/report");
-  await settle(page);
+/** `/`, then `/report`, then its products tab, the way the return panel leads there. */
+async function openPicks(page: Page, record: string) {
+  await open(page, record);
+  await expect(page.getByTestId("return-banner"), "/ does not offer the saved result").toBeVisible();
+  await page.getByTestId("return-banner").locator('a[href="/report"]').click();
+  await page.waitForURL("**/report");
+  await expect(page.getByTestId("type-reveal")).toBeVisible();
+  await openReportTab(page, 1);
   await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-  await openPicksStep(page);
+}
 
-  // There is nothing to buy, which is honest, and no affiliate disclosure with no
-  // affiliate link next to it.
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(0);
+const cards = (page: Page) => page.getByTestId("product-card");
+const shopLinks = (page: Page) => page.locator('a[href^="/api/out"]');
+const empty = (page: Page) => page.getByTestId("report-picks-empty");
+const tabBarLink = (page: Page, href: string) => page.getByRole("navigation").locator(`a[href="${href}"]`);
+
+/** The paying path: the products these answers and this reading give, one shop link each. */
+async function expectShops(page: Page, scan: ScanReads) {
+  const picks = recommend(SURVEY, scan).picks.map((pick) => pick.sku.id);
+  expect(picks).toHaveLength(3);
+  await expect(cards(page)).toHaveCount(picks.length);
+  await expect(shopLinks(page)).toHaveCount(picks.length);
+  for (const [i, id] of picks.entries()) {
+    await expect(cards(page).nth(i).locator('a[href^="/api/out"]')).toHaveAttribute("href", new RegExp(`[?&]sku=${id}(&|$)`));
+  }
+  await expect(tabBarLink(page, "/care")).toBeVisible();
+  // The empty state is NOT rendered when there are picks.
+  await expect(empty(page)).toHaveCount(0);
+}
+
+test("a saved result whose category the catalogue dropped keeps a live picks step", async ({ page }) => {
+  await openPicks(page, JSON.stringify({ survey: SURVEY_DROPPED_CATEGORY, scan: SCAN, reads: READS, ts: Date.now() }));
+
   // What must NOT happen is the step becoming a dead end. Both ways out are links.
-  // Scoped to the empty state: `/report` already carries other `/survey` links
-  // (FlowSteps), so a bare count would pass with no empty state at all.
+  // Scoped to the empty state: the tab bar carries a `/care` link of its own, so a bare
+  // count would pass with no empty state at all.
   // Visible, not merely present: a count passed with the empty state set to
   // `display: none` (supervisor, cycle 43 review).
-  await expect(page.locator('[data-testid="report-picks-empty"] a[href="/survey"]')).toBeVisible();
-  await expect(page.locator('[data-testid="report-picks-empty"] a[href="/care"]')).toBeVisible();
+  await expect(empty(page).locator('a[href="/survey"]')).toBeVisible();
+  await expect(empty(page).locator('a[href="/care"]')).toBeVisible();
+  // There is nothing to buy, which is honest.
+  await expect(shopLinks(page)).toHaveCount(0);
   // Still the report, not a blank screen.
-  await expect(page.getByRole("tab", { name: /살펴볼 제품 후보/ })).toBeVisible();
+  await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
 
   const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
   expect(width[0], "the no-picks step overflows 360px").toBe(width[1]);
 
-  await context.close();
+  // The kind they had is not one of the chips, so none is pressed, and any of them works.
+  const kinds = page.getByRole("group", { name: tIn("ko", "제품 종류") }).getByRole("button");
+  await expect(kinds.and(page.locator('[aria-pressed="true"]'))).toHaveCount(0);
+  await kinds.filter({ hasText: tIn("ko", SURVEY.category) }).click();
+  await expectShops(page, SCAN);
 });
 
-test("a saved result in the current shape still reaches four merchant links", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(seedLocalOnly, JSON.stringify({ survey: SURVEY, scan: SCAN, reads: READS, ts: Date.now() }));
-  const page = await context.newPage();
-
-  await page.goto("/");
-  await settle(page);
-  await expect(page.locator('[data-testid="return-banner"] a[href="/report"]')).toBeVisible();
-  await expect(page.locator('[data-testid="return-banner"] a[href="/scan"]')).toHaveCount(1);
-
-  await page.goto("/report");
-  await settle(page);
-  await openPicksStep(page);
+test("the empty step's way to /care is not a dead end either", async ({ page }) => {
+  await openPicks(page, JSON.stringify({ survey: SURVEY_DROPPED_CATEGORY, scan: SCAN, reads: READS, ts: Date.now() }));
+  await empty(page).locator('a[href="/care"]').click();
+  await page.waitForURL("**/care");
+  await expect(page.locator('main a[href="/survey"]')).toBeVisible();
   await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-  // Three product cards plus the summary out-link: the paying path, unchanged.
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
-  await expect(page.locator('a[href="/care"]')).toHaveCount(1);
-  // The empty state is NOT rendered when there are picks.
-  await expect(page.locator('[data-testid="report-picks-empty"]')).toHaveCount(0);
-
-  await context.close();
 });
 
-test("the same record 60 days old behaves identically, because nothing reads ts", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(
-    seedLocalOnly,
-    JSON.stringify({ survey: SURVEY, scan: SCAN, reads: READS, ts: Date.now() - 60 * 24 * 60 * 60 * 1000 })
-  );
-  const page = await context.newPage();
+// Nothing reads `ts`, so a record from two months ago opens the same shops as today's.
+for (const [age, days] of [["today", 0], ["60 days ago", 60]] as const) {
+  test(`a saved result in the current shape, from ${age}, still reaches a shop for every pick`, async ({ page }) => {
+    const ts = Date.now() - days * 24 * 60 * 60 * 1000;
+    await openPicks(page, JSON.stringify({ survey: SURVEY, scan: SCAN, reads: READS, ts }));
+    await expectShops(page, SCAN);
 
-  await page.goto("/");
+    // And the panel they came in by has a new scan within reach.
+    await page.goto("/");
+    await expect(page.getByTestId("return-banner")).toBeVisible();
+    await expect(tabBarLink(page, "/scan")).toBeVisible();
+  });
+}
+
+test("a pre-cycle-32 record whose survey is a truthy non-survey lands on /survey, not a dead /report", async ({ page }) => {
+  await open(page, JSON.stringify({ survey: "abcdef", scan: null, reads: null, ts: Date.now() }));
   await settle(page);
-  await expect(page.locator('[data-testid="return-banner"] a[href="/report"]')).toBeVisible();
+  // No panel: there is nothing to continue. The first-visit page instead.
+  await expect(page.getByTestId("return-banner")).toHaveCount(0);
+  await expect(page.locator('[data-primary-action="quiz"]')).toBeVisible();
 
   await page.goto("/report");
-  await settle(page);
-  await openPicksStep(page);
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
-
-  await context.close();
-});
-
-test("a pre-cycle-32 record whose survey is a truthy non-survey lands on /survey, not a dead /report", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(seedLocalOnly, JSON.stringify({ survey: "abcdef", scan: null, reads: null, ts: Date.now() }));
-  const page = await context.newPage();
-
-  await page.goto("/");
-  await settle(page);
-  // No banner: there is nothing to continue.
-  await expect(page.locator('[data-testid="return-banner"]')).toHaveCount(0);
-
-  await page.goto("/report");
-  await settle(page);
+  await page.waitForURL("**/survey");
+  await expect(page.getByRole("progressbar")).toBeVisible();
   await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-  expect(new URL(page.url()).pathname).toBe("/survey");
-
-  await context.close();
 });
 
-test("a pre-cycle-33 record with a wrong-shaped reads keeps the report and its links", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(
-    seedLocalOnly,
-    JSON.stringify({ survey: SURVEY, scan: SCAN, reads: { oil: { value: "유분 많음", level: 2 } }, ts: Date.now() })
-  );
-  const page = await context.newPage();
+test("a pre-cycle-33 record with a wrong-shaped reads keeps the report and its links", async ({ page }) => {
+  await openPicks(page, JSON.stringify({ survey: SURVEY, scan: SCAN, reads: { oil: { value: "유분 많음", level: 2 } }, ts: Date.now() }));
+  await expectShops(page, SCAN);
 
-  await page.goto("/");
-  await settle(page);
-  await expect(page.locator('[data-testid="return-banner"] a[href="/report"]')).toBeVisible();
-
-  await page.goto("/report");
-  await settle(page);
-  await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-  await openPicksStep(page);
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
-
-  await context.close();
+  // The first step, which is where the reading would be drawn, goes without it.
+  await openReportTab(page, 0);
+  await expect(page.getByTestId("type-reveal")).toBeVisible();
+  await expect(page.getByTestId("camera-reading")).toHaveCount(0);
 });
 
-test("nothing stored: /report goes to /survey and /care keeps both of its own ways out", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
-  await context.addInitScript(seedLocalOnly, null);
-  const page = await context.newPage();
-
-  await page.goto("/");
+test("nothing stored: /report goes to /survey, and /care still leads to the quiz and to a scan", async ({ page }) => {
+  await open(page, null);
   await settle(page);
-  await expect(page.locator('[data-testid="return-banner"]')).toHaveCount(0);
+  await expect(page.getByTestId("return-banner")).toHaveCount(0);
 
   await page.goto("/report");
-  await settle(page);
-  expect(new URL(page.url()).pathname).toBe("/survey");
+  await page.waitForURL("**/survey");
+  await expect(page.getByRole("progressbar")).toBeVisible();
 
   await page.goto("/care");
-  await settle(page);
+  await expect(page.locator('main a[href="/survey"]')).toBeVisible();
+  await expect(tabBarLink(page, "/scan")).toBeVisible();
   await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-  await expect(page.locator('a[href="/scan"]')).toHaveCount(1);
-  await expect(page.locator('a[href="/survey"]')).toHaveCount(1);
-
-  await context.close();
 });

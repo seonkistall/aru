@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 /**
  * Cycle 46, acquisition. Two indexable guide pages built from the catalogue
@@ -10,6 +11,10 @@ import { expect, test, type Page } from "@playwright/test";
  * anything that does not run scripts, and the only reason these two exist is to
  * be read by something that might not. So the substance is checked with
  * JavaScript disabled, and the geometry at 360x800 with it on.
+ *
+ * 2026-12 redesign: the five-question test is the filled button and the camera is a text
+ * link under it, and every product row carries its own shop link with the disclosure above
+ * it, so both are part of the served body now.
  */
 
 const GUIDES = [
@@ -54,7 +59,8 @@ test.describe("served without JavaScript", () => {
       expect(html).toContain('href="/scan"');
       expect(html).toContain('href="/survey"');
       expect(html).toContain(`href="${guide.other}"`);
-      expect(html).toContain("Take the 30-second scan");
+      expect(html).toContain(tIn("en", "내 제형 찾기"));
+      expect(html).toContain(tIn("en", "카메라로 피부 보기"));
       // Not a stub: the body carries real prose, not a loading shell.
       expect(wordsInBody(html)).toBeGreaterThan(250);
     });
@@ -65,6 +71,17 @@ test.describe("served without JavaScript", () => {
       await expect(page.locator("[data-guide-row]")).toHaveCount(guide.rows.length);
       await expect(page.locator('[data-guide-cta="scan"]')).toBeVisible();
       await expect(page.locator('[data-guide-cta="survey"]')).toBeVisible();
+      // Each row: one shop link, not followed by a crawler, right under the sentence that
+      // says whether ARU is paid for it.
+      for (const id of guide.rows) {
+        const shop = page.locator(`[data-guide-row="${id}"] a`);
+        await expect(shop).toHaveCount(1);
+        await expect(shop).toHaveAttribute("href", new RegExp(`^/api/out\\?sku=${id}&`));
+        await expect(shop).toHaveAttribute("rel", /\bnofollow\b/);
+        await expect(shop.locator("xpath=preceding-sibling::*[1]")).toHaveText(
+          tIn("en", "웹 검색 결과로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요."),
+        );
+      }
     });
   }
 
@@ -101,7 +118,7 @@ for (const guide of GUIDES) {
     const { scrollWidth, clientWidth } = await overflow(page);
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 
-    for (const selector of ['[data-guide-cta="scan"]', '[data-guide-cta="survey"]']) {
+    for (const selector of ['[data-guide-cta="survey"]', '[data-guide-cta="scan"]', ...guide.rows.map((id) => `[data-guide-row="${id}"] a`)]) {
       const box = await page.locator(selector).boundingBox();
       expect(box, selector).not.toBeNull();
       expect(box!.height, selector).toBeGreaterThanOrEqual(44);
@@ -109,7 +126,7 @@ for (const guide of GUIDES) {
       expect(box!.x + box!.width, selector).toBeLessThanOrEqual(360);
     }
 
-    // The h1 must clear the fixed language pill, or the first thing a visitor
+    // The h1 must clear the language button in the header, or the first thing a visitor
     // sees is a heading with a button on top of it.
     const h1 = (await page.locator("h1").boundingBox())!;
     const pill = (await page.locator('button[aria-label="Language"]').boundingBox())!;
@@ -119,13 +136,16 @@ for (const guide of GUIDES) {
 
 /**
  * The guides line was added to `/` deliberately BELOW the hero, so the primary
- * CTA does not move. This asserts the ordering the measurement showed.
+ * CTA does not move. Since the 2026-12 redesign it is the last block of the page, under
+ * the one filled button, which has to stay on the first screen.
  */
-test("the landing guides line sits below the primary CTA, which stays visible", async ({ page }) => {
+test("the landing guides line sits below the primary CTA, which stays on the first screen", async ({ page }) => {
   await page.goto("/");
-  const cta = (await page.locator('[data-primary-action="scan"]').boundingBox())!;
+  const primary = page.locator("main [data-primary-action]");
+  await expect(primary).toHaveCount(1);
+  await expect(primary).toBeInViewport({ ratio: 1 });
+  const cta = (await primary.boundingBox())!;
   const links = (await page.locator('[data-testid="guide-links"]').boundingBox())!;
-  await expect(page.locator('[data-primary-action="scan"]')).toBeVisible();
   expect(links.y).toBeGreaterThan(cta.y + cta.height);
   const { scrollWidth, clientWidth } = await overflow(page);
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);

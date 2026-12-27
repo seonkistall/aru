@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 /**
  * /unsubscribe forgot the visitor had already unsubscribed when they switched language.
@@ -9,10 +10,12 @@ import { expect, test, type Page } from "@playwright/test";
  * (`lib/i18n.tsx`), the form's state went back to `idle`, and the prompt and the
  * 해지하기 button returned as if nothing had happened, inviting a second POST. Found by
  * the cycle 114 bug hunt. The form now remembers, per tab, which tokens it unsubscribed.
+ *
+ * 2026-12 redesign: same page, same form; the texts are read from the dictionary now.
  */
 
-const DONE_KO = "이메일 알림을 해지했어요. 이제 2주·4주 알림을 보내지 않을게요.";
-const DONE_EN = "Email reminders have been stopped. We won't send the 2- or 4-week reminders.";
+const DONE = "이메일 알림을 해지했어요. 이제 2주·4주 알림을 보내지 않을게요.";
+const UNSUBSCRIBE = "이메일 알림 해지하기";
 
 async function switchToKorean(page: Page) {
   await page.click('button[aria-label="Language"]');
@@ -32,14 +35,14 @@ test("the unsubscribe confirmation survives a language switch", async ({ page })
   });
   await page.goto("/unsubscribe?token=stub-token-for-the-route-above");
 
-  const button = page.getByRole("button", { name: "Unsubscribe from email reminders" });
+  const button = page.getByRole("button", { name: tIn("en", UNSUBSCRIBE) });
   await expect(button).toBeEnabled();
   await button.click();
-  await expect(page.getByText(DONE_EN)).toBeVisible();
+  await expect(page.getByText(tIn("en", DONE))).toBeVisible();
 
   await switchToKorean(page);
 
-  await expect(page.getByText(DONE_KO)).toBeVisible();
-  await expect(page.getByRole("button", { name: "이메일 알림 해지하기" })).toHaveCount(0);
+  await expect(page.getByText(DONE)).toBeVisible();
+  await expect(page.getByRole("button", { name: UNSUBSCRIBE })).toHaveCount(0);
   expect(posts).toBe(1);
 });

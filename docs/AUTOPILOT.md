@@ -234,6 +234,34 @@ Items ticked `[x]` move to [`docs/autopilot-changelog.md`](autopilot-changelog.m
 once the work is merged, so this list is the open work and nothing else. `[~]` means
 partly done and stays here.
 
+**Read this first (2026-12-27, cycle 126).** Every consumer screen was redesigned, so an item
+below that cites a consumer screen's line number, layout, copy or tap count describes a
+screen that is gone. Re-measure it on the current build before acting on it. Items about the
+ML pipeline, the sync, the email and the owner's accounts are unaffected.
+
+- [OWNER] **One share and one saved image on a real iPhone, and one capture on a real
+  phone camera.** Filed 2026-12-27 (cycle 126). Headless Chromium stands in for all three
+  here. The Japanese share link carries LINE's `openExternalBrowser=1`; its documentation
+  could not be opened from this container, so that is unverified too.
+- [AI] **Three type and category pairs have no catalogue product of their own.** Filed
+  2026-12-27 (cycle 126): oily skin with essence, sensitive skin with eye cream, normal
+  skin with mask. The category is shown anyway and the reason under each says it is not made
+  for that type. A catalogue addition needs a product page to check each fact against.
+- [AI] **The Chinese name of the 크림 type is the same word as the category (面霜).** Filed
+  2026-12-27 (cycle 126): the two share one dictionary key. Harmless, but a type name
+  people would post needs its own key and a name with some character.
+- [AI] **The type pages are served with `<html lang="en">` in every language.** Filed
+  2026-12-27 (cycle 126): the root layout cannot see the address, so only `main` carries the
+  right language until the script runs. `hreflang`, the title and the text are right. A
+  second root layout would fix it and turn every step from a type page into the test into a
+  full page load, so it was not done.
+- [AI] **Deleting the weekly log and shelf on `/privacy` leaves the check-in answers for the
+  products it removes.** Filed 2026-12-27 (cycle 126): `gyeol_checkins` goes only with
+  "delete everything". No screen says otherwise.
+- [AI] **Links for readers outside Korea search with the Korean product name.** Filed
+  2026-12-27 (cycle 126): `lib/commerce.ts` was left alone in the redesign. Check on real
+  results pages whether the English name finds the product more often before changing it.
+
 - [~] [AI+OWNER] **Search experiment: two catalogue-built guide pages. Shipped
   2026-09-27 (cycle 46); the test has not started and cannot start without the owner.**
   Seven cycles of product quality had landed against zero traffic, so this cycle spent
@@ -287,8 +315,9 @@ partly done and stays here.
   nothing except two pages nobody reads — which is the same risk every item above the
   affiliate blocker carries.
 
-- [AI] **A shared skin card carries no link back to ARU, and the comment above it says
-  it does.** **Duplicate of the cycle 25 `shareUrl` item further down, which already
+- [x] [AI] **A shared skin card carries no link back to ARU, and the comment above it says
+  it does.** **Done 2026-12-27 (cycle 126, the redesign): `/studio` passes the type's own
+  page and the image prints the address.** **Duplicate of the cycle 25 `shareUrl` item further down, which already
   waits on the owner's choice in `docs/share-return-path-decision.md`; kept for the new
   payload measurement and the `onShare` docstring correction (cycle 72 supervisor
   review).** `shareCardImage` (`app/components/share-card.tsx`) takes an optional
@@ -889,7 +918,8 @@ partly done and stays here.
   own sampling error no longer reads as a win with nothing said. A fixed positive
   constant would be the wrong shape anyway, since the band depends on the split's size.
   Measurements, the fetch sha256s and the ten source-line breaks: `docs/qwk-noise-band.md`.
-- [AI] **`shareUrl` is a dead parameter, so no shared card carries a way back to ARU.**
+- [x] [AI] **`shareUrl` is a dead parameter, so no shared card carries a way back to ARU.**
+  **Done 2026-12-27 (cycle 126, the redesign), as above.**
   Found 2026-09-21 (cycle 25) while fixing the share path above it, and deliberately not
   folded into that fix. `shareCardImage` (`app/components/share-card.tsx`) accepts
   `opts.shareUrl` and adds `text` + `url` to the `navigator.share` payload only when it is
@@ -1147,7 +1177,7 @@ partly done and stays here.
   `tests/e2e/care-lang-switch-scroll.regression-41.spec.ts`. **Still open, unchanged:**
   `app/care/page.tsx`'s `linkBtn` /
   `otherMerchantsBtn` `textAlign: "left"`, and a real phone on all nine screens.
-- [AI] **The path from `/` to the first merchant link is 4 screens and 6 taps, and no step
+- [AI] **(Measured on the screens before 2026-12-27.) The path from `/` to the first merchant link is 4 screens and 6 taps, and no step
   can be cut cheaply.** Measured 2026-09-28 (cycle 50) at 360x800 on a production build,
   `ko` and `en`, survey-only path: **4** screens (`/`, `/survey`, `/report` analysis,
   `/report` picks), **6** taps, **3** required survey fields, and the first merchant link
@@ -1846,7 +1876,8 @@ Owner-only, dated when first recorded.
   and so the owner's. Detail and sources: "A second failure mode" in
   [`docs/commerce-partnership-playbook.md`](commerce-partnership-playbook.md).
 
-- 2026-09-25 — **A cap on what the two LLM routes can be billed.** Cycle 38 closed the
+- 2026-09-25 — **A cap on what the LLM route can be billed** (two when this was filed;
+  `/api/reason` was removed 2026-12-27, so `/api/analyze` is the one left). Cycle 38 closed the
   cross-site hole and tightened the payload check on `/api/analyze` and `/api/reason`,
   but nothing in this repository bounds the bill: `createRateLimiter` is an in-memory
   `Map` per running instance keyed on a header the caller sends, so it is 10 requests
@@ -2040,7 +2071,7 @@ Two things follow for anyone editing the Routine:
 Verified by the supervisor during a cycle, recorded here so the next one can pick them
 up rather than rediscover them.
 
-- [ ] **2026-10-16 — `/report` sends survey answers to ARU's server and on to OpenAI with
+- [x] **2026-10-16 — `/report` sends survey answers to ARU's server and on to OpenAI with
   no consent step, and `/privacy` names OpenAI only for face crops (cycle 122 hunt,
   survived two skeptics; the docs and the Play worksheet are corrected, the product
   decision is NOT made: it is new wording or a consent change, both owner-locked).** Every
@@ -2055,6 +2086,11 @@ up rather than rediscover them.
   confirm the production key against `/api/reason`'s `source`; (3) pick the Play data type
   the worksheet proposes (App activity → Other user-generated content, or Health info)
   before submitting the Data safety form.
+  **Closed 2026-12-27 (cycle 126): `/api/reason` is gone. `lib/recommend.ts` writes the
+  reason in the browser from the catalogue row and the answers, so nothing about the survey
+  leaves the device and all three decisions fall away for `/report`.** What stays open is
+  `/api/analyze`: it runs only after consent, and `/privacy` still does not say that Google
+  and OpenAI process the crop outside Korea.
 
 - [ ] **2026-10-16 — reminder rows stored before cycle 122 still hold the visitor's skin
   type and category (cycle 122 review; owner action, a production data change).** The
@@ -2426,6 +2462,69 @@ The last three cycles in full, which is what stops a cycle redoing last night's 
 Everything older is in [`docs/autopilot-changelog.md`](autopilot-changelog.md),
 unchanged and complete — a cycle does not need to read it to do a cycle.
 
+- 2026-12-27 (cycle 126) — **The owner asked for ARU to be reviewed from scratch and
+  redesigned, design and UX included, into an app that could reach US$100K a month for
+  Korea, Japan, China, the US and others. Every consumer screen was rebuilt around a
+  five-question "what texture is my skin" test, in five languages. It earns nothing yet:
+  the affiliate account, the payment account and the analytics flag are still the
+  owner's.** The reasoning, the arithmetic (about 17,700 payers for $100K net, and a paid
+  install costs more than it returns, so arrivals have to come from sharing and search),
+  the first-100-people plan and the stop conditions are in
+  [`docs/redesign-2026-12.md`](redesign-2026-12.md), with each external figure marked as
+  read at source, seen only in a search excerpt, or estimated.
+
+  **New:** the test on `/survey` (three questions about how skin feels, then concerns and
+  ingredients to avoid) and eight types on three axes (`lib/texture-type.ts`,
+  `lib/texture-copy.ts`); 40 public type pages (`/t/<lang>/<type>`) with their own link
+  previews, which is where a share now lands; a comparison with the friend who sent the
+  link; `/log`, three taps a week with a shelf of what the visitor uses; a bottom tab bar;
+  the type first on `/report`, then products, then the routine. The texture pictures are
+  drawn by `scripts/textures/render.py` and the link previews by
+  `scripts/brand/render.mjs`; no generated-AI imagery.
+
+  **Removed:** `/api/reason`. It sent the skin type and concerns to ARU's server and on to
+  OpenAI with no consent step, could add no fact the catalogue row does not hold, and
+  changed a sentence while it was being read. `lib/recommend.ts` writes the reason in the
+  browser. Also gone: the handwriting font, the character art, the mood cards.
+
+  **Not changed:** the three consent items and their audit trail, what a consented photo
+  analysis sends, when the reminder email goes out, `efficacyClean()`, the no-score rule,
+  the merchant hosts and links, the ML pipeline.
+
+  **Review:** seven agents on the finished build (flow, failure and storage, accessibility,
+  and the copy in ja/zh and en/ar). The first two filed 13 findings, each reproduced by a
+  second agent; accessibility filed 9. Taken, among them: in-page links left a history
+  entry whose Back changed only the address; the tab bar's own link did nothing on the
+  products step; a second tap on share fell back to copying the link; a tab left open past
+  Sunday saved the new week's answer and then asked again; a started product could be
+  started again, moving its date; someone who said "shiny but tight" could be told their
+  skin was not tight; the 61st shelf item was the one dropped; the fixed bar covered the
+  focused control. 226 existing translations were corrected.
+  `tests/e2e/redesign-flow.spec.ts` holds 20 of these paths: all 20 failed on the build
+  that was reviewed and pass on the fixed one.
+
+  Seven more agents then ported the older browser specs to the new screens, each checking
+  that its guards still fail on the defect they were written for, and found more: /care and
+  /log opened part of the way down when entered from a scrolled page, below the first shop
+  button (`app/components/open-at-top.tsx`); the first shop button and the two buttons under
+  the result lay behind the tab bar at 390x664, an iPhone with Safari's bars showing; an
+  Arabic type page opened by an English reader had its arrow backwards and Korean letter
+  spacing; answers to the first quiz question wiped the concerns saved in an earlier tab;
+  switching the card's size while its picture was being made laid the wrong picture over
+  it; one null in the scan history took the whole report page; three cards' buttons did not
+  say which product they were for. All fixed, each with the spec that found it.
+
+  **Unverified:** a share and a saved image on a real iPhone, a capture on a real camera,
+  whether LINE's `openExternalBrowser=1` behaves as intended, and every assumption about
+  whether people will share a type at all.
+
+  *Gates:* on the final tree, `npm run smoke` gives `Test Files 160 passed (160) / Tests 1347
+  passed (1347)`, **625 passed (22.4m)**, `Ran 176 tests` **OK** and **Smoke test passed.**
+  tsc gives **0**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. Only docs changed
+  after the run, and vitest was rerun on the result.
+  Rotation: the cycle 123 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 122.
+
 - 2026-12-27 (cycle 125) — **The crop expiry job the cycle 122 item asks for is written
   and tested, and left unmerged as a draft pull request for the owner: it removes Storage
   objects in production, so it lands only with the owner's approval. And an e2e spec that
@@ -2537,87 +2636,3 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   free`. Only docs changed after it, and vitest was rerun on the result.
   Rotation: the cycle 121 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 120.
-
-- 2026-12-26 (cycle 123) — **The first cycle in 71 days: the last merge was cycle 122 on
-  2026-10-16, and why the routine delivered nothing in between is not visible from this
-  session (it reads enabled, unsuspended, last fired today). Two things the gap made
-  urgent were fixed: the crop-retention item cycle 122 filed for "before 2026-12-27", and
-  a pinned Next.js 16.2.9 that `npm audit` now lists with critical advisories. The upgrade
-  turned up two latent test problems, both fixed.** The cycle ran in a fresh container:
-  `npm ci` (18 s), Chromium 1243 at `chrome-linux64`, Python 3.13.18. Baseline on
-  `2ae82e4` before any change: vitest `155 passed (155) / 1295 passed (1295)`, `Ran 176
-  tests` **OK**, tsc **13**, eslint `✖ 2 problems (0 errors, 2 warnings)`.
-
-  **Fixed:**
-  - `/api/sync` uploaded a research crop already past the retention `/privacy` states
-    (`SUPABASE_CROP_RETENTION_DAYS` from capture, default 180): it wrote `retention_until`
-    and nothing read it, and `/ops` re-sends every crop the device holds. It now skips
-    such a crop before the upload, says so in a warning, and the dry run counts the crops
-    it will skip; an unset, blank, non-numeric or overflowing value falls back to 180
-    instead of turning the check off. Deleting crops the server already holds past their
-    date is still not done (the cycle 122 item, now narrowed to that).
-    `tests/sync-crop-retention.regression-60.test.ts`. Three older sync tests used a fixed
-    crop date of 2026-10-03 that this skip would have turned red on 2027-04-01; they now
-    use a crop an hour old.
-  - **Next.js 16.2.9 → 16.4.6** (and `eslint-config-next`), the last 16.4 patch
-    (2026-11-09); every advisory `npm audit` listed for `next` is closed by 16.4.5, among
-    them a Middleware/Proxy bypass (`proxy.ts` puts Basic auth in front of `/ops`,
-    `/pilot` and `/eval`) and remote code execution in the Image Optimization API. `sharp`
-    moved to 0.35.6 with it, and the `postcss` override was raised from `^8.5.10` to
-    `^8.5.23`, because the old floor held `next`'s own patched pin down to 8.5.19.
-    `baseline-browser-mapping`, the last production advisory, moved from 2.10.40 to
-    2.11.46 in the lockfile only (in range for both packages that use it). The lockfile
-    was regenerated from the base lockfile with npm 11.21.3, which keeps its 44 `libc`
-    annotations; only the upgraded packages and their patched dependencies changed. `npm
-    audit --omit=dev`: **7 vulnerabilities (3 moderate, 3 high, 1 critical)** before,
-    **found 0 vulnerabilities** after. With dev dependencies: **23 vulnerabilities (13
-    moderate, 7 high, 3 critical)** before, **16 vulnerabilities (10 moderate, 4 high, 2
-    critical)** after; the two critical ones are Windows-only command injection in dev
-    tooling (`cross-spawn`, and `launch-editor` under `vite`), not shipped.
-  - Next 16.4.6's `next build` type-checks the test files, and the 13 tsc errors the gates
-    had carried as a baseline (all in tests) failed it, as they would a Vercel deploy.
-    Each was a type-only fix (a no-op `/s` flag on a regex with no `.`, a
-    `HTMLVideoElement` annotation, a `Map<string, string>`, a guard on a nullable region).
-    tsc is now **0**.
-  - The Hangul sweep's "did this page render" floor counted every text node in `<body>`,
-    including the RSC payload Next inlines as `<script>` text. Next 16.4.6 splits that
-    payload into fewer blocks, so `/checkin not yet due` went from 17 counted text nodes
-    to 13, the same 10 of them outside `<script>` both times, and fell under its floor of
-    15 in en/ja/zh/ar (16.2.9 in the same container: 17, passing). The count now skips
-    text in script, style, noscript, template and title, the tags the Hangul check already
-    skipped. Measured that way in all four locales (every locale gave the same count),
-    eight floors were above what the page renders (a not-found page renders 5 text nodes
-    against a floor of 8 that only script text had been clearing). Every floor above the
-    measured count less max(1, round(10%)) was lowered to exactly that: those eight, four
-    more that would otherwise have sat at zero margin, and two within one or two nodes;
-    the rest were already below it.
-
-  A two-round review. The first (two lenses: the retention change and its tests; the
-  upgrade) found no blocker, **1** should-fix item and **5** nits, all taken: the
-  `postcss` override held `next`'s own patched pin down to 8.5.19; the lockfile npm 10
-  wrote had dropped its 44 `libc` annotations (regenerated with npm 11.21.3); the READMEs
-  still said 16.2.9; a malformed `SUPABASE_CROP_RETENTION_DAYS` turned the skip off; the
-  dry run did not report expired crops; and the three edited sync tests failed at a 1-day
-  retention. The second (two lenses) found **1** should-fix item and **7** nits, all
-  taken: four untouched sweep floors sat at zero margin after the counting change, so the
-  rule now covers every state; the dry-run count included crops the upload skips earlier
-  for another reason; a blank or overflowing retention value still slipped past the
-  fallback; the sweep's comments claimed more than the code (visibility, tag case, an
-  unsaved 16.2.9 count, two older counts); `AGENTS.md` still said 16.2.9; and the last
-  production advisory could be closed in the lockfile alone. Smoke failed four times
-  before it passed, each fixed rather than retried: `next build` type-checked the test
-  files; four Hangul-sweep renders fell under their floor;
-  `tests/dependency-security.test.ts` pinned the old override string (updated, with the
-  reason); and orphaned `next-server` processes from a run stopped mid-way held port 3102.
-  This container has neither `ss` nor `netstat`, so the pre-run port check the earlier
-  runs printed as clear was not checking anything; ports are now probed with curl.
-
-  *Gates:* on `2ae82e4` before any change, vitest `155 passed (155) / 1295 passed (1295)`.
-  On the code-final tree: `npm run smoke` gives `Test Files 156 passed (156) / Tests 1302
-  passed (1302)`, **369 passed (9.7m)**, `Ran 176 tests` **OK** and **Smoke test passed.**
-  tsc gives **0**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in
-  3100–3109 refused a curl connection before the run, and smoke printed `ok port 3102
-  free` and `ok port 3104 free`. Only docs changed after it (this entry, the rotation
-  and the cycle 122 item), and vitest was rerun on the result.
-  Rotation: the cycle 120 entry moved verbatim to the end of
-  `docs/autopilot-changelog.md`, after cycle 119.

@@ -13,32 +13,38 @@
          Checked by "every HTML file under public/ says noindex". -->
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#ffffff" />
-    <title>아루 ARU — 오프라인</title>
+    <title>ARU 오프라인</title>
+    <!-- Everything is inline: this page is only ever shown when nothing can be fetched.
+         The colours are the ones app/globals.css names ink, ink-soft and paper. -->
     <style>
-      * { box-sizing: border-box; }
-      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #fff; color: #1a1a1a; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      main { width: min(100%, 420px); border: 1px solid #dcdcdc; border-radius: 12px; padding: 28px 24px; text-align: center; }
-      .mark { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; background: #1a1a1a; color: #fff; font-weight: 800; letter-spacing: .04em; }
-      h1 { margin: 0 0 10px; font-size: 24px; line-height: 1.25; }
-      p { margin: 0; color: #3d3d3d; font-size: 14px; line-height: 1.6; }
-      button { width: 100%; min-height: 48px; margin-top: 22px; border: 0; border-radius: 9px; background: #d9362b; color: #fff; font: inherit; font-weight: 800; cursor: pointer; }
-      small { display: block; margin-top: 14px; color: #6e6e6e; line-height: 1.5; }
+      * { box-sizing: border-box; margin: 0; }
+      body { background: #ffffff; color: #14171a; font-family: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; font-size: 16px; line-height: 1.6; word-break: keep-all; -webkit-font-smoothing: antialiased; }
+      main { max-width: 560px; margin-inline: auto; padding: 16px 20px 56px; }
+      svg { display: block; }
+      h1 { margin-top: 34px; font-size: 28px; line-height: 1.26; font-weight: 700; letter-spacing: -0.03em; }
+      p { margin-top: 10px; color: #3a4046; }
+      button { width: 100%; min-height: 56px; margin-top: 24px; padding: 12px 20px; border: 0; border-radius: 10px; background: #14171a; color: #ffffff; font: inherit; font-size: 16.5px; font-weight: 700; cursor: pointer; }
+      button:focus-visible { outline: 2.5px solid #14171a; outline-offset: 3px; }
+      small { display: block; margin-top: 24px; font-size: 15px; color: #3a4046; }
     </style>
   </head>
   <body>
     <main>
-      <div class="mark" aria-hidden="true">ARU</div>
+      <svg viewBox="0 0 80 32" width="60" height="24" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="ARU">
+        <circle cx="14" cy="16.5" r="10" />
+        <path d="M24 6.5v20M37 6.5v20M37 16c0-6 4-9.6 10-9.4M55.5 6.5v10.5a10 10 0 0 0 20 0V6.5M75.5 17v9.5" />
+      </svg>
       <h1>지금은 연결할 수 없어요</h1>
-      <p>처음 스캔하거나 새 추천을 만들려면 네트워크 연결이 필요해요. 연결을 확인한 뒤 다시 시도해 주세요.</p>
-      <button type="button" onclick="location.reload()">다시 시도</button>
+      <p>ARU를 열려면 인터넷 연결이 필요해요. 연결을 확인한 뒤 다시 시도해 주세요.</p>
+      <button type="button" onclick="location.reload()">다시 시도 <span lang="en">/ Try again</span></button>
       <!-- `lang="en"` on this line and not on <html>: the page is Korean with one
            English sentence, and a single document language made a screen reader read
            the English with Korean pronunciation rules (WCAG 3.1.2 Language of Parts).
            What this does NOT fix, and it is recorded rather than papered over: a ja/zh/ar
            visitor still gets Korean plus this line. The page is a static file with no
            dictionary and no build step, so serving it in five languages means five
-           copies of the copy inside it — a bigger change than the mismatch justifies. -->
-      <small lang="en">ARU needs a connection for first use. Check your network and try again.</small>
+           copies of the copy inside it, a bigger change than the mismatch justifies. -->
+      <small lang="en">ARU needs a connection to open. Check your network and try again.</small>
     </main>
   </body>
 </html>

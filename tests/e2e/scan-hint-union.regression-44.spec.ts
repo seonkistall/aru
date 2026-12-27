@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { expectQuizStep, quizAction } from "./support/quiz";
 
 /**
  * Regression: the scan hint on `/survey` said it had selected concerns it had not.
@@ -29,53 +30,67 @@ import { expect, test } from "@playwright/test";
  * `hintFor`, which is cycle 64's rule and what lets a deliberately cleared list stay
  * cleared — `survey-draft-lang-switch.regression-40` pins that side and is unedited. No
  * copy changed.
+ *
+ * 2026-12 redesign: the sentence and the chips are question 4 of the quiz, and the type,
+ * category and budget chips are gone from it. The rule is the same, over a survey saved
+ * with today's feel answers and over one saved before they existed.
  */
 
 const DRAFT_KEY = "aru_survey_draft_v1";
-// A submitted survey whose single concern is disjoint from anything the readings below
+// Submitted surveys whose single concern is disjoint from anything the readings below
 // flag, so every pressed hint chip can only have come from the hint.
-const SUBMITTED = { type: "건성", concerns: ["건조"], budget: 29000, avoid: [], category: "세럼" };
+const BEFORE_REDESIGN = { type: "건성", concerns: ["건조"], budget: 29000, avoid: [], category: "세럼" };
+const SUBMITTED = { ...BEFORE_REDESIGN, feel: { bare: 1, noon: 1, react: 0 } };
 
-async function seed(page: import("@playwright/test").Page, scan: Record<string, number>) {
+const options = (page: Page) => page.locator('main [role="group"] button');
+const chip = (page: Page, name: string) => page.locator("main").getByRole("button", { name, exact: true });
+const draftOf = (page: Page) =>
+  page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null") as { concerns: string[]; hintFor: string | null }, DRAFT_KEY);
+
+/** To the concerns, answering the feel questions as SUBMITTED does. */
+async function openConcerns(page: Page) {
+  await page.goto("/survey");
+  await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
+  for (const [i, choice] of [1, 1, 0].entries()) {
+    await expectQuizStep(page, i + 1);
+    await options(page).nth(choice).click();
+  }
+  await expectQuizStep(page, 4);
+  // The hint block is on screen, which is what makes the sentence a promise.
+  await expect(page.locator('main a[href="/scan"]')).toBeVisible();
+}
+
+async function seed(page: Page, survey: unknown, scan: Record<string, number>) {
   await page.addInitScript(
-    ([survey, reading]) => {
-      try {
-        localStorage.setItem("aru.lang", "ko");
-        sessionStorage.setItem("gyeol_survey", JSON.stringify(survey));
-        sessionStorage.setItem("gyeol_scan", JSON.stringify(reading));
-      } catch {
-        /* private mode — the in-memory fallback keeps the session working */
-      }
+    ([answers, reading]) => {
+      localStorage.setItem("aru.lang", "ko");
+      sessionStorage.setItem("gyeol_survey", JSON.stringify(answers));
+      sessionStorage.setItem("gyeol_scan", JSON.stringify(reading));
     },
-    [SUBMITTED, scan] as const,
+    [survey, scan] as const,
   );
 }
 
-async function openSurvey(page: import("@playwright/test").Page) {
-  await page.goto("/survey");
-  await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
-  // The hint block is on screen, which is what makes the sentence a promise.
-  await expect(page.getByRole("link", { name: "카메라로 다시 살펴보기" })).toBeVisible();
+/** The signals the sentence itself names, read off the rendered text rather than assumed:
+ *  every chip label that occurs in it, in the order it occurs. */
+async function namedSignals(page: Page): Promise<string[]> {
+  const sentence = await page.locator('main p:has(+ a[href="/scan"])').innerText();
+  const labels = (await options(page).allInnerTexts()).map((label) => label.trim());
+  expect(labels, "question 4 offers its twelve concerns").toHaveLength(12);
+  return labels.filter((label) => sentence.includes(label)).sort((a, b) => sentence.indexOf(a) - sentence.indexOf(b));
 }
 
-/** The signals the sentence itself names, read off the rendered text rather than assumed. */
-async function namedSignals(page: import("@playwright/test").Page): Promise<string[]> {
-  const text = await page.locator("main p").filter({ hasText: "사진에서 확인한" }).first().innerText();
-  const match = text.match(/사진에서 확인한 (.+?) 항목을/);
-  expect(match, `the hint sentence must name its signals: ${text}`).not.toBeNull();
-  return match![1].split("·");
-}
+const pressedLabels = (page: Page) =>
+  page.locator('main [role="group"] button[aria-pressed="true"]').evaluateAll((els) => els.map((el) => el.textContent!.trim()));
 
-const pressedLabels = (page: import("@playwright/test").Page) =>
-  page.locator('main button[aria-pressed="true"]').evaluateAll((els) => els.map((el) => el.textContent!.trim()));
-
-for (const [label, scan, count] of [
-  ["one signal", { oil: 3, redness: 0, pores: 0, confidence: 0.9 }, 1],
-  ["three signals", { oil: 3, redness: 2, pores: 2, confidence: 0.9 }, 3],
+for (const [label, survey, scan, count] of [
+  ["one signal, over a submitted survey,", SUBMITTED, { oil: 2, redness: 0, pores: 0, confidence: 0.9 }, 1],
+  ["three signals, over a submitted survey,", SUBMITTED, { oil: 2, redness: 2, pores: 2, confidence: 0.9 }, 3],
+  ["three signals, over a survey from before the redesign,", BEFORE_REDESIGN, { oil: 2, redness: 1, pores: 1, confidence: 0.9 }, 3],
 ] as const) {
-  test(`the scan hint's ${label} are pressed over a submitted survey, and the visitor's own concern stays`, async ({ page }) => {
-    await seed(page, scan);
-    await openSurvey(page);
+  test(`the scan hint's ${label} show as pressed, and the visitor's own concern stays`, async ({ page }) => {
+    await seed(page, survey, scan);
+    await openConcerns(page);
 
     const signals = await namedSignals(page);
     expect(signals, `the reading flags ${count}`).toHaveLength(count);
@@ -88,42 +103,47 @@ for (const [label, scan, count] of [
       `the sentence names ${signals.join("·")} as selected, so each must be pressed`,
     ).toEqual([]);
 
-    // And the visitor's own answer was added to, not replaced.
+    // And the visitor's own answer was added to, not replaced, with nothing else pressed.
     expect(pressed, "the submitted concern must still be pressed").toContain("건조");
-    expect(pressed, "the three required answers must still be pressed").toEqual(
-      expect.arrayContaining(["세럼", "건성", "2만원"]),
-    );
-    await expect(page.getByRole("button", { name: "내 스킨케어 결과 보기" })).toBeEnabled();
+    expect(pressed).toHaveLength(count + 1);
+    await expect(quizAction(page)).toBeEnabled();
 
-    // The draft records the union with the visitor's own concern FIRST, in their order.
-    const draft = await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY);
-    const parsed = JSON.parse(draft!) as { concerns: string[]; hintFor: string | null };
-    expect(parsed.concerns[0], "the visitor's order comes first").toBe("건조");
-    expect(parsed.concerns, "no concern is added twice").toHaveLength(new Set(parsed.concerns).size);
-    expect(parsed.concerns).toEqual(["건조", ...signals]);
-    expect(parsed.hintFor, "the draft records which hint it absorbed").toBe(signals.join(","));
+    // The draft records the union with the visitor's own concern FIRST, in their order,
+    // and which hint it absorbed.
+    const draft = await draftOf(page);
+    expect(draft.concerns).toEqual(["건조", ...signals]);
+    expect(draft.hintFor, "the draft records which hint it absorbed").toBe(signals.join(","));
   });
 }
+
+test("a concern the visitor already chose and the photo also flags is not listed twice", async ({ page }) => {
+  await seed(page, { ...SUBMITTED, concerns: ["붉은기", "건조"] }, { oil: 2, redness: 2, pores: 0, confidence: 0.9 });
+  await openConcerns(page);
+  expect(await namedSignals(page)).toEqual(["유분", "붉은기"]);
+  expect((await draftOf(page)).concerns).toEqual(["붉은기", "건조", "유분"]);
+});
 
 test("an absorbed hint is not re-applied on the next mount, so removing one of its concerns sticks", async ({ page }) => {
   // The union must stay once-per-hint. If it ran on every mount it would undo the tap
   // that removes a concern the photo suggested, which is exactly what the sentence
   // invites ("내 느낌과 다르면 바꿔주세요").
-  await seed(page, { oil: 3, redness: 2, pores: 2, confidence: 0.9 });
-  await openSurvey(page);
+  await seed(page, SUBMITTED, { oil: 2, redness: 2, pores: 2, confidence: 0.9 });
+  await openConcerns(page);
   const signals = await namedSignals(page);
   expect(signals).toHaveLength(3);
   expect(await pressedLabels(page)).toEqual(expect.arrayContaining(signals.slice()));
 
   // The visitor disagrees with one of them and taps it off.
   const dropped = signals[0];
-  await page.getByRole("button", { name: dropped, exact: true }).click();
-  await expect(page.getByRole("button", { name: dropped, exact: true })).toHaveAttribute("aria-pressed", "false");
-  const afterTap = await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY);
-  expect(JSON.parse(afterTap!).concerns, "the draft records the removal").not.toContain(dropped);
+  await chip(page, dropped).click();
+  await expect(chip(page, dropped)).toHaveAttribute("aria-pressed", "false");
+  expect((await draftOf(page)).concerns, "the draft records the removal").not.toContain(dropped);
 
-  // Same hint, same session, a fresh mount: the draft has already absorbed it.
-  await openSurvey(page);
+  // Same hint, same session, a fresh mount, which opens on the question that was left: the
+  // draft has already absorbed the hint.
+  await page.reload();
+  await expectQuizStep(page, 4);
+  await expect(page.locator('main a[href="/scan"]')).toBeVisible();
   expect(await namedSignals(page), "the sentence is unchanged").toEqual(signals);
   const pressed = await pressedLabels(page);
   expect(pressed, "the removal survives the remount").not.toContain(dropped);

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { TEXTURE_KEYS } from "@/lib/texture-type";
 
 /**
  * Cycle 39, acquisition. Measured on a production build before this spec
@@ -11,10 +12,19 @@ import { expect, test, type Page } from "@playwright/test";
  * The unit test (`tests/seo-metadata.test.ts`) pins the route table. This pins
  * what a crawler is actually served over HTTP, which is the only thing that
  * matters: a table can be right while a layout is missing.
+ *
+ * 2026-12 redesign: /log joined the noindex pages, and forty public type pages
+ * (/t/<language>/<type>) joined the sitemap. They are the only part of the product with an
+ * address per language, so they are the only entries that may claim language alternates.
  */
 
 const INDEXABLE = ["/", "/scan", "/survey", "/privacy", "/guide/serum-for-combination-skin", "/guide/toner-for-oily-skin"];
-const NOINDEX = ["/report", "/care", "/checkin", "/studio", "/unsubscribe"];
+const NOINDEX = ["/report", "/care", "/log", "/checkin", "/studio", "/unsubscribe"];
+
+/** Address segment -> the tag a search engine reads. Written out here, not imported: these
+ *  are the served addresses, and a rename breaks every link already shared. */
+const TYPE_PAGE_TAGS = { ko: "ko", en: "en", ja: "ja", zh: "zh-Hans", ar: "ar" } as const;
+const TYPE_PAGES = Object.keys(TYPE_PAGE_TAGS).flatMap((lang) => TEXTURE_KEYS.map((key) => ({ lang, key, path: `/t/${lang}/${key}` })));
 
 /**
  * `/ops`, `/pilot` and `/eval` are internal, and what a crawler is served for them
@@ -36,6 +46,17 @@ const INTERNAL = ["/ops", "/pilot", "/eval"];
 const internalRendersHere = process.env.ARU_E2E_SERVER === "dev";
 
 const ORIGIN = "https://aru-beauty.vercel.app";
+
+/** What every page of one type has to name: itself, its four siblings and the default. */
+const alternatesOf = (key: string): [string, string][] => [
+  ...Object.entries(TYPE_PAGE_TAGS).map(([lang, tag]): [string, string] => [tag, `${ORIGIN}/t/${lang}/${key}`]),
+  ["x-default", `${ORIGIN}/t/en/${key}`],
+];
+/** `<link rel="alternate" hreflang href>` in either attribute order, in HTML or in the sitemap. */
+const alternatesIn = (markup: string): [string, string][] =>
+  [...markup.matchAll(/<(?:xhtml:)?link [^>]*>/g)]
+    .map(([tag]): [string | undefined, string | undefined] => [/hreflang="([^"]+)"/i.exec(tag)?.[1], /href="([^"]+)"/.exec(tag)?.[1]])
+    .filter((pair): pair is [string, string] => Boolean(pair[0] && pair[1]));
 
 async function head(page: Page, path: string) {
   const response = await page.goto(path, { waitUntil: "domcontentloaded" });
@@ -70,12 +91,21 @@ test("sitemap.xml lists the indexable pages and nothing that is noindex", async 
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toContain("xml");
   const body = await response.text();
-  const locations = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-  expect(locations).toEqual(INDEXABLE.map((path) => (path === "/" ? ORIGIN : `${ORIGIN}${path}`)));
+  const entries = [...body.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
+  const locations = entries.map((entry) => /<loc>([^<]+)<\/loc>/.exec(entry)?.[1]);
+  expect(TYPE_PAGES).toHaveLength(40);
+  expect(locations).toEqual([
+    ...INDEXABLE.map((path) => (path === "/" ? ORIGIN : `${ORIGIN}${path}`)),
+    ...TYPE_PAGES.map(({ path }) => `${ORIGIN}${path}`),
+  ]);
   for (const path of [...NOINDEX, ...INTERNAL]) expect(locations).not.toContain(`${ORIGIN}${path}`);
   expect(body).not.toContain("<lastmod>");
-  // No per-locale URLs exist, so no alternate can honestly be claimed.
-  expect(body).not.toContain("hreflang");
+  // Everywhere else the language is chosen on the same URL, so no alternate can honestly
+  // be claimed there.
+  for (const entry of entries.slice(0, INDEXABLE.length)) expect(entry).not.toContain("hreflang");
+  for (const [i, { key, path }] of TYPE_PAGES.entries()) {
+    expect(alternatesIn(entries[INDEXABLE.length + i]), path).toEqual(alternatesOf(key));
+  }
 });
 
 for (const path of INDEXABLE) {
@@ -90,6 +120,41 @@ for (const path of INDEXABLE) {
     expect(meta.ogUrl).toBe(meta.canonical);
     // Absolute, or a messenger scraper cannot fetch it.
     expect(meta.ogImage).toBe(`${ORIGIN}/og.png`);
+  });
+}
+
+/** Width and height out of a JPEG's frame header. */
+function jpegSize(file: Buffer): [number, number] {
+  for (let at = 2; at < file.length && file[at] === 0xff; at += 2 + file.readUInt16BE(at + 2)) {
+    const marker = file[at + 1];
+    // SOF0-SOF15, less the three in that range that are not frame headers.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [file.readUInt16BE(at + 7), file.readUInt16BE(at + 5)];
+  }
+  return [0, 0];
+}
+
+for (const lang of Object.keys(TYPE_PAGE_TAGS)) {
+  test(`the eight ${lang} type pages are served as indexable, each naming itself and its siblings`, async ({ request }) => {
+    for (const { key, path } of TYPE_PAGES.filter((page) => page.lang === lang)) {
+      const response = await request.get(path);
+      expect(response.status(), path).toBe(200);
+      const html = await response.text();
+      const meta = (attr: string) => new RegExp(`<meta ${attr} content="([^"]*)"`).exec(html)?.[1];
+      expect(meta('name="robots"'), path).toBe("index, follow");
+      expect(/<link rel="canonical" href="([^"]*)"/.exec(html)?.[1], path).toBe(`${ORIGIN}${path}`);
+      expect(meta('property="og:url"'), path).toBe(`${ORIGIN}${path}`);
+      // The preview title leaves the brand to `og:site_name`.
+      expect(/<title[^>]*>([^<]*)<\/title>/.exec(html)?.[1], path).toBe(`${meta('property="og:title"')} | ARU`);
+      // An alternate that is not returned by the page it names is ignored, so what the page
+      // serves has to be the same list the sitemap gives.
+      expect(alternatesIn(html), path).toEqual(alternatesOf(key));
+      // Its own picture, in its own language, at the size it declares.
+      expect(meta('property="og:image"'), path).toBe(`${ORIGIN}/og/${lang}-${key}.jpg`);
+      expect([meta('property="og:image:width"'), meta('property="og:image:height"')], path).toEqual(["1200", "630"]);
+      const image = await request.get(`/og/${lang}-${key}.jpg`);
+      expect(image.status(), path).toBe(200);
+      expect(jpegSize(await image.body()), path).toEqual([1200, 630]);
+    }
   });
 }
 
@@ -138,7 +203,7 @@ test("no two pages share a title or a description", async ({ request }) => {
   const descriptions: string[] = [];
   // The internal three serve no document in production, where `tests/seo-metadata.test.ts`
   // is what holds their titles and descriptions apart (its own `new Set(...)` checks).
-  for (const path of [...INDEXABLE, ...NOINDEX, ...(internalRendersHere ? INTERNAL : [])]) {
+  for (const path of [...INDEXABLE, ...TYPE_PAGES.map((page) => page.path), ...NOINDEX, ...(internalRendersHere ? INTERNAL : [])]) {
     const html = await (await request.get(path)).text();
     titles.push(html.match(/<title[^>]*>([^<]*)<\/title>/)?.[1] ?? "");
     descriptions.push(html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "");

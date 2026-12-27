@@ -8,9 +8,13 @@
 ```mermaid
 flowchart LR
     subgraph Client["📱 클라이언트 (Next.js 16 / 브라우저)"]
-        HOME[홈 /] --> SCAN[촬영 /scan]
-        SCAN --> SURVEY[설문 /survey]
-        SURVEY --> REPORT[추천 /report]
+        HOME[홈 /] --> SURVEY[질문 5개 /survey]
+        TYPE["공개 제형 페이지 /t/언어/타입"] --> SURVEY
+        SURVEY --> REPORT[제형·제품·루틴 /report]
+        REPORT -.선택.-> SCAN[촬영 /scan]
+        SCAN --> SURVEY
+        REPORT --> LOG[주간 기록 /log]
+        REPORT -- 친구에게 보내기 --> TYPE
         REPORT --> CARE[케어 /care]
         REPORT --> STUDIO[공유카드 /studio]
         SCAN -.연구모드.-> PILOT[/pilot 세션]
@@ -20,7 +24,6 @@ flowchart LR
 
     subgraph API["서버 라우트 (Vercel)"]
         ANALYZE["/api/analyze<br/>비전 교차검증"]
-        REASON["/api/reason<br/>추천 카피 LLM"]
         OUT["/api/out<br/>커머스 클릭 추적"]
         SYNC["/api/sync<br/>파일럿 배치 업로드"]
         REENGAGE["/api/reengage/*<br/>구독·발송·해지·정리"]
@@ -34,7 +37,6 @@ flowchart LR
     end
 
     SCAN -- "동의 시 피부 ROI 크롭" --> ANALYZE --> GEM
-    REPORT --> REASON --> GEM
     CARE & REPORT --> OUT -- "UTM + 허용목록 302" --> SHOP
     OPS -- "SYNC_TOKEN + 오리진 가드" --> SYNC --> SB
     REPORT -- "명시적 이메일 구독" --> REENGAGE --> SB
@@ -122,12 +124,12 @@ flowchart LR
 ```mermaid
 flowchart TD
     A[설문 + 스캔 신호] --> B["recommend()<br/>타입/고민/제외성분/카테고리 스코어링<br/>→ 톤·브랜드 다양화 → picks"]
-    B --> C["이유 문구: 템플릿 → /api/reason LLM 다듬기<br/>모든 카피 efficacyClean() 필터 (의료 클레임 차단)"]
+    B --> C["이유 문구: 제품 정보와 답변으로 브라우저에서 작성<br/>모든 카피 efficacyClean() 필터 (의료 클레임 차단)"]
     B --> D["routineFor(): 아침/저녁 루틴<br/>단계별 왜(실신호 근거) + 주기 칩<br/>스캔 미적용 시 설문 근거만 사용"]
     C & D --> E[리포트]
     E --> F["/api/out?sku&merchant&placement<br/>허용목록 검증 + UTM + 파트너 오버라이드<br/>(COMMERCE_LINK_OVERRIDES_JSON)"]
     F --> G[올리브영 · 네이버 · 쿠팡 · 글로벌]
-    E --> H["공유 카드 /studio<br/>실스캔 프리필 → Web Share(카톡)"]
+    E --> H["공유 카드 /studio<br/>제형 이미지와 공개 제형 주소 → Web Share"]
     G -.클릭 기록.-> I[care intents → 제휴 협상 지표]
 ```
 

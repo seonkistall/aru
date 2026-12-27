@@ -1,15 +1,26 @@
 # ARU
 
-**A 30-second, on-device skin scan that honestly picks your K-beauty routine.**
+**Five questions tell you which skincare texture your skin is most like, and which K-beauty products fit it.**
 
-ARU is a mobile-first web app. It combines an optional on-device camera reading
-with a short questionnaire, then proposes up to three K-beauty product
-candidates and a morning/evening routine that fit the user's preferences,
-budget and context — no account required.
+ARU is a mobile-first web app in Korean, English, Japanese, Chinese and Arabic.
+The questions put a visitor in one of eight texture types (water gel, jelly, dew,
+foam, cream, melting balm, milk, cotton), name up to three K-beauty products per
+category with the reason for each, and lay out a short morning and evening
+routine. No account, no photo. The camera reading, which runs on the device, is
+an optional second step.
 
-The camera result describes cosmetic tendencies visible in the current photo.
-It is **not** a medical diagnosis, treatment, or condition monitor. The whole
-recommendation flow can also be completed with the questionnaire alone.
+Two loops are built around that result. A visitor can send their type to a friend
+and see which products the two of them could buy one of, and a weekly log takes
+three taps and shows what the weeks looked like before and after a product was
+started.
+
+The type is a cosmetic preference label, and the camera result describes
+tendencies visible in one photo. Neither is a medical diagnosis, treatment, or
+condition monitor.
+
+Why the product looks like this, what it would take to reach US$100K a month and
+the conditions for stopping: [docs/redesign-2026-12.md](docs/redesign-2026-12.md)
+(Korean).
 
 - **Live:** <https://aru-beauty.vercel.app>
 - **Demo video (3 min):** <https://youtu.be/oc-ccLo-yn0>
@@ -56,8 +67,8 @@ recommendation flow can also be completed with the questionnaire alone.
   published promotion rule is untouched)
 - What a card shared from `/studio` should link back to, and why no cycle picked:
   [docs/share-return-path-decision.md](docs/share-return-path-decision.md)
-  (five options with what each costs; `shareUrl` is still unused because `/studio` holds
-  edited copy rather than the levels `moodShareUrl` needs — an owner decision)
+  (the September options; the 2026-12 redesign settled it: the card now carries a type, so
+  the share sheet gets that type's page and the image prints the site's address)
 - Whether a returning iPhone visitor still has a saved result to return to:
   [docs/webkit-script-storage-cap.md](docs/webkit-script-storage-cap.md)
   (read from WebKit's own source, because `webkit.org` is blocked here — the widely
@@ -78,9 +89,9 @@ of truth for the latest detail is [STATUS](docs/STATUS.md).
 
 | Area | Current state | Verified evidence | Next gate |
 |---|---|---|---|
-| Consumer Web | Product-polish production deploy + canary complete | PR #55, merge `024784c`, deployment `dpl_FCKydr4QKpM5Zh28aGrkxev6Ad8U`, full smoke and post-deploy mobile/API canary | Repeat the same gate on any code or env change |
+| Consumer Web | Every screen redesigned 2026-12-27; the evidence to the right is from the screens before it | Automated gate for the new screens: cycle 126 in [AUTOPILOT](docs/AUTOPILOT.md). Before: PR #55, merge `024784c`, deployment `dpl_FCKydr4QKpM5Zh28aGrkxev6Ad8U`, full smoke and post-deploy mobile/API canary | Repeat the same gate on any code or env change |
 | Security & data boundary | Production verified | RLS on 9 app tables, direct `anon`/`authenticated` privileges revoked, private crop bucket, CSP, Firewall, runtime secret validation | Re-verify on any schema or secret change |
-| Mobile UI/UX | Copy regression green across locales and viewports | 9 core routes × 5 locales × 4 viewports — a 180-combination text-fit matrix plus 320px manual browser QA | Extend the same matrix for new screens or translations |
+| Mobile UI/UX | Copy regression green across locales and viewports | Every consumer screen, in the states a visitor meets, × 5 locales × 4 viewports (320 to 768px): no cut text, no sideways scroll (`tests/e2e/product-copy-fit.spec.ts`) | Extend the same matrix for new screens or translations |
 | Android camera | Galaxy S25 Edge basic flow PASS | Permission, front-camera mirroring, quality gate, capture, retake | Lighting/reflection/occlusion/background-resume plus the iPhone Safari matrix |
 | iPhone Safari camera | Production WebKit lifecycle PASS, physical device PENDING | PR #60, merge `ece4617`, deployment `dpl_EZK8pi9EHAC75bZ2YwFKCBRZtLY9`; 5 lifecycle regressions (background, `mute`, `ended`, `pagehide`, explicit resume) green on public production | Permission/lens/rotation/capture matrix on current and previous iOS Safari hardware |
 | Email | Code complete; one consent question open | Explicit opt-in, signed expiring unsubscribe, withdrawal exclusion from the send query, retention-cleanup tests | Real delivery, unsubscribe and cron verification on a verified domain — and an owner decision on whether a repeat opt-in POST may re-consent an address that unsubscribed, which today it does ([decision doc](docs/reengage-resubscribe-consent-decision.md)) |
@@ -97,9 +108,10 @@ K-beauty buyers struggle to narrow candidates quickly because of the sheer
 number of products and the exaggerated language around them. ARU reduces that
 problem with these principles:
 
-- Start immediately on mobile, with no account creation.
+- Start immediately on mobile, with no account and no photo.
+- Give an answer worth keeping and sending before naming a single product.
 - The camera is optional; a failure or a denial always continues into the
-  questionnaire flow.
+  questions.
 - Prioritise the quality of the T-zone and cheek skin ROIs over "is a face
   visible" checks.
 - Cap recommendations at three candidates, each with its selection rationale
@@ -121,11 +133,28 @@ problem with these principles:
 
 ## Core user flows
 
-### 1. Camera journey
+### 1. The test
 
-`Home → scan permission / optional consent → skin-ROI quality gate → auto or
-manual capture → review/retake → survey → report → retailers · care · share →
-optional usage start / check-in`
+`Home (or a shared type page) → five questions → type → products → routine →
+retailers · care · share · weekly log`
+
+1. The first three questions (how skin feels bare, at noon, and with a new
+   product) set three axes: shine, tightness and reactivity. Each axis is high or
+   low, which gives the eight types (`lib/texture-type.ts`).
+2. The fourth and fifth ask what is on the visitor's mind and which ingredients
+   they avoid. Both can be skipped.
+3. The answers are also mapped to the skin type and concerns `lib/recommend.ts`
+   already scored on. Category and price range start at a default and are filters
+   on the products step instead of questions.
+4. The result has three tabs: the type, the products, the routine. Reasons are
+   written in the browser from the catalogue and the answers, and no request
+   carries either.
+
+### 2. The optional camera step
+
+`Home or the result → scan permission / optional consent → skin-ROI quality gate →
+auto or manual capture → review/retake → the questions, or straight back to the
+result when they were already answered`
 
 1. Entering `/scan`, the user first confirms the camera's purpose and the
    storage/transmission choices.
@@ -137,24 +166,36 @@ optional usage start / check-in`
 5. Right after capture the frame is re-validated at original resolution, and
    two extra frames are analysed to reduce transient noise.
 6. On insufficient quality, the app shows the reason and how to adjust, and
-   offers a retake or questionnaire-only continuation.
+   offers a retake or the questions alone. A low-quality photo is left out of the
+   recommendation and the result says so.
 7. On iPhone Safari, if a tab switch or camera-track interruption occurs, the
    existing stream is released and a recovery screen lets the user explicitly
    turn the camera back on.
 8. AI cross-checking and training crops each run only under their own separate,
    explicit consent.
 
-### 2. Questionnaire-only journey
+Camera denial, an unsupported browser, a model-loading failure or low light all
+land on the questions, and a result without a photo never invents scan evidence.
 
-`Home → survey → report → retailers · care · share → optional usage start /
-check-in`
+### Sending a type to a friend
 
-- Camera denial, an unsupported browser, model-loading failure, low light, or
-  the user's own choice all land on the same questionnaire fallback.
-- With no camera result, the report uses questionnaire answers only and never
-  fabricates scan evidence.
-- Without an AI provider key — or if the provider fails — the flow completes
-  with local recommendations and template copy.
+`Result → /t/<language>/<type>?via=friend → the friend takes the test → both types
+and the shared shelf`
+
+The link carries the type and nothing else. The friend's tab remembers it in
+session storage, so their own result can show both types and which of six everyday
+steps the two could share (`lib/share-type.ts`). If the friend sends theirs back,
+the first person gets the same comparison without taking the test again.
+
+### Weekly log
+
+`/log → three taps (less, usual, more) → this week's texture → twelve-week chart`
+
+Answers, product names and start dates stay in the browser's storage
+(`lib/skin-log.ts`). For a product with a start date the page counts "more than
+usual" weeks before and after it, and says next to the count that it proves
+nothing about the product. The weekly reminder is a calendar file made on the
+device, so it needs no address.
 
 ### 3. Research / pilot journey
 
@@ -183,21 +224,24 @@ unsubscribe → cleanup 30 days after unsubscribe or the 4-week send`
 
 | Route | Role | Failure / protection behaviour |
 |---|---|---|
-| `/` | Product intro, language switcher, camera/survey entry | Core CTAs keep 44px touch targets at 360px |
-| `/scan` | Camera quality gate, capture, on-device analysis | Permission/model/quality failure → retry or `/survey`; the live-camera `ready` phase is measured at 360x800 in all five locales, capture button above the fold |
-| `/survey` | Skin concerns, preferences, budget, exclusions | View and completion events recorded separately per session |
-| `/report` | Up to 3 candidates, selection reasons, trust notes | Verified local templates on AI failure |
-| `/care` | Morning/evening routine, usage start, retailers | Retailer clicks separated from usage start |
-| `/reco` | Candidate comparison and follow-up exploration | No unverified price/stock/review display |
-| `/studio` | Share-card editing, Web Share | Safely prefilled when a real scan result exists |
-| `/checkin` | 2- and 4-week post-usage check-in | Safe guidance when no local/subscription state exists; answer pills keep 44px touch targets in all five locales |
+| `/` | The test's entry; for a returning visitor, their type and this week's log | Core controls keep 44px touch targets at 360px |
+| `/survey` | The five questions | A half-finished set of answers survives a reload and a language switch; `/survey` without storage still completes |
+| `/report` | Type, products (up to 3 per category), routine | No stored answers → `/survey`; Back from a later step returns to the type first |
+| `/t/<language>/<type>` | 40 public type pages, one address per language | Server-rendered; unknown language or type → 404 |
+| `/log` | Weekly three-tap log and the products in use | Without a result it offers the test; nothing on it is sent |
+| `/scan` | Camera quality gate, capture, on-device analysis | Permission/model/quality failure → retry or `/survey`; capture button above the fold at 360x800 in all five languages |
+| `/care` | Retailers for each pick, and when to see a clinic | Retailer clicks separated from usage start; disclosure above every link group |
+| `/reco` | Redirect to `/report` | |
+| `/studio` | The type as an image, story or post size | Without a result it offers the test; when sharing files is unsupported the image is saved instead |
+| `/checkin` | 2- and 4-week post-usage check-in | Safe guidance when nothing was started in this browser |
 | `/privacy` | Data purpose, transmission, retention, deletion | Used as the public production URL |
 | `/guide/serum-for-combination-skin`, `/guide/toner-for-oily-skin` | Catalogue-built English guides that hand a searcher into `/scan` or `/survey` | Server-rendered: body is in the first HTML response, checked with JavaScript disabled |
 | `/unsubscribe` | Signed email unsubscribe | Rejects missing/tampered/expired tokens |
 | `/pilot`, `/ops`, `/eval` | Research participation, ops, evaluation | 404 in production unless explicitly enabled |
 
-Screenshots: [`docs/buildweek/assets`](docs/buildweek/assets) (English,
-1080×2160).
+Store screenshots: [`docs/play-store/assets`](docs/play-store/assets). The ones in
+[`docs/buildweek/assets`](docs/buildweek/assets) show the version submitted to
+Build Week in July 2026.
 
 ### What a search engine and a link preview see
 
@@ -206,9 +250,10 @@ Screenshots: [`docs/buildweek/assets`](docs/buildweek/assets) (English,
 [`lib/seo.ts`](lib/seo.ts), which is also the source for every page's title,
 description, canonical and `og:*`.
 
-Six URLs are indexable — `/`, `/scan`, `/survey`, `/privacy` and the two guide
-pages below — and the rule is measured rather than stylistic: those are the pages
-that render real content for a first-time visitor with empty device storage. Everything else renders from
+Forty-six URLs are indexable: `/`, `/scan`, `/survey`, `/privacy`, the two guide
+pages below and the 40 type pages (`lib/type-pages.ts`). The rule is measured rather
+than stylistic: those are the pages that render real content for a first-time visitor
+with empty device storage. Everything else renders from
 device storage, so a crawler arriving cold gets an empty state or a redirect —
 those pages are `noindex` but still carry their own title and description,
 because people share them. `/api/` is the only `Disallow`; a page that relies on
@@ -223,10 +268,11 @@ weeks after the owner submits the sitemap and both pages come out again.
 `public/offline.html` is a page too, and now says `noindex`: the route-table
 guard walks `app/`, so nothing there could ever have seen it.
 
-Language is chosen client-side on these same URLs, so metadata is English and
-there is no `hreflang` — see §4 of
-[`docs/discovery-metadata.md`](docs/discovery-metadata.md) for the measurements
-and for what per-locale URLs would take.
+The type pages have one address per language, so their metadata is in that language
+and they name each other with `hreflang`. Everywhere else the language is chosen
+client-side on one URL, so metadata is English; §4 of
+[`docs/discovery-metadata.md`](docs/discovery-metadata.md) has the measurements and
+what moving the rest would take.
 
 Each visitor downloads one locale dictionary, not five. Korean needs none — the
 Korean source strings are the message ids — and Japanese, Chinese and Arabic are a
@@ -253,7 +299,8 @@ to about 4.1s under an emulated latency-562.5ms / 180000-B/s profile. For exactl
 interval the page is held: `<body>` carries `inert`, `aria-busy` and a
 `data-aru-lang-pending` attribute that dims the controls, so a tap is refused rather than
 accepted and thrown away. Korean and English visitors never enter it and their first paint
-and geometry are unchanged. If the dictionary chunk fails to load, the hold lets go and the
+and geometry are unchanged. The type pages (`/t/...`) are not held either: the server already
+sent their text in the right language. If the dictionary chunk fails to load, the hold lets go and the
 page stays usable in English rather than staying inert.
 
 ## System architecture
@@ -266,8 +313,7 @@ flowchart LR
     W --> R["Survey · recommend · routine"]
     L --> R
     L -. "separate AI consent" .-> A["/api/analyze"]
-    R -. "optional copy phrasing" .-> X["/api/reason"]
-    A & X --> P["Gemini / OpenAI"]
+    A --> P["Gemini / OpenAI"]
     W --> D["Browser-local data"]
     D -. "pilot scope + sync token" .-> S["/api/sync"]
     S --> B["Private Supabase"]
@@ -366,7 +412,7 @@ background/resume behaviour.
 
 | Data | Default location | Purpose | Retention / deletion | Transmission condition |
 |---|---|---|---|---|
-| Current scan/survey state | Browser session/local | Restore the recommendation flow | User can delete everything | Every `/report` view sends skin type, chosen product category, matching survey concerns, budget band, the avoid list (for a pick that satisfies all of it) and the on-screen reason text (which can name concerns the camera read) to `/api/reason`, with no consent step; while `OPENAI_API_KEY` is set, all but the reason text go on to OpenAI. ARU does not store them. Nothing else is transmitted by default |
+| Current scan/survey state | Browser session/local | Restore the recommendation flow | User can delete everything | No transmission by default. Picks and their reasons are computed in the browser |
 | Recent results, usage starts, check-ins | `localStorage` | Return visits and routine tracking | Removed via the registered device-data deletion path | No transmission by default |
 | Anonymous funnel events | `localStorage` | Product funnel diagnostics | Max 1,000 entries, included in full deletion | No transmission by default. When synced or flushed, readable on `/ops` as per-source aggregate counts only — the read never selects `visitor_id` |
 | Training skin crops | Local and private Storage | Consented pilot calibration | 180-day default; deleted/excluded on expiry or withdrawal | `learning_crop` consent + exact pilot scope |
@@ -388,7 +434,7 @@ retention period and deletion path are decided.
 - The Supabase runtime accepts only a valid HTTPS/loopback URL, a
   service-role-shaped key and a 32+ character sync token as "configured", and
   rejects Vercel's masked placeholder strings.
-- `/api/analyze`, `/api/reason`, subscribe and sync must pass byte, schema and
+- `/api/analyze`, subscribe and sync must pass byte, schema and
   rate boundaries before any external work starts.
 - External AI provider requests use a 15-second timeout and end in a safe
   error or a local template on failure.
@@ -412,7 +458,6 @@ retention period and deletion path are decided.
 | API | Purpose | Main defences | Safe failure |
 |---|---|---|---|
 | `POST /api/analyze` | Optional vision cross-check of consented skin ROIs | Same-origin guard (`Sec-Fetch-Site` / `Origin`) run before anything else, 2,100,000 bytes, JSON/schema, declared media type's signature bytes at offset 0, 1,500,000-byte decoded image ceiling, 10/60s per client key per running instance, 15s provider timeout | 400/403/413/429/502/503; on-device reading kept |
-| `POST /api/reason` | Optional LLM phrasing of recommendation reasons | Same-origin guard run before anything else, 32,768 bytes, JSON/schema, 10/60s per client key per running instance, 15s provider timeout, output claim filter | 403 for a cross-site caller; otherwise verified template fallback |
 | `GET/POST /api/sync` | Pilot status check and authenticated batch sync | Sync token, origin allowlist, 5 MiB, 12/60s per IP after auth, consent/scope validation | Rejects unauthenticated, disallowed-origin and oversized bodies |
 | `GET/POST /api/funnel` | Public funnel-event ingest (the flush's endpoint; flush is off), and — behind the sync token on `GET` — the aggregate read of `funnel_events`, split by source | POST is unauthenticated by design: own 20/60s per-IP bucket run first, 32 KiB body cap, same-origin guard, 100 events max, server-side kind/prop re-validation, `metadata.source = public-funnel`, insert-only. The `GET` aggregate needs `SUPABASE_SYNC_TOKEN` and selects `kind, session_id, ts` only — never `visitor_id` | Rejects other origins, oversized and malformed bodies; drops unknown kinds and undeclared prop keys; omits the aggregate without a valid token |
 | `POST /api/reengage/subscribe` | Explicit email opt-in | Same-origin guard (`Sec-Fetch-Site` / `Origin`) run before the limiter, email/schema/body validation, 5/60s per IP, private DB | 403 for a cross-site caller; feature disabled or safe error when unconfigured |
@@ -468,32 +513,31 @@ used externally as if they proved purchases, efficacy or failure prevention.
 | Area | Technology | Why |
 |---|---|---|
 | Web | Next.js 16.4.6 App Router, React 19.2.4, TypeScript | Mobile Web/PWA and server routes in one repository |
-| UI | Tailwind CSS 4, CSS design tokens | Consistent handling of small screens and multilingual states |
+| UI | CSS design tokens and classes in `app/globals.css`, on the Tailwind CSS 4 reset | Consistent handling of small screens and multilingual states |
 | Vision | MediaPipe Tasks Vision 0.10.35 | Face landmarks and ROI computation in the browser |
 | Data | Supabase JS 2.108.2, Postgres, private Storage | Server-only operational data and pilot crops |
-| Optional AI | OpenAI (GPT-5.6 reasons) or Gemini | Consented analysis cross-checks and recommendation phrasing |
+| Optional AI | Gemini or OpenAI | Consented photo-analysis cross-checks |
 | Email | Resend | Explicit 2- and 4-week reminders |
 | Android | TWA generated with Bubblewrap 1.24.1, Gradle 8.11.1, target/compile SDK 36 | Generator kept out of release dependencies; AAB built by the reviewed Gradle wrapper |
 | Quality | Vitest 4.1.9, Playwright 1.61.1, ESLint 9 | Contract, security, mobile UI and production-route regressions |
 
 ### Fonts and languages
 
-- Body text and the KO/EN/JA/ZH UI use Pretendard Variable, self-hosted as an
-  npm package.
-- Only short Korean brand display text uses Nanum Pen Script 5.2.7 (OFL-1.1).
-- EN/JA/ZH headings switch automatically to Pretendard for readability.
+- Korean and English use Pretendard Variable, self-hosted as an npm package.
+- Japanese, Chinese and Arabic use the face each platform ships for that script
+  first, because Pretendard draws shared Han characters the Korean way.
 - There are no runtime font CDN requests.
-- Supported languages: **English (default)**, Korean, Japanese, Simplified
-  Chinese and Arabic with a right-to-left layout. Korean source strings
+- Supported languages: English, Korean, Japanese, Simplified Chinese and Arabic
+  with a right-to-left layout. A first visit follows the address of a type page, then
+  the browser's languages, then English. Korean source strings
   are the message ids; stored values stay Korean-canonical and are translated
   at render time, so switching languages never rewrites data. Translation-key
   coverage is tested.
 - RTL layout is built on CSS logical properties (`inset-inline-start`,
   `padding-inline-start`, `border-inline-start`, `margin-inline-start`,
   `margin-inline-end`, `text-align: start`). The one per-direction rule is the
-  arrow-glyph mirror in `app/globals.css`
-  (`html[dir="rtl"] .aru-dir-arrow, .aru-flow-steps__arrow`), because a glyph has no
-  logical form. A physical `left` / `paddingLeft` / `marginLeft` / `borderLeft` /
+  arrow mirror in `app/globals.css` (`html[dir="rtl"] .aru-dir-arrow`), because an
+  arrow has no logical form. A physical `left` / `paddingLeft` / `marginLeft` / `borderLeft` /
   `textAlign: "left"` is the failure mode to look for: it does not follow `dir`, and
   `tests/e2e/rtl-logical-inset.regression-18.spec.ts` (`/report`) and
   `…regression-19.spec.ts` (`/`, `/scan`, `/privacy` and the shared step rail) measure
@@ -505,14 +549,10 @@ used externally as if they proved purchases, efficacy or failure prevention.
   in `docs/AUTOPILOT.md`, as are mid-session language switching and a real phone.
 - The two `/guide/*` pages are the one exception to all of this, and they declare it
   rather than inherit it. Their body is English in every locale, but they render inside
-  `LanguageProvider`, which writes `html[lang]`/`dir` from the visitor's SAVED language —
-  so a returning visitor who had picked `ar` got `html[dir=rtl]` around Latin prose (the
-  list indent moved to the far side, the CTA's `→` crossed to the wrong side of its
-  label, the "Another guide:" sentence reversed) and one who had picked `ko` got the
-  Korean hand-drawn display face on an English `h1`. `app/guide/guide-view.tsx` sets
-  `lang="en" dir="ltr"` and `data-guide-root` on its own `<main>`, with a companion rule
-  in `app/globals.css` for the font token, which is anchored to `html[lang]` and cannot
-  be reached from an inner element.
+  `LanguageProvider`, which writes `html[lang]`/`dir` from the visitor's saved language,
+  and the stylesheet picks the font, sizes and line breaking from that. So
+  `app/guide/guide-view.tsx` sets `lang="en" dir="ltr"` on its own `<main>` and states
+  the English values inline.
   `tests/e2e/guide-ltr-in-rtl-chrome.regression-34.spec.ts` asserts the invariant rather
   than the pixels: the pages' measured geometry is identical under all five saved
   languages.
@@ -522,6 +562,12 @@ used externally as if they proved purchases, efficacy or failure prevention.
   label to the wrong cheek.
 
 ### Accessibility
+
+The counts in this section were measured on the screens before the December 2026
+redesign. The rules they led to are held by tests on the current screens: text
+contrast by `tests/contrast-matrix.test.ts` and
+`tests/e2e/tinted-surface-contrast.regression-35.spec.ts`, names, focus and headings by
+`tests/e2e/conversion-path-accessibility.spec.ts`.
 
 Audited for the first time in cycle 49 over the conversion path, and extended in cycle 50
 to every screen a visitor reaches: 360x800 on a production build, `en` and `ko`, over `/`,
@@ -610,25 +656,30 @@ art is still untested. The two guide pages have not been audited at all, and
 
 ```text
 app/
-├─ api/                       analyze, reason, sync, reengage, out routes
+├─ api/                       analyze, sync, reengage, out routes
 ├─ scan/                      camera stream, landmarker, quality, analysis, UI orchestration
-├─ survey/ report/ care/      core recommendation funnel
-├─ studio/ checkin/           sharing and post-usage check-in
+├─ survey/ report/ care/      the test, its result and where to buy
+├─ t/                         public type pages, one address per language
+├─ log/ checkin/              weekly log and post-usage check-in
+├─ studio/                    the type as an image to share
 ├─ privacy/ unsubscribe/      privacy and email unsubscribe
 └─ pilot/ ops/ eval/          research tools, blocked in production by default
 lib/
 ├─ server/                    request guards, input validation, internal access, unsubscribe tokens, cron auth
 ├─ i18n/                      Korean-canonical ids + EN/JA/ZH/AR translations
 ├─ consent/crops/device-data  consent, retention and device-data contracts
+├─ texture-type/texture-copy  the eight types and their words
+├─ share-type/skin-log        the shared shelf and the weekly log
 └─ recommend/commerce/funnel  recommendation, retailer and funnel domain logic
 public/
 ├─ vendor/mediapipe/          self-hosted model; WASM under <version>/wasm
+├─ textures/ og/              computed texture images and link-preview images
 ├─ .well-known/assetlinks.json
 └─ sw.js                      PWA offline fallback; MediaPipe stale-while-revalidate
 android/                      com.seonkistall.aru Bubblewrap TWA
 supabase/schema.sql           tables, RLS, privileges, Storage baseline
 ml/                           offline calibration/training/evaluation
-scripts/                      smoke, asset, Android and Supabase verification
+scripts/                      smoke, textures, brand images, Android and Supabase verification
 tests/                        unit, contract, security and mobile-browser regressions
 docs/                         PRD, design, QA evidence, ops and Play runbooks
 ```
@@ -681,7 +732,6 @@ delivery activate only when their server environment variables exist.
 | `npm run lint` | ESLint |
 | `npm run build` | Next.js production build |
 | `npm run smoke` | lint, unit, mobile browser, build, ML compile and core route/auth checks in one run |
-| `npm run openai:check` | One real call verifying the configured reason model id is usable |
 | `npm run supabase:check` | Production Supabase privilege and Storage audit |
 | `npm run android:check` | TWA package/origin/API/permission/version/toolchain/secret audit |
 | `npm run assets:mediapipe` | Copy MediaPipe same-origin assets |
@@ -698,8 +748,7 @@ All variables are optional and **server-only** — never prefix any of them with
 
 | Variable | Needed for | Scope | Notes |
 |---|---|---|---|
-| `OPENAI_API_KEY` | optional reason/vision | server-only | Enables LLM phrasing of recommendation reasons |
-| `OPENAI_REASON_MODEL` | optional reason | server-only | Defaults to `gpt-5.6-luna` |
+| `OPENAI_API_KEY` | optional vision | server-only | Needed only with `VISION_PROVIDER=openai` |
 | `OPENAI_VISION_MODEL` | optional vision | server-only | Defaults to `gpt-4o-mini` |
 | `GEMINI_API_KEY` | optional vision | server-only | `/api/analyze` Gemini provider |
 | `GEMINI_MODEL` | optional vision | server-only | Defaults to `gemini-2.0-flash` |
@@ -718,8 +767,7 @@ All variables are optional and **server-only** — never prefix any of them with
 | `INTERNAL_TOOLS_USER` / `INTERNAL_TOOLS_PASSWORD` | `/ops`, `/pilot`, `/eval` | server-only | Absent ⇒ those routes 404 in production |
 
 If a provider key is missing the corresponding route degrades to a documented
-fallback rather than failing: `/api/reason` returns template copy with
-`source: "template"`, and `/api/analyze` keeps the on-device reading.
+fallback rather than failing: `/api/analyze` keeps the on-device reading.
 
 After changing environment variables, always create a new production
 deployment and re-check `/api/sync`'s public status response and the
@@ -746,12 +794,11 @@ git diff --check
 `npm run smoke` currently bundles:
 
 - ESLint and the TypeScript/Next.js production build
-- Vitest: 80 files, 518 tests
-- Playwright Chromium mobile E2E: 44 tests in 12 files
-- `ml/selftest.py`: 121 tests, standard library only (no torch install needed)
-- Home and core callouts across locales
-- 9 core routes × 5 locales × 4 viewports (320/360/393/768px) — a
-  180-combination text-fit matrix
+- Vitest: 160 files, 1,347 tests (2026-12-27)
+- Playwright Chromium mobile E2E: 625 tests (same run), 22 minutes on 4 cores
+- `ml/selftest.py`: 176 tests, standard library only (no torch install needed)
+- The five questions, the type, a share, a friend's comparison and the weekly log
+- Every consumer screen × 5 locales × 4 viewports (320/360/393/768px) for text fit
 - Camera permission-denial fallback
 - Studio, reminder and privacy screens
 - Clipped copy, broken characters, leaked translation keys, horizontal

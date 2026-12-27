@@ -16,7 +16,7 @@ const CONSENT_VERSION = "2026-07-15.v1";
 const subscribeLimit = createRateLimiter({ max: 5, windowMs: 60_000, maxKeys: 10_000 });
 
 export async function POST(request: Request) {
-  // The same CSRF boundary /api/analyze and /api/reason have, and for the same reason
+  // The same CSRF boundary /api/analyze has, and for the same reason
   // placed before the limiter. Without it another site's page could enrol any address
   // with consent: true (a text/plain form POST needs no preflight and no script), from
   // each visitor's own IP, so neither the limiter nor an IP-keyed firewall rule bounded

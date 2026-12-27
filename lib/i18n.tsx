@@ -3,14 +3,15 @@
 /**
  * React bindings for the i18n core (see lib/i18n/core.ts for the gettext-style
  * design). The language lives in localStorage and is read through
- * useSyncExternalStore, so SSR/hydration always starts from the English
- * default and the client re-renders once with the saved language. LanguageProvider remounts
+ * useSyncExternalStore, so SSR/hydration always starts from English and the client
+ * re-renders once in the saved language, or on a first visit in the browser's. LanguageProvider remounts
  * the subtree via key={lang} on change, so plain t() calls anywhere
  * (components or lib code running during render) pick up the new language
  * without subscribing to context.
  */
 
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import {
   isDictReady,
   isLang,
@@ -40,11 +41,26 @@ function subscribe(callback: () => void) {
   return () => window.removeEventListener(LANG_EVENT, callback);
 }
 
-// First visit (no saved choice): English is the product default regardless of
-// browser language (global-first positioning). Users switch via the picker and
-// only an explicit pick persists.
-function defaultLang(): Lang {
+// First visit (no saved choice). A shared type page says its language in its own address
+// (/t/ja/dew), so that wins; otherwise the first language the browser asks for that ARU
+// speaks. English when none matches. Only an explicit pick in the menu is saved, so a
+// visitor who changes the phone's language gets the new one next time.
+export function firstVisitLang(pathname: string, preferred: readonly string[]): Lang {
+  const inPath = /^\/t\/([a-z]{2})(?:\/|$)/.exec(pathname)?.[1];
+  if (isLang(inPath)) return inPath;
+  for (const tag of preferred) {
+    const code = tag.toLowerCase().split("-")[0];
+    if (isLang(code)) return code;
+  }
   return "en";
+}
+
+function defaultLang(): Lang {
+  try {
+    return firstVisitLang(window.location.pathname, window.navigator.languages ?? [window.navigator.language]);
+  } catch {
+    return "en";
+  }
 }
 
 function getSnapshot(): Lang {
@@ -59,6 +75,9 @@ function getSnapshot(): Lang {
   memoryLang = defaultLang();
   return memoryLang;
 }
+
+/** The visitor's language as this browser has it, also while the page is still hydrating. */
+export const savedLang = getSnapshot;
 
 // (b) of the lost-tap fix: start the dictionary fetch when this module is first
 // evaluated instead of waiting for LanguageProvider's effect to run after
@@ -145,7 +164,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   // unless the content they represent are also visually obscured in some way";
   // the CSS rule keyed on data-aru-lang-pending in app/globals.css is that cue,
   // dimming the controls without moving anything.
-  const holding = active !== saved && unavailable !== saved;
+  //
+  // A shared type page is not held. The server wrote its text in the language of its
+  // address, so it reads as finished while the dictionary loads, and its buttons are links,
+  // which survive the remount. The hold then applies on the screen they lead to.
+  const onTypePage = usePathname()?.startsWith("/t/") ?? false;
+  const holding = active !== saved && unavailable !== saved && !onTypePage;
   useIsomorphicLayoutEffect(() => {
     if (!holding) return;
     const body = document.body;

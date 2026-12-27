@@ -19,7 +19,7 @@ describe("buildReportTrust", () => {
 
     expect(trust.tone).toBe("trusted");
     expect(trust.title).toBe("카메라에서 확인한 피부 특징도 참고했어요");
-    expect(trust.body).toBe("사진에서 확인한 특징을 설문 답변과 함께 살펴보고 제품 후보와 루틴을 정리했어요.");
+    expect(trust.body).toBe("사진에서 확인한 특징을 내 답변과 함께 살펴보고 제품과 루틴을 정리했어요.");
     expect(trust.sourceLabel).toBe("기기에서 확인");
     expect(trust.checks).toContain("빛 확인");
     expect(trust.checks).toContain("흔들림 확인");
@@ -39,7 +39,7 @@ describe("buildReportTrust", () => {
 
     expect(trust.tone).toBe("retake");
     expect(trust.title).toBe("사진은 참고만 했어요");
-    expect(trust.body).toContain("촬영 조건이 충족되지 않아 설문 답변을 중심으로 정리했어요.");
+    expect(trust.body).toContain("사진이 충분히 선명하지 않아서 내 답변을 중심으로 정리했어요.");
     expect(trust.reasons).toEqual(["프레임 간 신호가 흔들렸어요"]);
   });
 
@@ -62,9 +62,9 @@ describe("buildReportTrust", () => {
       false
     );
 
-    expect(trust.checks.slice(0, 3)).toContain("피부 영역 보류");
+    expect(trust.checks.slice(0, 3)).toContain("얼굴이 작게 찍힘");
     // The passing ones keep their order behind it.
-    expect(trust.checks).toEqual(["피부 영역 보류", "조명 확인", "반사 확인", "노출 여유 확인"]);
+    expect(trust.checks).toEqual(["얼굴이 작게 찍힘", "조명 확인", "반사 확인", "노출 여유 확인"]);
   });
 
   it("keeps the signal order when nothing is held", () => {
@@ -76,7 +76,7 @@ describe("buildReportTrust", () => {
     const trust = buildReportTrust(base, false);
 
     expect(trust.tone).toBe("survey-led");
-    expect(trust.title).toBe("설문 답변을 중심으로 정리했어요");
+    expect(trust.title).toBe("내 답변을 중심으로 정리했어요");
     expect(trust.body).not.toContain("추천 점수");
     expect(trust.body).not.toContain("신호");
   });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
 /**
  * The email field on the re-engagement opt-in must stay usable at 360px in every
@@ -14,12 +15,16 @@ import { expect, test } from "@playwright/test";
  * Pinned as a floor per locale rather than as the exact number, because the number is
  * the button's own width subtracted from a container and a copy edit may legitimately
  * move it. What must not come back is a field too narrow to read.
+ *
+ * 2026-12 redesign: the field, the consent row and the button are stacked, each the full
+ * width of the page (320px here), so the floor holds with room. The box and its border are
+ * gone. The button now comes after the consent row and is still the field's sibling.
  */
 
 const survey = { type: "복합성", concerns: ["붉은기"], budget: 39000, avoid: [], category: "크림" };
 
-// Enough to show a typed address rather than a fragment of one. The container is 244px
-// wide at this viewport, so a wrapped field reads 244 and anything sharing its line with
+// Enough to show a typed address rather than a fragment of one. A field on its own line
+// reads 320 at this viewport (244 inside the old box), and anything sharing its line with
 // a translated button label reads well under this.
 const MIN_FIELD_WIDTH = 200;
 
@@ -30,7 +35,7 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
       sessionStorage.setItem("gyeol_survey", JSON.stringify(value));
     }, [lang, survey]);
     await page.goto("/report");
-    await page.getByRole("tab").nth(2).click();
+    await openReportTab(page, 2);
 
     const email = page.locator('input[type="email"]');
     await email.waitFor();

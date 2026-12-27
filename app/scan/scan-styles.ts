@@ -1,185 +1,70 @@
 import type { CSSProperties } from "react";
 
-// Presentational styles for the scan screen, split out of page.tsx (no logic).
+// Inline styles the scan screen shares between its files. Buttons, links and type come
+// from the classes in app/globals.css.
 
-export const eyebrow: CSSProperties = {
-  fontSize: 11,
-  letterSpacing: "0.12em",
-  textTransform: "uppercase",
-  color: "var(--bronze)",
-  fontWeight: 700,
+// The live screen has to hold the camera, the status line, the checklist and the capture
+// button in one viewport, so the frame gives up width on a short one. 260px is what the
+// header and everything under the frame add up to. The frame stays 3:4 whatever its width:
+// computeGuideZones (guide.tsx) maps the face onto a 3:4 crop of the video.
+export const liveColumn: CSSProperties = {
+  width: "min(100%, max(240px, calc((100svh - 260px) * 0.75)))",
+  marginInline: "auto",
 };
 
-export const titleStyle: CSSProperties = {
-  fontFamily: "var(--font-ko-serif)",
-  fontSize: 28,
-  lineHeight: 1.22,
-  color: "var(--ink)",
-  margin: "6px 0 8px",
-};
-
-export const leadStyle: CSSProperties = {
-  fontSize: 14,
-  color: "var(--text-muted)",
-  lineHeight: 1.55,
-  marginBottom: 20,
-};
-
-export const cameraFrame: CSSProperties = {
-  position: "relative",
-  width: "100%",
-  aspectRatio: "3 / 4",
-  borderRadius: 8,
-  overflow: "hidden",
-  background: "var(--surface-tint)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-export function videoStyle(visible: boolean): CSSProperties {
+/** `live` is false on the screens with no picture: the frame is hidden, not unmounted,
+ *  because the hooks hold a ref to the <video> inside it. */
+export function cameraFrame(live: boolean): CSSProperties {
   return {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    transform: "scaleX(-1)",
-    display: visible ? "block" : "none",
+    ...liveColumn,
+    display: live ? "block" : "none",
+    position: "relative",
+    flexShrink: 0,
+    aspectRatio: "3 / 4",
+    marginTop: 4,
+    borderRadius: 14,
+    overflow: "hidden",
+    background: "var(--surface-tint)",
   };
 }
 
-export const primaryBtn: CSSProperties = {
-  background: "var(--plum)",
-  color: "var(--on-plum)",
-  border: "none",
-  borderRadius: 8,
-  padding: "14px 22px",
-  fontSize: 15,
-  fontWeight: 700,
-  cursor: "pointer",
+export const videoStyle: CSSProperties = {
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  transform: "scaleX(-1)",
+  display: "block",
 };
 
-export const outlineBtn: CSSProperties = {
-  background: "transparent",
-  color: "var(--ink)",
-  border: "1px solid var(--ink)",
-  borderRadius: 8,
-  padding: "13px 22px",
-  fontSize: 15,
-  fontWeight: 700,
-  cursor: "pointer",
-};
-
-export const feedBtn: CSSProperties = {
-  flex: 1,
-  background: "transparent",
-  color: "var(--ink)",
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  padding: "12px 16px",
-  fontSize: 14,
-  fontWeight: 700,
-  cursor: "pointer",
-};
-
-export const stepBtn: CSSProperties = {
-  background: "var(--surface-tint)",
-  border: "none",
-  borderRadius: 8,
-  width: 34,
-  height: 34,
-  fontSize: 15,
-  color: "var(--ink)",
-  cursor: "pointer",
-};
-
-// The only way into the "사진과 데이터 사용" sheet, and it sits on the consent panel —
-// so it is the control that explains what happens to a user's face before they agree
-// to anything. It shipped at 290.0x26.8px, against `--tap-min: 44px`, measured in
-// chromium at 360px on 2026-09-21. `ghostLink` in this same file already carries the
-// minimum; this one was missed because nothing had ever reached `phase === "ready"` in
-// a browser. Centred rather than block-with-padding so the extra height is tappable
-// across the whole row instead of leaving the text sitting at the top of it.
-export const infoLinkBtn: CSSProperties = {
+/** One line of text at the foot of the camera picture. */
+export const frameNote: CSSProperties = {
+  position: "absolute",
+  insetInline: 12,
+  bottom: 12,
   display: "flex",
-  alignItems: "center",
   justifyContent: "center",
-  width: "100%",
-  minHeight: "var(--tap-min)",
-  background: "transparent",
-  border: "none",
-  marginTop: 8,
-  padding: 4,
-  fontSize: 12.5,
-  color: "var(--text-muted)",
-  textDecoration: "underline",
-  cursor: "pointer",
+  pointerEvents: "none",
+};
+
+export const frameNoteText: CSSProperties = {
+  margin: 0,
+  background: "var(--paper)",
+  color: "var(--ink)",
+  borderRadius: 8,
+  padding: "8px 13px",
+  fontSize: 14.5,
+  fontWeight: 600,
+  lineHeight: 1.4,
   textAlign: "center",
-};
-
-export const consentStyle: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 9,
-  marginTop: 12,
-  fontSize: 13,
-  color: "var(--text-muted)",
-  cursor: "pointer",
-};
-
-export const modePanelStyle: CSSProperties = {
-  marginTop: 12,
-  padding: 12,
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  background: "var(--surface)",
-};
-
-export const modeButtonStyle: CSSProperties = {
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  padding: "10px 4px",
-  fontSize: 12,
-  fontWeight: 800,
-  cursor: "pointer",
-};
-
-export const resultCardStyle: CSSProperties = {
-  width: "100%",
-  background: "var(--surface)",
-  borderRadius: 8,
-  padding: "28px 24px",
-  border: "1px solid var(--line)",
-  animation: "gyeol-fade-up .5s ease-out both",
+  textWrap: "balance",
 };
 
 export const debugStyle: CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   color: "var(--ink-soft)",
-  background: "var(--surface)",
-  border: "1px solid var(--line)",
+  background: "var(--surface-tint)",
   borderRadius: 8,
   padding: 12,
   marginTop: 8,
   overflowX: "auto",
 };
-
-export function confidenceBox(retake: boolean): CSSProperties {
-  return {
-    border: "1px solid var(--line)",
-    borderRadius: 8,
-    background: retake ? "var(--plum-soft)" : "var(--surface)",
-    padding: "12px 14px",
-    marginBottom: 16,
-  };
-}
-
-export const ghostLink: CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  minHeight: "var(--tap-min)",
-  color: "var(--text-muted)",
-  fontSize: 13,
-  marginTop: 8,
-  textDecoration: "underline",
-};
-export const fallbackText: CSSProperties = { color: "var(--ink-soft)", fontSize: 14, textAlign: "center", lineHeight: 1.5 };

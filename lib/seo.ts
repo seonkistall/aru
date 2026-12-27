@@ -18,9 +18,10 @@ export const SITE_URL = "https://aru-beauty.vercel.app";
  * and a description — people share them — but they do not belong in search
  * results, and `/ops`, `/pilot` and `/eval` are research-only.
  *
- * Language is chosen client-side from localStorage on these SAME URLs. There
- * are no per-locale paths, so there is nothing for an `hreflang` alternate to
- * point at; see §4 of the doc for what adding it would require.
+ * Language is chosen client-side from localStorage on these SAME URLs, so there is
+ * nothing for an `hreflang` alternate to point at. The public type pages (app/t) are the
+ * exception: one address per language, with their own metadata and alternates in
+ * lib/type-pages.ts.
  */
 export type SeoRoute = {
   /** Path as served, always starting with "/". */
@@ -34,9 +35,9 @@ export type SeoRoute = {
 export const SEO_ROUTES: readonly SeoRoute[] = [
   {
     path: "/",
-    title: "ARU | Find skincare for your skin today",
+    title: "What texture is your skin? | ARU",
     description:
-      "Check your skin with the AI camera and a short questionnaire, then explore product options and a simple K-beauty routine.",
+      "Five questions, eight skin textures. Find yours, see K-beauty products that go with it, and keep a ten-second weekly log. No sign-up, no photo needed.",
     index: true,
   },
   {
@@ -48,9 +49,9 @@ export const SEO_ROUTES: readonly SeoRoute[] = [
   },
   {
     path: "/survey",
-    title: "Skincare questionnaire | ARU",
+    title: "Skin texture test | ARU",
     description:
-      "Three short questions about product type, skin type and budget. ARU uses the answers to put together product options and a simple daily routine.",
+      "Five quick questions about how your skin feels after washing, at 3 p.m. and with something new. The answer is one of eight textures.",
     index: true,
   },
   {
@@ -76,9 +77,9 @@ export const SEO_ROUTES: readonly SeoRoute[] = [
   },
   {
     path: "/report",
-    title: "Your skin report | ARU",
+    title: "Your skin texture | ARU",
     description:
-      "Today's skin read with the product options that go with it, put together on your device from your own scan and answers.",
+      "Your texture type with the products and the simple routine that go with it, put together on your device from your own answers.",
     index: false,
   },
   {
@@ -86,6 +87,13 @@ export const SEO_ROUTES: readonly SeoRoute[] = [
     title: "Products and routine | ARU",
     description:
       "Product details and a simple morning and evening order, built from the report already on your device.",
+    index: false,
+  },
+  {
+    path: "/log",
+    title: "Weekly skin log | ARU",
+    description:
+      "Three taps a week on shine, tightness and reactivity, kept on your device next to the products you started.",
     index: false,
   },
   {
@@ -97,8 +105,8 @@ export const SEO_ROUTES: readonly SeoRoute[] = [
   },
   {
     path: "/studio",
-    title: "Share card studio | ARU",
-    description: "Edit the wording on your skin mood card before you share it.",
+    title: "Share card | ARU",
+    description: "Save your texture type as an image for a story or a post.",
     index: false,
   },
   {
@@ -155,9 +163,8 @@ export function seoMetadata(path: string): Metadata {
       description,
       url: path,
       siteName: "ARU",
-      // The alt is what og.png shows: the wordmark and the home hero line. It said
-      // "ARU today's skin report", and the image has no report on it.
-      images: [{ url: "/og.png", width: 1200, height: 630, alt: "ARU: Find skincare that fits you, in just 30 seconds." }],
+      // The alt is what og.png shows: the wordmark and the home page's heading.
+      images: [{ url: "/og.png", width: 1200, height: 630, alt: "ARU: What texture is your skin?" }],
       type: "website",
     },
     twitter: {

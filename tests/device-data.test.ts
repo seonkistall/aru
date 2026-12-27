@@ -26,6 +26,9 @@ const expected = [
   "aru_survey_draft_v1",
   "aru_checkin_draft_v1",
   "aru_studio_draft_v1",
+  "aru_skin_log_v1",
+  "aru_shelf_v1",
+  "aru_friend_type_v1",
 ];
 const root = resolve(import.meta.dirname, "..");
 
@@ -106,7 +109,7 @@ describe("device data registry", () => {
     expect(privacy).toMatch(/get local\(\) \{\s*return window\.localStorage;/);
     expect(privacy).toMatch(/get session\(\) \{\s*return window\.sessionStorage;/);
     expect(privacy).toContain("remaining.length === 0");
-    expect(privacy).toContain("스캔 결과, 설문, 체크인과 설정이 삭제돼요.");
+    expect(privacy).toContain("촬영 결과, 질문 답변, 체크인과 설정이 삭제돼요.");
     expect(privacy).toContain("이메일 알림과 연구 서버 데이터는 포함되지 않아요.");
   });
 });

@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { careSummary, clinicLinks, productSearchLinks, type CareLink } from "@/lib/care";
+import type { CommerceLink } from "@/lib/commerce";
+import { orderedShopLinks, shopLinkLabel } from "@/lib/shop-link";
 import { isSurvey, recommend, type RecoResult, type ScanReads, type Survey } from "@/lib/recommend";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { createTapGuard } from "@/lib/tap-guard";
@@ -11,13 +13,17 @@ import { isScanReads, isSkinReads } from "@/lib/last-result";
 import { resumeLastResult } from "@/lib/resume-last-result";
 import { recordCareIntent } from "@/lib/store";
 import type { SkinReads } from "@/lib/skin";
-import { Xiaohei } from "@/app/components/sketch";
-import { FlowSteps } from "@/app/components/flow-steps";
+import { budgetBand, type Sku } from "@/lib/skus";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
+import { textureType } from "@/lib/texture-type";
+import { PackName } from "@/app/components/pack-name";
+import { ArrowIcon } from "@/app/components/brand";
 import { CommerceDisclosure } from "@/app/components/commerce-disclosure";
-import { ProductVisual } from "@/app/components/product-visual";
+import { TextureImage, texBg } from "@/app/components/texture-image";
 import { t, useLanguage } from "@/lib/i18n";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
-import { sessionGet } from "@/lib/session-store";
+import { sessionGet, sessionSet } from "@/lib/session-store";
+import { jumpTo } from "@/lib/page-nav";
 
 // The sessionStorage read below has to happen after mount (reading it during
 // render is an SSR hydration mismatch), but it must not happen after a PAINT: the
@@ -39,7 +45,20 @@ const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : us
 // remount can clear is not a guard.
 const careTapGuard = createTapGuard();
 
-type CareView = { survey: Survey; reads: SkinReads | null; result: RecoResult };
+/** How tall the first picture can be with the first shop button still above the tab bar. The
+ *  words above that button run from three lines to nine with the answers and the language,
+ *  so the picture takes what they leave. */
+function firstPictureHeight(image: HTMLImageElement): number {
+  const shop = image.closest("article")?.querySelector("button");
+  if (!shop) return PICTURE.max;
+  const words = shop.getBoundingClientRect().bottom + window.scrollY - image.offsetHeight;
+  const bar = document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0;
+  return Math.max(PICTURE.min, Math.min(PICTURE.max, Math.floor(window.innerHeight - bar - 12 - words)));
+}
+
+const PICTURE = { min: 72, max: 220 };
+
+type CareView = { survey: Survey; scan: ScanReads; reads: SkinReads | null; result: RecoResult };
 
 function loadCareView(): CareView | null {
   if (typeof window === "undefined") return null;
@@ -94,7 +113,38 @@ function loadCareView(): CareView | null {
     }
   } catch {}
 
-  return { survey, reads, result: recommend(survey, scan) };
+  return { survey, scan, reads, result: recommend(survey, scan) };
+}
+
+/** One shop: the table entry that gives it its order and words, and the record of it that
+ *  `openCareLink` keeps. */
+type Shop = { shop: CommerceLink; link: CareLink };
+
+function shopsFor(sku: Sku, placement: string): Shop[] {
+  const links = productSearchLinks(sku, placement);
+  return orderedShopLinks(sku).flatMap((shop) => {
+    const link = links.find((candidate) => candidate.merchant === shop.merchant);
+    return link ? [{ shop, link }] : [];
+  });
+}
+
+/** Neighbouring shops of the same kind. The web search pays nobody and the marketplaces may
+ *  one day pay ARU, so the two never share a disclosure sentence. */
+function shopGroups(shops: Shop[]): Shop[][] {
+  const groups: Shop[][] = [];
+  for (const entry of shops) {
+    const last = groups.at(-1);
+    if (last && last[0].shop.kind === entry.shop.kind) last.push(entry);
+    else groups.push([entry]);
+  }
+  return groups;
+}
+
+/** The report opens on the step it was left on; this link promises the products one. */
+function openProductsStep() {
+  try {
+    sessionSet(DEVICE_DATA_KEY.reportStep, "1");
+  } catch {}
 }
 
 export default function CarePage() {
@@ -106,6 +156,8 @@ export default function CarePage() {
   const [view, setView] = useState<CareView | null>(null);
   const [viewLoaded, setViewLoaded] = useState(false);
   const [expandedMerchants, setExpandedMerchants] = useState<Record<string, boolean>>({});
+  const firstPicture = useRef<HTMLImageElement>(null);
+  const [pictureHeight, setPictureHeight] = useState(PICTURE.max);
 
   useIsomorphicLayoutEffect(() => {
     // sessionStorage is client-only; reading it during the first render caused
@@ -118,6 +170,26 @@ export default function CarePage() {
     setView(loadCareView());
     setViewLoaded(true);
   }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!firstPicture.current) return;
+    const measure = () => {
+      if (firstPicture.current) setPictureHeight(firstPictureHeight(firstPicture.current));
+    };
+    measure();
+    // Once more when the web font has arrived, which can move a line.
+    void document.fonts?.ready.then(measure);
+    // Width only: a phone's address bar folding away changes the height mid-scroll, and the
+    // picture must not grow under the reader's thumb.
+    let width = window.innerWidth;
+    const onResize = () => {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      measure();
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [viewLoaded]);
 
   const summary = careSummary(view?.survey ?? null, view?.reads ?? null, view?.result ?? null);
   const topPicks = view?.result.picks.slice(0, 3) ?? [];
@@ -151,191 +223,148 @@ export default function CarePage() {
     window.open(link.href, "_blank", "noopener,noreferrer");
   }
 
-  if (!viewLoaded) return <main className="min-h-screen" style={{ background: "var(--paper)" }} />;
+  if (!viewLoaded) return <main style={{ minHeight: "100svh" }} />;
 
   if (!view) {
     return (
-      <main className="min-h-screen px-5 py-9" style={{ background: "var(--paper)" }}>
-        <div className="mx-auto" style={{ maxWidth: 420 }}>
-          <p style={eyebrow}>{t("제품과 루틴")}</p>
-          <h1 style={titleStyle}>
-            {t("아직 이어서 볼 리포트가 없어요.")}
-          </h1>
-          <p style={leadStyle}>
-            {t("먼저 피부를 살펴보거나 설문을 완료하면 제품 정보와 루틴을 이어서 볼 수 있어요.")}
-          </p>
-          <Link href="/scan" style={{ display: "block", textDecoration: "none" }}>
-            <div style={{ position: "relative", padding: "15px 16px" }}>
-              <div style={{ position: "absolute", inset: 0, border: "2.4px solid var(--ink)", borderRadius: 4, filter: "url(#sketch)" }} aria-hidden />
-              <div className="flex items-center justify-center" style={{ position: "relative", gap: 10 }}>
-                <span style={{ fontFamily: "var(--font-display)", fontSize: 24, color: "var(--ink)" }}>{t("내 피부 살펴보기")}</span>
-                <span className="aru-dir-arrow" aria-hidden style={{ fontFamily: "var(--font-display)", fontSize: 24, color: "var(--orange)" }}>→</span>
-              </div>
-            </div>
-          </Link>
-          <Link href="/survey" style={{ ...outlineBtn, display: "block", textAlign: "center", marginTop: 12 }}>
-            {t("설문으로 시작하기")}
-          </Link>
+      <main className="with-tabbar">
+        <div className="page page-top">
+          <h1 className="d2">{t("아직 고른 제품이 없어요")}</h1>
+          <p className="body" style={{ marginTop: 8 }}>{t("질문 5개에 답하면 내 피부에 맞춘 제품과 파는 곳을 여기에서 볼 수 있어요.")}</p>
+          <Link href="/survey" className="btn btn-ink" style={{ marginTop: 20 }}>{t("내 제형 찾기")}</Link>
+          <div style={{ marginTop: 28, borderRadius: 14, overflow: "hidden", background: texBg("dew") }}>
+            <TextureImage k="dew" eager style={{ width: "min(100%, 400px)", margin: "0 auto" }} />
+          </div>
         </div>
       </main>
     );
   }
 
+  const texture = TEXTURE_COPY[textureType(view.survey, view.scan).key];
+
   return (
-    <main className="min-h-screen px-5 py-9" style={{ background: "var(--paper)" }}>
-      <div className="mx-auto" style={{ maxWidth: 420 }}>
-        <p style={eyebrow}>{t("제품과 루틴")}</p>
-        <FlowSteps current="care" />
+    <main className="with-tabbar">
+      <div className="page page-top">
+        <h1 className="d2">{t("{name} 피부에 맞춘 제품", { name: t(texture.name) })}</h1>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 16 }}>
+          <p className="small">{[t(view.survey.category), t("{type} 피부", { type: t(view.survey.type) })].join(" · ")}</p>
+          {topPicks.length > 0 && <Link href="/report" className="link link-muted" onClick={openProductsStep}>{t("다른 종류 보기")}</Link>}
+        </div>
+        {/* Someone who named breakouts gets the consultation links one tap away, not only
+            under the products. */}
+        {summary.clinicPriority && <a href="#care-clinic" className="link link-muted" onClick={(event) => jumpTo(event, "care-clinic")}>{t("피부 고민이 계속 신경 쓰인다면")}</a>}
 
-        <h1 style={titleStyle}>{t(summary.title)}</h1>
-        <p style={leadStyle}>{t(summary.body)}</p>
+        {topPicks.length === 0 && (
+          // A stored survey can name a category the catalogue no longer ships.
+          <section style={{ marginTop: 20 }}>
+            <p className="body">{t("이 종류에는 아직 보여드릴 제품이 없어요. 다른 종류를 골라 보세요.")}</p>
+            <Link href="/survey" className="btn btn-ink" style={{ marginTop: 16 }}>{t("질문 다시 답하기")}</Link>
+          </section>
+        )}
 
-        <section style={sectionStyle}>
-          <div style={sectionHead}>
-            <p style={sectionLabel}>{t("추천 제품 더 알아보기")}</p>
-            <span style={badge}>{t(view.survey.category)}</span>
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-            <p style={{ ...commerceIntro, flex: 1, marginBottom: 0 }}>
-              {t("궁금한 제품의 정보와 판매처를 한눈에 비교해 보세요.")}
-            </p>
-            {/* The negative gutter has to pull the mascot TOWARD the paragraph, which
-                is the inline-start side in both directions; a physical `marginLeft`
-                pushed it 12px past the card's edge under `dir=rtl`. */}
-            <span style={{ marginInlineStart: -12 }}>
-              <Xiaohei size={54} pose="carry" />
-            </span>
-          </div>
-          <CommerceDisclosure style={{ marginTop: 2, marginBottom: 12 }} />
-          {topPicks.map((pick) => {
-            const links = productSearchLinks(pick.sku, `care_${lang}`);
-            const expanded = Boolean(expandedMerchants[pick.sku.id]);
-            const visibleLinks = expanded ? links : links.slice(0, 1);
-            const merchantPanelId = `care-merchants-${pick.sku.id}`;
+        {topPicks.map((pick, index) => {
+          const { sku } = pick;
+          const links = shopsFor(sku, `care_${lang}`);
+          const expanded = Boolean(expandedMerchants[sku.id]);
+          const visibleLinks = expanded ? links : links.slice(0, 1);
+          const merchantPanelId = `care-merchants-${sku.id}`;
+          const nameId = `care-name-${sku.id}`;
 
-            return (
-            <div key={pick.sku.id} style={productRow}>
-              <div style={{ display: "flex", gap: 12 }}>
-                <div style={{ width: 54, height: 54, flexShrink: 0 }}>
-                  <ProductVisual category={pick.sku.category} brand={pick.sku.brand} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 4 }}>{t(pick.sku.brand)}</p>
-                  <h2 style={{ fontFamily: "var(--font-ko-serif)", fontSize: 18, color: "var(--ink)", marginBottom: 6 }}>{t(pick.sku.name)}</h2>
-                  <p style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.45 }}>{t(pick.reason)}</p>
-                </div>
+          return (
+            <article key={sku.id} data-testid="care-product" style={{ marginTop: index === 0 ? 16 : 52 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img ref={index === 0 ? firstPicture : undefined} src={sku.image} alt="" width={440} height={440} loading={index === 0 ? "eager" : "lazy"} style={{ ...productImage, height: index === 0 ? pictureHeight : 200 }} />
+              <p className="small" style={{ marginTop: 14, fontWeight: 600 }}>{t(sku.brand)}</p>
+              <h2 id={nameId} className="d3" style={{ marginTop: 1 }}>{t(sku.name)}</h2>
+              <PackName sku={sku} />
+              <p className="small" style={{ marginTop: 3 }}>
+                {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t(budgetBand(sku.price))].filter(Boolean).join(" · ")}
+              </p>
+              <p style={{ margin: "10px 0 0", fontSize: 15.5, lineHeight: 1.55, color: "var(--ink-soft)" }}>{t(pick.reason)}</p>
+              {pick.watchOut && <p style={{ margin: "8px 0 0", fontSize: 14, lineHeight: 1.5, color: "var(--alert)" }}>{t(pick.watchOut)}</p>}
+
+              {/* The toggle is a SIBLING of the panel, not a child of it: inside, its own
+                  aria-controls would name a region that contains it, and a screen reader
+                  following that relationship lands back on the button it came from. */}
+              <div id={merchantPanelId}>
+                {shopGroups(visibleLinks).map((group, groupIndex) => (
+                  <div key={group[0].shop.merchant} style={{ marginTop: groupIndex === 0 ? 10 : 18 }}>
+                    <CommerceDisclosure merchant={group[0].shop.kind === "global" ? "global-search" : undefined} style={{ marginTop: 0, marginBottom: 8 }} />
+                    {group.map(({ shop, link }, i) =>
+                      // One shop per product is a button and the rest are rows, so the one
+                      // tap that matters is the only dark thing on the first screen.
+                      groupIndex === 0 && i === 0 ? (
+                        <button
+                          key={shop.merchant}
+                          type="button"
+                          className={index === 0 ? "btn btn-ink" : "btn btn-line"}
+                          aria-describedby={nameId}
+                          onClick={() => openCareLink(link, sku.id)}
+                        >
+                          {shopLinkLabel(shop)} <ArrowIcon size={20} />
+                        </button>
+                      ) : (
+                        <LinkRow key={shop.merchant} label={shopLinkLabel(shop)} note={t(link.note)} describedBy={nameId} onClick={() => openCareLink(link, sku.id)} />
+                      )
+                    )}
+                  </div>
+                ))}
               </div>
-              {/* The toggle is a SIBLING of the panel, not a child of it. It used to sit
-                  inside the element its own aria-controls names, so the disclosure
-                  claimed to control a region containing itself — and a screen reader
-                  following that relationship landed back on the button it came from.
-                  Two nested grids with the same gap keep the rendered geometry
-                  identical to the single grid this replaced. */}
-              <div style={{ display: "grid", gap: 7, marginTop: 12 }}>
-                <div id={merchantPanelId} style={{ display: "grid", gap: 7 }}>
-                  {/* The first link is the highest-priority merchant (productSearchLinks
-                      sorts by priority) and is the one shown when the list is collapsed —
-                      the only thing on this page that can earn anything. It used to be
-                      the same pale box as the alternates behind "다른 판매처 보기", with no
-                      affordance at all, while the clinic rows further down this same page
-                      — which earn nothing — carried the go-arrow. It now carries the same
-                      arrow as `clinicBtn`, one per card, and the alternates keep the
-                      quieter box so the hierarchy inside the card still reads. */}
-                  {visibleLinks.map((link, i) => (
-                    <button
-                      key={`${pick.sku.id}-${link.label}`}
-                      onClick={() => openCareLink(link, pick.sku.id)}
-                      style={i === 0 ? primaryLinkBtn : linkBtn}
-                    >
-                      <span style={{ display: "flex", flexDirection: "column", gap: 2, textAlign: "start", minWidth: 0 }}>
-                        <span>{t(link.label)}</span>
-                        <small style={{ color: "var(--text-muted)", fontWeight: 500 }}>{t(link.note)}</small>
-                      </span>
-                      {i === 0 && (
-                        <span className="aru-dir-arrow" aria-hidden style={{ color: "var(--plum)", fontSize: 18 }}>
-                          →
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                {links.length > 1 && (
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    aria-controls={merchantPanelId}
-                    onClick={() => setExpandedMerchants((current) => ({ ...current, [pick.sku.id]: !expanded }))}
-                    style={otherMerchantsBtn}
-                  >
-                    {expanded ? t("다른 판매처 닫기") : t("다른 판매처 보기")}
-                    <span aria-hidden>{expanded ? "↑" : "↓"}</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            );
-          })}
-        </section>
+              {links.length > 1 && (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={merchantPanelId}
+                  aria-describedby={nameId}
+                  onClick={() => setExpandedMerchants((current) => ({ ...current, [sku.id]: !expanded }))}
+                  style={moreShops}
+                >
+                  {expanded ? t("다른 판매처 닫기") : t("다른 판매처 보기")}
+                  <span aria-hidden>{expanded ? "↑" : "↓"}</span>
+                </button>
+              )}
+            </article>
+          );
+        })}
 
-        <section style={sectionStyle}>
-          <div style={sectionHead}>
-            <p style={sectionLabel}>{t("피부 고민이 계속 신경 쓰인다면")}</p>
-            {summary.clinicPriority && <span style={warnBadge}>{t("상담 우선 고려")}</span>}
-          </div>
+        {topPicks.length > 0 && (
+          <p className="tiny" style={{ marginTop: 28 }}>{t("제품 옆 이미지는 제형을 표현한 그림이에요. 실제 색과 포장은 판매처에서 확인해 주세요.")}</p>
+        )}
 
-          <div style={safetyCard}>
-            <span style={safetyMark} aria-hidden>!</span>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink)", lineHeight: 1.55 }}>
-              {t("이 분석은 미용 참고용이에요. 통증·급격한 변화·지속되는 트러블이 있다면 앱보다 전문 진료를 먼저 받아보세요.")}
-            </p>
-          </div>
-
-          <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
+        <section id="care-clinic" style={{ marginTop: 48, paddingTop: 28, borderTop: "1px solid var(--line)" }}>
+          <h2 className="d3">{t("피부 고민이 계속 신경 쓰인다면")}</h2>
+          {summary.clinicPriority && <p style={{ margin: "6px 0 0", fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>{t("상담 우선 고려")}</p>}
+          <p className="small" style={{ marginTop: 8 }}>
+            {t("이 분석은 미용 참고용이에요. 통증·급격한 변화·지속되는 트러블이 있다면 앱보다 전문 진료를 먼저 받아보세요.")}
+          </p>
+          <div style={{ marginTop: 14 }}>
             {clinics.map((link) => (
-              <button key={link.label} onClick={() => openCareLink(link, view.survey.type)} style={clinicBtn}>
-                <span style={{ display: "flex", flexDirection: "column", gap: 2, textAlign: "start" }}>
-                  <span style={{ fontSize: 14, fontWeight: 800, color: "var(--ink)" }}>{t(link.label)}</span>
-                  <small style={{ color: "var(--text-muted)", fontWeight: 500 }}>{t(link.note)}</small>
-                </span>
-                <span className="aru-dir-arrow" aria-hidden style={{ color: "var(--plum)", fontSize: 18 }}>→</span>
-              </button>
+              <LinkRow key={link.label} label={t(link.label)} note={t(link.note)} onClick={() => openCareLink(link, view.survey.type)} />
             ))}
           </div>
+          <p className="small" style={{ marginTop: 14 }}>{t("상담 전에 지금 쓰는 제품 이름을 적어 두면 설명하기 쉬워요.")}</p>
+          <p className="small" style={{ marginTop: 4 }}>{t("시술이나 처방 판단은 앱이 아니라 병원 상담에서 결정해야 해요.")}</p>
         </section>
 
-        <section style={sectionStyle}>
-          <p style={sectionLabel}>{t("외국인 사용자 안내")}</p>
-          <ul style={tipList}>
-            <li>{t("Global search는 해외 구매 가능성과 영문 제품명을 확인하는 데 좋아요.")}</li>
-            <li>{t("상담 전 사용 중인 제품명과 스캔 결과를 저장해두면 설명이 쉬워요.")}</li>
-            <li>{t("시술이나 처방 판단은 앱이 아니라 병원 상담에서 결정해야 해요.")}</li>
-          </ul>
-        </section>
+        <Link href="/privacy" className="link link-muted" style={{ marginTop: 20 }}>{t("개인정보와 동의")}</Link>
       </div>
     </main>
   );
 }
 
-const eyebrow: React.CSSProperties = { fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--bronze)", fontWeight: 700, margin: 0 };
-const titleStyle: React.CSSProperties = { fontFamily: "var(--font-ko-serif)", fontSize: 29, lineHeight: 1.2, color: "var(--ink)", margin: "12px 0 8px" };
-const leadStyle: React.CSSProperties = { fontSize: 14.5, color: "var(--ink-soft)", lineHeight: 1.6, marginBottom: 24 };
-const sectionStyle: React.CSSProperties = { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 18, marginBottom: 16 };
-const sectionHead: React.CSSProperties = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 };
-const sectionLabel: React.CSSProperties = { fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--bronze)", fontWeight: 700, margin: 0 };
-const commerceIntro: React.CSSProperties = { fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 14 };
-const productRow: React.CSSProperties = { borderTop: "1px solid var(--line)", paddingTop: 14, marginTop: 14 };
-const badge: React.CSSProperties = { fontSize: 12, background: "transparent", color: "var(--bronze)", border: "1px solid var(--line)", borderRadius: 8, padding: "5px 8px", fontWeight: 700 };
-const warnBadge: React.CSSProperties = { fontSize: 12, background: "var(--plum-soft)", color: "var(--plum-press)", borderRadius: 8, padding: "5px 8px", fontWeight: 700 };
-const outlineBtn: React.CSSProperties = { minHeight: "var(--tap-min)", background: "transparent", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, padding: "12px 16px", fontSize: 14, fontWeight: 800, textDecoration: "none" };
-const linkBtn: React.CSSProperties = { minHeight: "var(--tap-min)", display: "flex", flexDirection: "column", alignItems: "flex-start", justifyContent: "center", gap: 2, border: "1px solid var(--line)", borderRadius: 8, background: "var(--paper)", color: "var(--ink)", padding: "9px 12px", fontSize: 13.5, fontWeight: 800, cursor: "pointer", textAlign: "left" };
-// Same box as `linkBtn`, laid out like `clinicBtn` below so the arrow sits at the end:
-// row instead of column, space-between instead of centre. No new colour — the arrow is
-// the `--plum` the clinic rows already use.
-const primaryLinkBtn: React.CSSProperties = { ...linkBtn, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 };
-const otherMerchantsBtn: React.CSSProperties = { minHeight: "var(--tap-min)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, border: "none", background: "transparent", color: "var(--ink-soft)", padding: "8px 2px", fontSize: 12.5, fontWeight: 700, cursor: "pointer", textAlign: "left" };
-const clinicBtn: React.CSSProperties = { minHeight: "var(--tap-min)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, border: "1px solid var(--line)", borderRadius: 10, background: "var(--paper)", padding: "12px 14px", cursor: "pointer", width: "100%" };
-const safetyCard: React.CSSProperties = { display: "flex", gap: 10, alignItems: "flex-start", background: "color-mix(in srgb, var(--plum) 6%, var(--paper))", border: "1px solid color-mix(in srgb, var(--plum) 28%, var(--line))", borderLeft: "3px solid var(--plum)", borderRadius: 10, padding: "12px 13px" };
-const safetyMark: React.CSSProperties = { flexShrink: 0, width: 20, height: 20, borderRadius: 999, background: "var(--plum)", color: "var(--on-plum)", fontSize: 13, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 1 };
-// The indent is `padding-inline-start` so it follows the reading direction;
-// a physical `paddingLeft` puts it at the END of every line under `dir=rtl`.
-const tipList: React.CSSProperties = { margin: "12px 0 0", paddingInlineStart: 18, color: "var(--ink-soft)", fontSize: 13.5, lineHeight: 1.65 };
+/** A quiet way out of the page: where it goes, a line about it, and an arrow. */
+function LinkRow({ label, note, describedBy, onClick }: { label: string; note: string; describedBy?: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-describedby={describedBy} onClick={onClick} style={linkRow}>
+      <span style={{ minWidth: 0 }}>
+        <span style={{ display: "block", fontSize: 15.5, fontWeight: 600, lineHeight: 1.4, color: "var(--ink)" }}>{label}</span>
+        <small className="small" style={{ display: "block" }}>{note}</small>
+      </span>
+      <ArrowIcon size={20} />
+    </button>
+  );
+}
+
+const productImage: React.CSSProperties = { display: "block", width: "100%", borderRadius: 14, objectFit: "cover" };
+const linkRow: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, width: "100%", minHeight: "var(--tap-min)", padding: "12px 0", background: "none", border: 0, borderBottom: "1px solid var(--line)", color: "var(--ink)", textAlign: "start", cursor: "pointer" };
+const moreShops: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, width: "100%", minHeight: "var(--tap-min)", marginTop: 6, padding: 0, background: "none", border: 0, color: "var(--ink-soft)", fontSize: 14.5, fontWeight: 600, textAlign: "start", cursor: "pointer" };

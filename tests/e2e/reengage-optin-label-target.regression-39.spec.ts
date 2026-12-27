@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
 /**
  * The re-engage opt-in's consent control must stay a real tap target in every locale.
@@ -17,9 +18,11 @@ import { expect, test } from "@playwright/test";
  * being at least `--tap-min` tall, or stops toggling from a corner, the control falls
  * back to a 13px-wide input and the cycle-50 defect is live again.
  *
- * This spec must never submit the form. The label sits outside the `<form>` and no
- * address is typed, so `submit()` cannot run; every request the page makes is recorded
- * and the test fails if one reaches the subscribe endpoint anyway.
+ * 2026-12 redesign: the label moved inside the `<form>`, between the field and the button,
+ * and is 320 wide with a 20x20 input. This spec used to require it outside, so that no tap
+ * on it could submit. What it holds now is the result: a valid address is typed first, so a
+ * tap that submitted would send, and the test fails if anything reaches the subscribe
+ * endpoint, which is stubbed.
  */
 
 const survey = { type: "복합성", concerns: ["붉은기"], budget: 39000, avoid: [], category: "크림" };
@@ -31,23 +34,24 @@ const AA_MIN = 24;
 for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
   test(`the opt-in consent label is the tap target in ${lang}`, async ({ page }) => {
     const subscribeCalls: string[] = [];
-    page.on("request", (req) => {
-      if (req.url().includes("/api/reengage/")) subscribeCalls.push(req.url());
+    await page.route("**/api/reengage/**", (route) => {
+      subscribeCalls.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
     });
     await page.addInitScript(([l, value]) => {
       localStorage.setItem("aru.lang", l as string);
       sessionStorage.setItem("gyeol_survey", JSON.stringify(value));
     }, [lang, survey]);
     await page.goto("/report");
-    await page.getByRole("tab").nth(2).click();
+    await openReportTab(page, 2);
 
+    const form = page.locator("main form");
+    await form.locator('input[type="email"]').fill("reader@example.com");
     const input = page.locator('label input[type="checkbox"]');
     await input.waitFor();
     const label = input.locator("xpath=ancestor::label[1]");
-    await label.scrollIntoViewIfNeeded();
-
-    // The label must not be inside the form, or a click on it could submit.
-    expect(await label.evaluate((el) => !!el.closest("form")), `${lang}: label inside form`).toBe(false);
+    // Clear of the fixed tab bar, which would take the clicks at the bottom edge.
+    await label.evaluate((el) => el.scrollIntoView({ block: "center" }));
 
     const tapMin = await page.evaluate(() =>
       parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tap-min")),
@@ -73,15 +77,16 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
     };
 
     // The opt-in ships unchecked; the toggles below leave it that way (six clicks).
-    expect(await input.isChecked(), `${lang}: initial checked state`).toBe(false);
+    let checked = false;
+    await expect(input, `${lang}: initial checked state`).not.toBeChecked();
     for (const [name, [x, y]] of Object.entries(probes)) {
-      const before = await input.isChecked();
       await page.mouse.click(x, y);
-      expect(await input.isChecked(), `${lang}: click at ${name} did not toggle the checkbox`).toBe(!before);
+      checked = !checked;
+      await expect(input, `${lang}: click at ${name} did not toggle the checkbox, or sent the form`).toBeChecked({ checked });
     }
-    expect(await input.isChecked(), `${lang}: six toggles should return to unchecked`).toBe(false);
 
-    expect(subscribeCalls, `${lang}: the spec reached the subscribe endpoint`).toEqual([]);
+    await expect(form, `${lang}: a tap on the consent sent the form`).toBeVisible();
+    expect(subscribeCalls, `${lang}: a tap on the consent reached the subscribe endpoint`).toEqual([]);
 
     const inputBox = (await input.boundingBox())!;
     console.log(

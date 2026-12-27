@@ -59,10 +59,9 @@ const FOREIGN_FETCH_SITES = new Set(["cross-site", "same-site"]);
 /**
  * True when the request demonstrably did not come from one of ARU's own pages.
  *
- * This exists because `/api/analyze` and `/api/reason` both spend the owner's money on
- * every call: the first ships a base64 face crop to a vision model, the second a batch
- * of product rows to a chat model. Before this guard, neither looked at where the call
- * came from, so any page anywhere could drive both from a visitor's browser.
+ * This exists because `/api/analyze` spends the owner's money on every call: it ships a
+ * base64 face crop to a vision model. Before this guard it did not look at where the call
+ * came from, so any page anywhere could drive it from a visitor's browser.
  *
  * Two independent signals, either of which is enough to refuse:
  *

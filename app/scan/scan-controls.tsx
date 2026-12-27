@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-import { infoLinkBtn } from "./scan-styles";
 import { t } from "@/lib/i18n/core";
 
 type ScanControlsProps = {
@@ -22,127 +20,47 @@ export function ScanControls({
   onInfoOpen,
 }: ScanControlsProps) {
   return (
-    <section style={panelStyle} aria-labelledby="scan-options-title">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-        <h2 id="scan-options-title" style={titleStyle}>{t("촬영 옵션")}</h2>
-        <span style={privacyPill}>{t("사진은 기기에서 먼저 확인해요")}</span>
-      </div>
-      <div style={optionGrid}>
-        <ToggleRow
-          label={t("자동 촬영")}
-          detail={t("조건이 맞으면 3초 카운트다운 후 촬영")}
-          checked={autoCapture}
-          accent="var(--ink)"
-          onChange={onAutoCaptureChange}
-        />
-        <ToggleRow
-          label={t("더 자세한 AI 분석")}
-          detail={t("선택한 경우에만 외부 AI를 사용해요")}
-          checked={aiConsent}
-          accent="var(--blue)"
-          onChange={onAiConsentChange}
-        />
-      </div>
+    <section style={{ marginTop: 28 }} aria-labelledby="scan-options-title">
+      <h2 id="scan-options-title" className="d3">{t("촬영 옵션")}</h2>
+      <p className="small" style={{ margin: "4px 0 8px" }}>{t("사진은 기기에서 먼저 확인해요")}</p>
+      <ToggleRow
+        label={t("자동 촬영")}
+        detail={t("조건이 맞으면 3초 카운트다운 후 촬영")}
+        checked={autoCapture}
+        onChange={onAutoCaptureChange}
+      />
+      <ToggleRow
+        label={t("더 자세한 AI 분석")}
+        detail={t("선택한 경우에만 외부 AI를 사용해요")}
+        checked={aiConsent}
+        onChange={onAiConsentChange}
+      />
       <ToggleRow
         label={t("연구용 저장")}
         detail={t("파일럿 참여자에게만 별도로 안내해요")}
         checked={datasetConsent}
-        accent="var(--blue)"
         onChange={onDatasetConsentChange}
       />
-      <button type="button" onClick={onInfoOpen} style={infoLinkBtn}>
+      <button type="button" onClick={onInfoOpen} className="link link-muted" style={{ marginTop: 6 }}>
         {t("사진과 데이터 사용 자세히 보기")}
       </button>
     </section>
   );
 }
 
-function ToggleRow({
-  label,
-  detail,
-  checked,
-  accent,
-  onChange,
-}: {
-  label: string;
-  detail: string;
-  checked: boolean;
-  accent: string;
-  onChange: (value: boolean) => void;
-}) {
+function ToggleRow({ label, detail, checked, onChange }: { label: string; detail: string; checked: boolean; onChange: (value: boolean) => void }) {
   return (
-    <label style={toggleStyle}>
+    <label style={{ display: "flex", alignItems: "flex-start", gap: 12, minHeight: "var(--tap-min)", padding: "13px 0", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        style={{ accentColor: accent, width: 18, height: 18, flexShrink: 0 }}
+        style={{ accentColor: "var(--ink)", width: 22, height: 22, margin: "1px 0 0", flexShrink: 0 }}
       />
       <span>
-        <span style={toggleLabel}>{label}</span>
-        <span style={toggleDetail}>{detail}</span>
+        <span style={{ display: "block", fontSize: 16, fontWeight: 600, lineHeight: 1.45, color: "var(--ink)" }}>{label}</span>
+        <span style={{ display: "block", marginTop: 2, fontSize: 14, lineHeight: 1.45, color: "var(--text-muted)" }}>{detail}</span>
       </span>
     </label>
   );
 }
-
-const panelStyle: CSSProperties = {
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  background: "var(--surface)",
-  padding: "13px 14px 10px",
-  marginTop: 12,
-};
-
-const titleStyle: CSSProperties = {
-  fontSize: 12,
-  letterSpacing: "0.12em",
-  textTransform: "uppercase",
-  color: "var(--bronze)",
-  fontWeight: 800,
-};
-
-const privacyPill: CSSProperties = {
-  border: "1px solid var(--line)",
-  borderRadius: 999,
-  padding: "3px 8px",
-  color: "var(--text-muted)",
-  fontSize: 11.5,
-  textAlign: "right",
-};
-
-const optionGrid: CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-  gap: 8,
-  marginTop: 10,
-};
-
-const toggleStyle: CSSProperties = {
-  minHeight: 52,
-  display: "flex",
-  alignItems: "flex-start",
-  gap: 9,
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  background: "var(--paper)",
-  padding: "10px 11px",
-  marginTop: 8,
-  cursor: "pointer",
-};
-
-const toggleLabel: CSSProperties = {
-  display: "block",
-  fontSize: 13,
-  fontWeight: 800,
-  color: "var(--ink)",
-  lineHeight: 1.25,
-};
-
-const toggleDetail: CSSProperties = {
-  display: "block",
-  marginTop: 3,
-  fontSize: 11.8,
-  color: "var(--text-muted)",
-  lineHeight: 1.35,
-};

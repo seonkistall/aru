@@ -21,12 +21,12 @@ import { DEVICE_DATA_KEY } from "../device-data";
 
 export type Lang = "ko" | "en" | "ja" | "zh" | "ar";
 
-export const LANGS: { code: Lang; label: string; flag: string }[] = [
-  { code: "ko", label: "한국어", flag: "🇰🇷" },
-  { code: "en", label: "English", flag: "🇺🇸" },
-  { code: "ja", label: "日本語", flag: "🇯🇵" },
-  { code: "zh", label: "中文", flag: "🇨🇳" },
-  { code: "ar", label: "العربية", flag: "🇸🇦" },
+export const LANGS: { code: Lang; label: string }[] = [
+  { code: "ko", label: "한국어" },
+  { code: "en", label: "English" },
+  { code: "ja", label: "日本語" },
+  { code: "zh", label: "中文" },
+  { code: "ar", label: "العربية" },
 ];
 
 const DICTS: Partial<Record<Lang, Record<string, string>>> = {

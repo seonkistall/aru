@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import { finishQuiz, openReportTab } from "./support/quiz";
 
 /**
  * Regression: a tap during the English interval was thrown away.
@@ -35,14 +37,15 @@ import { expect, test } from "@playwright/test";
  * page is in its pre-tap state with a live button. It also asserts the page is
  * genuinely usable once the chunk lands, so the hold cannot pass by breaking
  * everything.
+ *
+ * 2026-12 redesign: /scan and the hold are unchanged. The two /report cases at the end
+ * were rewritten for the three tabs (type, products, routine), the web search that is now
+ * the first shop outside Korean, and the five-question quiz.
  */
 
-const JA_MARKER = "カメラをもう一度オンにする";
-// 29000, the 2만원 chip's band ceiling, not the 30000 this fixture used to carry: no chip
-// on /survey has ever produced 30000, and since cycle 66 a stored budget that is not one
-// of the five ceilings is not restored, so the submit below would be disabled on it. The
-// assertions here are about the step, not the band.
-const VALID_SURVEY = '{"type":"지성","concerns":["모공"],"budget":29000,"avoid":[],"category":"토너"}';
+/** A string only the Japanese dictionary chunk carries. */
+const JA_MARKER = tIn("ja", "카메라 다시 켜기");
+const VALID_SURVEY = '{"type":"지성","concerns":["모공"],"budget":29000,"avoid":[],"category":"토너","feel":{"bare":3,"noon":2,"react":0}}';
 const REAL_READS = JSON.stringify({
   oil: { value: "유분 많음", level: 2, calm: false },
   pores: { value: "결 약간 보임", level: 1, calm: false },
@@ -94,6 +97,10 @@ async function tapCentre(page: import("@playwright/test").Page, selector: string
 }
 
 test.describe("a tap during the English interval", () => {
+  // The tap starts more scripts than a case waits for. One still being read when the case
+  // ends would fail it ("Response has been disposed"), so the handlers finish first.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+
   test("is refused while the ja dictionary is in flight, and works after it lands", async ({ page }) => {
     await page.addInitScript(() => {
       try {
@@ -287,34 +294,29 @@ test("a language switch on /report keeps the picks step and its links", async ({
   );
   await page.goto("/report");
 
-  const tabs = page.locator('[role="tab"]');
-  await expect(tabs).toHaveCount(3);
-  await tabs.nth(1).click();
-  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[role="tab"]')).toHaveCount(3);
+  await openReportTab(page, 1);
 
-  const merchantLinks = () =>
-    page.evaluate(
-      () =>
-        Array.from(document.querySelectorAll("a[href]")).filter((a) =>
-          /oliveyoung|coupang|naver/.test(a.getAttribute("href") ?? ""),
-        ).length,
-    );
-  const linksBefore = await merchantLinks();
-  expect(linksBefore).toBeGreaterThan(0);
+  // One shop per product card, through ARU's own redirect. Which shop comes first depends
+  // on the language (lib/shop-link.ts), so the redirect is what is counted.
+  const shopLinks = page.locator('main a[href^="/api/out?"]');
+  await expect(shopLinks.first()).toBeVisible();
+  const linksBefore = await shopLinks.count();
 
   for (const [code, label, dir] of [
     ["ar", "العربية", "rtl"],
     ["ja", "日本語", "ltr"],
+    ["ko", "한국어", "ltr"],
   ] as const) {
     await page.click('button[aria-label="Language"]');
     await page.getByRole("option", { name: new RegExp(label) }).click();
     await expect
       .poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 })
-      .toBe(code === "ar" ? "ar" : "ja");
+      .toBe(code);
     await expect(page.locator("html")).toHaveAttribute("dir", dir);
     // The step survived the remount, and so did the links it carries.
     await expect(page.locator('[role="tab"]').nth(1)).toHaveAttribute("aria-selected", "true");
-    expect(await merchantLinks()).toBe(linksBefore);
+    await expect(shopLinks).toHaveCount(linksBefore);
     const box = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
@@ -325,25 +327,27 @@ test("a language switch on /report keeps the picks step and its links", async ({
 
 // Supervisor, cycle 42 review. The stored step outlives the report it belongs
 // to unless a new one clears it: a visitor who left /report on the routine step
-// and then answered the survey again would land on step 3 of the NEW report,
-// past the picks step that carries the merchant links.
+// and then answered the quiz again would land on step 3 of the NEW report,
+// past the type they just answered five questions to see.
 test("a new survey opens /report on its first step, not the one the last report was left on", async ({ page }) => {
   await page.addInitScript(
     ([survey, reads]) => {
+      if (sessionStorage.getItem("gyeol_survey")) return;
       localStorage.setItem("aru.lang", "ko");
       sessionStorage.setItem("gyeol_survey", survey);
       sessionStorage.setItem("gyeol_reads", reads);
-      sessionStorage.setItem("aru_report_step_v1", "2");
     },
     [VALID_SURVEY, REAL_READS] as const,
   );
+  const storedStep = () => page.evaluate(() => sessionStorage.getItem("aru_report_step_v1"));
+  await page.goto("/report");
+  await openReportTab(page, 2);
+  expect(await storedStep()).toBe("2");
+
   await page.goto("/survey");
-  const submit = page.getByRole("button", { name: "내 스킨케어 결과 보기" });
-  await expect(submit).toBeEnabled();
-  await submit.click();
-  await page.waitForURL("**/report");
+  await finishQuiz(page);
   const tabs = page.locator('[role="tab"]');
   await expect(tabs).toHaveCount(3);
   await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
-  expect(await page.evaluate(() => sessionStorage.getItem("aru_report_step_v1"))).toBeNull();
+  expect(await storedStep()).toBeNull();
 });

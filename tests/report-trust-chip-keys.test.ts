@@ -10,7 +10,7 @@ import { AR } from "@/lib/i18n/ar";
 
 /**
  * Regression, cycle 43 supervisor review. `signalCheck` in `lib/report-trust.ts`
- * composes a chip as `${label} 확인` / `${label} 보류` for any signal it has no
+ * composed a chip as `${label} 확인` / `${label} 보류` for any signal it had no
  * special case for, and /report passes the result through `t()` at render. The
  * translation-coverage test only sees `t("...")` literals, so a composed string
  * that is not a key rendered as Korean in every other locale: `노출 여유 확인`,

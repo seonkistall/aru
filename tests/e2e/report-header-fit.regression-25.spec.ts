@@ -1,68 +1,98 @@
-import { expect, test } from "@playwright/test";
-
-const survey = { type: "복합성", concerns: ["붉은기"], budget: 39000, avoid: [], category: "크림" };
+import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import type { Lang } from "@/lib/i18n/core";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
 
 /**
- * Regression: the /report title block at 360px.
+ * Regression: the first screen of /report is not left half drawn on a small phone.
  *
- * Measured 2026-09-25 at 360x800 on the unfixed tree. The title row is a flex row of a
- * text column and a 60px mascot with `justifyContent: space-between`. The text column
- * had no `minWidth`, so it took its max-content width — 331.5px under `en`, 332.8px
- * under `ar`, against a 320px content box — and the mascot, which has no intrinsic
- * minimum of its own, was shrunk to **width 0** and laid out at left **361.5** (`en`)
- * and **-2.8** (`ar`): off the screen in both directions. `ko`, `ja` and `zh` fitted
- * and showed it.
+ * Measured 2026-09-25 at 360x800 on the unfixed tree. The title row was a text column and
+ * a 60px mascot; the column took its max-content width, and the mascot was shrunk to width
+ * 0 and laid out off the screen under `en` and `ar`, two of five locales.
  *
- * `/report` is where every commerce link on the site lives, so it is the screen a
- * cycle should not leave half-drawn in two of five locales.
+ * 2026-12 redesign: that header, its mascot and the step rail are gone. The first screen is
+ * now the result itself (the tabs, the type's name, the texture, "send to a friend" and
+ * "see products"), and what can go wrong is the height: the two buttons are what the screen
+ * is for, and the tab bar lies over whatever reaches below its top edge. So this checks
+ * that all of it is above the tab bar, and, as before, inside the page's side margins, at
+ * 360x640 (the smallest phone the layout is drawn for), 360x800 and 390x664 (an iPhone
+ * with Safari's bars showing).
  *
- * The two properties this pins are `minWidth: 0` on the text column with
- * `flexShrink: 0` on the mascot (`app/report/page.tsx`), and `flexWrap: "wrap"` on the
- * step rail (`app/components/flow-steps.tsx`) — without the second the first alone
- * narrows the column to 250px and pushes the rail's last label out to 350.5 (`en`) and
- * 8.2 (`ar`), past the same box.
+ * The type is Melting Balm: the longest name in every language, and in English a line under
+ * it that wraps to two rows, which makes its block as tall as any of the eight.
  */
-for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
-  test(`the report title block and its mascot both fit 360px under ${lang}`, async ({ page }) => {
-    await page.addInitScript((value) => {
-      localStorage.setItem("aru.lang", value.lang);
-      sessionStorage.setItem("gyeol_survey", JSON.stringify(value.survey));
-    }, { lang, survey });
-    await page.goto("/report");
-    await page.waitForSelector("main h1");
+const SURVEY = { type: "민감성", concerns: [], category: "크림", budget: 999999, avoid: [], feel: { bare: 0, noon: 0, react: 2 } };
+const LANGS: Lang[] = ["ko", "en", "ja", "zh", "ar"];
+const SCREENS = [
+  { width: 360, height: 640 },
+  { width: 360, height: 800 },
+  { width: 390, height: 664 },
+];
+const GUTTER = 20;
+// Text rows end on fractions of a pixel; anything a person could see is far more than this.
+const SUBPIXEL = 0.5;
 
-    const measured = await page.evaluate(() => {
-      const doc = document.documentElement;
-      const h1 = document.querySelector("main h1") as HTMLElement;
-      const column = h1.parentElement as HTMLElement;
-      const row = column.parentElement as HTMLElement;
-      const mascot = row.children[1] as HTMLElement;
-      const box = column.getBoundingClientRect();
-      const outside = (Array.from(column.querySelectorAll("*")) as HTMLElement[]).filter((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5);
-      }).length;
-      const m = mascot.getBoundingClientRect();
-      return {
-        docScroll: doc.scrollWidth,
-        docClient: doc.clientWidth,
-        rowScroll: row.scrollWidth,
-        rowClient: row.clientWidth,
-        mascotWidth: m.width,
-        mascotLeft: m.left,
-        mascotRight: m.right,
-        outside,
-      };
+async function openResult(page: Page, lang: Lang) {
+  // The texture settles in from scale(1.09); a visitor who asked for less motion gets the
+  // resting layout at once, which is the one measured here.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(
+    ([survey, l]) => {
+      localStorage.setItem("aru.lang", l as string);
+      sessionStorage.setItem("gyeol_survey", JSON.stringify(survey));
+    },
+    [SURVEY, lang] as const,
+  );
+  await page.goto("/report");
+  await expect(page.getByTestId("type-reveal").getByRole("heading", { level: 1 })).toHaveText(tIn(lang, TEXTURE_COPY.balm.name));
+  await page.evaluate(() => document.fonts.ready);
+}
+
+for (const screen of SCREENS) {
+  test.describe(`${screen.width}x${screen.height}`, () => {
+    test.use({ viewport: screen });
+    for (const lang of LANGS) {
+      test(`the type, both buttons and the tabs are on the first screen under ${lang}`, async ({ page }) => {
+        await openResult(page, lang);
+        const reveal = page.getByTestId("type-reveal");
+        const parts = {
+          tabs: page.getByRole("tablist"),
+          "type name": reveal.getByRole("heading", { level: 1 }),
+          texture: reveal.locator("img"),
+          "send to a friend": reveal.getByRole("button", { name: tIn(lang, "친구에게 보내기") }),
+          "see products": reveal.getByRole("button", { name: tIn(lang, "나에게 맞는 제품 보기") }),
+        };
+        const bar = (await page.getByRole("navigation").boundingBox())!;
+        expect(Math.round(bar.y + bar.height), "the tab bar sits on the bottom edge").toBe(screen.height);
+
+        const outside: string[] = [];
+        for (const [name, part] of Object.entries(parts)) {
+          const box = (await part.boundingBox())!;
+          if (box.y < 0 || box.y + box.height > bar.y + SUBPIXEL) {
+            outside.push(`${name} spans ${box.y.toFixed(1)}-${(box.y + box.height).toFixed(1)}, the tab bar starts at ${bar.y}`);
+          }
+          if (box.x < GUTTER - SUBPIXEL || box.x + box.width > screen.width - GUTTER + SUBPIXEL) {
+            outside.push(`${name} spans ${box.x.toFixed(1)}-${(box.x + box.width).toFixed(1)} across a ${screen.width}px screen`);
+          }
+        }
+        expect(outside).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(screen.width);
+      });
+    }
+
+    // Where the browser has no share sheet the link is copied, and one line under the
+    // buttons is all that says so. Nobody scrolls to look for it.
+    test("the line that says the link was copied is on the first screen too", async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
+      });
+      await openResult(page, "en");
+      await page.getByTestId("type-reveal").getByRole("button", { name: tIn("en", "친구에게 보내기") }).click();
+      const note = page.getByRole("status");
+      await expect(note).toHaveText(tIn("en", "링크를 복사했어요. 원하는 곳에 붙여 넣어 주세요."));
+      const [line, bar] = [(await note.boundingBox())!, (await page.getByRole("navigation").boundingBox())!];
+      expect(line.y + line.height, `the line ends below the top of the tab bar (${bar.y})`).toBeLessThanOrEqual(bar.y + SUBPIXEL);
     });
-
-    // The mascot is drawn at its full 60px and sits inside the page's content box.
-    expect(measured.mascotWidth).toBeCloseTo(60, 1);
-    expect(measured.mascotLeft).toBeGreaterThanOrEqual(19.5);
-    expect(measured.mascotRight).toBeLessThanOrEqual(340.5);
-    // Nothing in the text column hangs outside the column.
-    expect(measured.outside).toBe(0);
-    // And the row itself does not clip, nor does the page scroll sideways.
-    expect(measured.rowScroll).toBe(measured.rowClient);
-    expect(measured.docScroll).toBe(measured.docClient);
   });
 }

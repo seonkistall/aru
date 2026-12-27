@@ -1,4 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { recommend, type Survey } from "@/lib/recommend";
+import { BUDGETS, CATEGORIES } from "@/lib/survey-start";
+import { answerQuiz, expectQuizStep, openReportTab, quizAction } from "./support/quiz";
 
 /**
  * Regression: `/survey` and `/checkin` restored a stored answer that is not one of the
@@ -33,203 +36,251 @@ import { expect, test } from "@playwright/test";
  * the one that can say which values are offerable, so each restore passes its own option
  * list to `storedOption` / `storedOptions` (`lib/stored-option.ts`). What is SAVED, and
  * when, is unchanged.
+ *
+ * 2026-12 redesign: /survey asks three feel questions, concerns and what to avoid. The
+ * skin type is worked out from the feel answers, and category and budget are chips on
+ * /report's products step. So the same rule now covers: an answer index a question does
+ * not have (the last button then goes back to that question instead of submitting), a
+ * concern or an ingredient no chip offers, and a stored category or budget no chip
+ * offers, which a new submit replaces and the products step lets the visitor replace.
+ * Surveys saved before the redesign have no `feel` and are still on people's phones.
  */
 
 const DRAFT_KEY = "aru_survey_draft_v1";
+const SURVEY_KEY = "gyeol_survey";
+const FUNNEL_KEY = "aru_funnel_events_v1";
 const CHECKIN_DRAFT_KEY = "aru_checkin_draft_v1";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const USE_ID = "membership-use";
 
-const VALID = { type: "지성", concerns: ["유분"], budget: 29000, avoid: [], category: "세럼" };
+// A submitted survey in today's shape. 크림 and 29000 are not what the quiz starts with
+// for these answers (세럼, 999999), so keeping them and resetting them look different.
+const VALID: Survey = { type: "복합성", concerns: ["유분"], budget: 29000, avoid: ["향료"], category: "크림", feel: { bare: 1, noon: 3, react: 1 } };
+// What the old survey page stored: the type was a chip, and there were no feel answers.
+const OLD = { type: "지성", concerns: ["유분"], budget: 29000, avoid: [], category: "크림" };
 
-const selected = (page: import("@playwright/test").Page) => page.locator('main button[aria-pressed="true"]');
-const submitButton = (page: import("@playwright/test").Page) =>
-  page.getByRole("button", { name: "내 스킨케어 결과 보기", exact: true });
+const options = (page: Page) => page.locator('main [role="group"] button');
+const pressed = (page: Page) => page.locator('main [role="group"] button[aria-pressed="true"]');
+const stored = (page: Page, key: string) =>
+  page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? "null") as Record<string, unknown> | null, key);
+/** The products step's two rows of chips, by the value each stores. */
+const kindChip = (page: Page, category: Survey["category"]) => page.locator('main [role="group"]').nth(0).getByRole("button").nth(CATEGORIES.indexOf(category));
+const budgetChip = (page: Page, won: number) => page.locator('main [role="group"]').nth(1).getByRole("button").nth(BUDGETS.findIndex((b) => b.won === won));
+const completions = (page: Page) =>
+  page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? "[]") as { kind: string }[]).filter((e) => e.kind === "survey_completed").length, FUNNEL_KEY);
 
-async function openSurvey(page: import("@playwright/test").Page, seed: { survey?: unknown; draft?: unknown }) {
+async function open(page: Page, path: "/survey" | "/report", seed: { survey?: unknown; draft?: unknown }) {
   await page.addInitScript((value) => {
-    // No merchant link may be followed from a test. /report and /care open theirs
-    // through anchors, and anything that reaches for window.open is collected instead.
-    const opened: string[] = [];
-    (window as unknown as { __opened: string[] }).__opened = opened;
-    window.open = (url?: string | URL) => {
-      opened.push(String(url));
-      return null;
-    };
-    try {
-      localStorage.setItem("aru.lang", "ko");
-      if (value.survey !== undefined) sessionStorage.setItem("gyeol_survey", JSON.stringify(value.survey));
-      if (value.draft !== undefined) sessionStorage.setItem("aru_survey_draft_v1", JSON.stringify(value.draft));
-    } catch {
-      /* private mode — the in-memory fallback keeps the session working */
-    }
+    // Once per tab, so a later navigation does not put back what the test changed.
+    if (sessionStorage.getItem("__seeded")) return;
+    sessionStorage.setItem("__seeded", "1");
+    localStorage.setItem("aru.lang", "ko");
+    if (value.survey !== undefined) sessionStorage.setItem("gyeol_survey", JSON.stringify(value.survey));
+    if (value.draft !== undefined) sessionStorage.setItem("aru_survey_draft_v1", JSON.stringify(value.draft));
   }, seed);
-  await page.goto("/survey");
+  await page.goto(path);
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
-  // The restore is a post-mount effect, so wait for the chip the valid half of every
-  // seed below shares rather than racing it.
-  await expect(page.getByRole("button", { name: "유분", exact: true })).toHaveAttribute("aria-pressed", "true");
 }
 
-test("an out-of-enum type and category are not restored, and submit stays disabled", async ({ page }) => {
-  await openSurvey(page, { survey: { ...VALID, type: "초지성", category: "앰플" } });
+/** Which options are pressed on the question that is open, by position. */
+const pressedPositions = (page: Page) =>
+  options(page).evaluateAll((els) => els.flatMap((el, i) => (el.getAttribute("aria-pressed") === "true" ? [i] : [])));
 
-  // The two valid answers are still there; the two non-members are nowhere.
-  await expect(selected(page)).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "2만원", exact: true })).toHaveAttribute("aria-pressed", "true");
-  for (const label of ["지성", "건성", "복합성", "민감성", "중성", "세럼", "크림", "토너"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "false");
-  }
+for (const [name, feel, question] of [
+  // 3 is an answer to the first two questions and not to the third, which has three.
+  ["one past the end of the third question", { bare: 3, noon: 0, react: 3 }, 3],
+  ["a string", { bare: 1, noon: "3", react: 1 }, 2],
+  ["negative", { bare: -1, noon: 3, react: 1 }, 1],
+  ["a fraction", { bare: 1.5, noon: 3, react: 1 }, 1],
+] as const) {
+  test(`a stored feel answer that is ${name} is not restored, and the last button asks for it`, async ({ page }) => {
+    // On the last question, as after a language switch there: this is the one place the
+    // quiz can be finished without going through the question again.
+    const survey = { ...VALID, feel };
+    await open(page, "/survey", { survey, draft: { step: 4 } });
+    await expectQuizStep(page, 5);
+    await quizAction(page).click();
 
-  // Which is what the submit must say: two of the three required fields are now
-  // unanswered, so the visitor is told so instead of being sent to a report built on a
-  // value no chip offers.
-  await expect(submitButton(page)).toBeDisabled();
-  await expect(page.getByText("필수 항목 1/3")).toBeVisible();
-  // Nothing was rewritten on the way: the submitted key still holds what was seeded, and
-  // the draft carries only the answers that are real options.
-  const stored = JSON.parse((await page.evaluate(() => sessionStorage.getItem("gyeol_survey")))!);
-  expect(stored.type).toBe("초지성");
-  expect(stored.category).toBe("앰플");
-  const draft = JSON.parse((await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY))!);
-  expect(draft.type).toBeNull();
-  expect(draft.category).toBeNull();
-  expect(draft.budget).toBe(29000);
-  expect(draft.concerns).toEqual(["유분"]);
-});
+    await expectQuizStep(page, question);
+    await expect(options(page).first()).toBeVisible();
+    await expect(pressed(page), "no option equals the stored value, so none may read as chosen").toHaveCount(0);
+    expect(await stored(page, SURVEY_KEY), "nothing was submitted").toEqual(survey);
+    expect(await completions(page)).toBe(0);
+    const id = (["bare", "noon", "react"] as const)[question - 1];
+    expect((await stored(page, DRAFT_KEY))?.[id], "the draft holds no value for it").toBeNull();
+  });
+}
 
-test("a budget that is not one of the chips is not restored, and submit stays disabled", async ({ page }) => {
-  await openSurvey(page, { survey: { ...VALID, budget: 1234 } });
+test("a concern and an ingredient that are not chips are dropped, and the rest of the answer is kept", async ({ page }) => {
+  await open(page, "/survey", { survey: { ...VALID, concerns: ["우주고민", "유분"], avoid: ["진주가루", "향료"] } });
 
-  await expect(selected(page)).toHaveCount(3);
-  for (const label of ["1만원", "2만원", "3만원", "4만원", "5만원 이상"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "false");
-  }
-  await expect(submitButton(page)).toBeDisabled();
-  await expect(page.getByText("필수 항목 2/3")).toBeVisible();
-  const draft = JSON.parse((await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY))!);
-  expect(draft.budget, "1234 is not a band any chip offers").toBeNull();
-});
+  await answerQuiz(page, { bare: 1, noon: 3, react: 1 });
+  await expect(pressed(page)).toHaveText(["향료"]);
+  const draft = await stored(page, DRAFT_KEY);
+  expect(draft?.concerns).toEqual(["유분"]);
+  expect(draft?.avoid).toEqual(["향료"]);
 
-test("a concern that is not one of the chips is dropped and the rest of the answer is kept", async ({ page }) => {
-  await openSurvey(page, { survey: { ...VALID, concerns: ["우주고민", "유분"] } });
-
-  // 고민 is optional, so the valid part of the answer is a complete answer: this one
-  // stays submittable, unlike the two above.
-  await expect(selected(page)).toHaveCount(4);
-  await expect(submitButton(page)).toBeEnabled();
-  const draft = JSON.parse((await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY))!);
-  expect(draft.concerns).toEqual(["유분"]);
-
-  await submitButton(page).click();
+  await quizAction(page).click();
   await page.waitForURL("**/report");
-  const submitted = JSON.parse((await page.evaluate(() => sessionStorage.getItem("gyeol_survey")))!);
-  expect(submitted.concerns, "the non-member must not reach /report").toEqual(["유분"]);
-  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(0);
+  const submitted = await stored(page, SURVEY_KEY);
+  expect(submitted?.concerns, "the non-member must not reach /report").toEqual(["유분"]);
+  expect(submitted?.avoid).toEqual(["향료"]);
 });
 
-test("a valid stored survey still restores exactly as before, through to /report", async ({ page }) => {
-  await openSurvey(page, { survey: VALID });
+test("a survey saved before the feel questions, with values no chip offers, does not carry them into a new one", async ({ page }) => {
+  await open(page, "/survey", { survey: { ...OLD, type: "초지성", category: "앰플", budget: 1234 } });
 
-  await expect(selected(page)).toHaveCount(4);
-  for (const label of ["세럼", "지성", "유분", "2만원"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
-  }
-  await expect(submitButton(page)).toBeEnabled();
-  await expect(page.getByText("필수 항목 3/3")).toBeVisible();
+  // The old answers say nothing about the three questions, so none reads as answered.
+  await expectQuizStep(page, 1);
+  await expect(options(page)).toHaveCount(4);
+  await expect(pressed(page)).toHaveCount(0);
 
-  await submitButton(page).click();
+  await answerQuiz(page, { bare: 1, noon: 3, react: 1 });
+  await quizAction(page).click();
   await page.waitForURL("**/report");
-  // The picks step is where the merchant links are. Stepping there by the stored step
-  // key rather than by two taps keeps this case about the restore.
-  await page.evaluate(() => sessionStorage.setItem("aru_report_step_v1", "1"));
-  await page.reload();
-  await expect(page.getByText("세럼 · 3개")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
-  await expect(page.locator('[data-testid="report-picks-empty"]')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(0);
+  // The type comes from the answers, and the kind and the budget from the quiz's own
+  // starting values instead of the two nobody can pick.
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, category: "세럼", budget: 999999, avoid: [] });
+
+  await openReportTab(page, 1);
+  await expect(kindChip(page, "세럼")).toHaveAttribute("aria-pressed", "true");
+  await expect(budgetChip(page, 999999)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("product-card")).toHaveCount(3);
+});
+
+test("an old survey with values that are still offered keeps its kind and its budget", async ({ page }) => {
+  await open(page, "/survey", { survey: OLD });
+  await answerQuiz(page, { bare: 3, noon: 2, react: 0 });
+  await quizAction(page).click();
+  await page.waitForURL("**/report");
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...OLD, feel: { bare: 3, noon: 2, react: 0 } });
+});
+
+test("a valid stored survey still restores exactly, through to /report's chips", async ({ page }) => {
+  await open(page, "/survey", { survey: VALID });
+
+  for (const [i, answer] of [1, 3, 1].entries()) {
+    await expectQuizStep(page, i + 1);
+    expect(await pressedPositions(page), `question ${i + 1}`).toEqual([answer]);
+    await options(page).nth(answer).click();
+  }
+  await expectQuizStep(page, 4);
+  await expect(pressed(page)).toHaveText(["유분"]);
+  await quizAction(page).click();
+  await expectQuizStep(page, 5);
+  await expect(pressed(page)).toHaveText(["향료"]);
+  await quizAction(page).click();
+  await page.waitForURL("**/report");
+  expect(await stored(page, SURVEY_KEY)).toEqual(VALID);
+
+  await openReportTab(page, 1);
+  await expect(kindChip(page, "크림")).toHaveAttribute("aria-pressed", "true");
+  await expect(budgetChip(page, 29000)).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page)).toHaveCount(2);
+  // And the products are the ones for this kind, budget and avoid list.
+  const skus = recommend(VALID).picks.map((pick) => pick.sku.id);
+  expect(skus.length).toBeGreaterThan(0);
+  const links = page.locator('main a[href^="/api/out"]');
+  await expect(links).toHaveCount(skus.length);
+  expect(await links.evaluateAll((els) => els.map((el) => new URL((el as HTMLAnchorElement).href).searchParams.get("sku")))).toEqual(skus);
 });
 
 test("the /survey draft restore gets the same rule as the submitted survey", async ({ page }) => {
   // The draft is applied after the submitted survey, so a bad draft field over a good
-  // submitted one is the case that matters: without the guard the draft's 앰플 replaced
-  // 세럼 and submit stayed enabled on a category no chip offers.
-  await openSurvey(page, { survey: VALID, draft: { type: "초지성", concerns: ["유분", "우주고민"], category: "앰플", budget: 7, avoid: ["진주가루"], hintFor: null } });
+  // submitted one is the case that matters. The type, category and budget are what a
+  // draft written before the redesign also held; `step` is one past the last question.
+  await open(page, "/survey", {
+    survey: VALID,
+    draft: { type: "초지성", concerns: ["유분", "우주고민"], category: "앰플", budget: 7, avoid: ["진주가루"], hintFor: null, bare: 9, noon: null, react: 3, step: 5 },
+  });
 
-  // Every one of the draft's five fields is a non-member, so the submitted survey's
-  // answers stand — which is the fallback the restore order already gives.
-  await expect(selected(page)).toHaveCount(4);
-  for (const label of ["세럼", "지성", "유분", "2만원"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
-  }
-  await expect(submitButton(page)).toBeEnabled();
-  const draft = JSON.parse((await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY))!);
-  expect(draft.avoid, "a non-member ingredient is filtered out, not carried").toEqual([]);
-  expect(draft.concerns).toEqual(["유분"]);
+  // Every bad field falls back to the submitted answer, and the quiz opens on question 1.
+  await expectQuizStep(page, 1);
+  expect(await pressedPositions(page)).toEqual([1]);
+  const draft = await stored(page, DRAFT_KEY);
+  expect(draft).toEqual({ bare: 1, noon: 3, react: 1, concerns: ["유분"], avoid: [], hintFor: null, step: 0 });
+
+  await answerQuiz(page, { bare: 1, noon: 3, react: 1 });
+  await quizAction(page).click();
+  await page.waitForURL("**/report");
+  // An ingredient no chip offers is filtered out and not carried; the empty list that is
+  // left is the draft's answer.
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, avoid: [] });
 });
 
-function seedCheckinDraft(page: import("@playwright/test").Page, draft: unknown) {
-  return page.addInitScript(({ startedAt, useId, draftKey, value }) => {
-    try {
+test("on /report's products step, a stored kind and budget no chip offers can be replaced by pressing one", async ({ page }) => {
+  await open(page, "/report", { survey: { ...OLD, category: "앰플", budget: 1234 } });
+  await openReportTab(page, 1);
+
+  // No chip claims a value the visitor cannot see, and the page says there is nothing to
+  // show instead of failing on it.
+  await expect(page.getByTestId("report-picks-empty")).toBeVisible();
+  await expect(options(page)).toHaveCount(CATEGORIES.length + BUDGETS.length);
+  await expect(pressed(page)).toHaveCount(0);
+
+  await kindChip(page, "세럼").click();
+  await expect(page.getByTestId("report-picks-empty")).toHaveCount(0);
+  await expect(page.getByTestId("product-card")).toHaveCount(3);
+  await budgetChip(page, 29000).click();
+  await expect(kindChip(page, "세럼")).toHaveAttribute("aria-pressed", "true");
+  await expect(budgetChip(page, 29000)).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page)).toHaveCount(2);
+  await expect(page.getByTestId("product-card")).toHaveCount(3);
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...OLD, category: "세럼" });
+});
+
+// The card's three questions, in order: 만족도 (3 answers), 트러블 (2), 재구매 (2).
+const answers = (page: Page, question: number) => page.locator("main").getByRole("group").nth(question).getByRole("button");
+const saveButton = (page: Page) => page.locator("main button.btn-ink");
+
+async function openCheckin(page: Page, draft: unknown) {
+  await page.addInitScript(
+    ({ startedAt, useId, draftKey, value }) => {
       localStorage.setItem("aru.lang", "ko");
       localStorage.setItem(
         "gyeol_purchases",
         JSON.stringify([{ id: useId, sku_id: "cr3", name: "레드 블레미쉬 수분 크림", confirmedUse: true, ts: startedAt }]),
       );
       sessionStorage.setItem(draftKey, JSON.stringify({ [useId]: value }));
-    } catch {
-      /* private mode */
-    }
-  }, { startedAt: Date.now() - 3.5 * WEEK_MS, useId: USE_ID, draftKey: CHECKIN_DRAFT_KEY, value: draft });
-}
-
-async function openCheckin(page: import("@playwright/test").Page) {
+    },
+    { startedAt: Date.now() - 3.5 * WEEK_MS, useId: USE_ID, draftKey: CHECKIN_DRAFT_KEY, value: draft },
+  );
   await page.goto("/checkin");
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
-  // The card's eight controls: 만족도 (3), 트러블 (2), 재구매 (2) and 기록하기. Asserted so a
-  // card that stopped rendering cannot pass one of these cases by emptiness.
+  // The card's eight controls: 만족도 (3), 트러블 (2), 재구매 (2) and the save button.
+  // Asserted so a card that stopped rendering cannot pass one of these cases by emptiness.
+  await expect(answers(page, 0)).toHaveCount(3);
   await expect(page.locator("main button")).toHaveCount(8);
 }
 
 test("a /checkin satisfaction off the scale is not restored, and saving stays disabled", async ({ page }) => {
   // 7 is not one of the three values `Seg` renders, so no 만족도 pill can show it. With the
   // other two answers valid this is the whole of the defect on this screen: before the
-  // guard `ready` counted 7 as an answer, so 기록하기 was ENABLED with that question
+  // guard `ready` counted 7 as an answer, so the save button was ENABLED with that question
   // reading as unanswered, and pressing it wrote satisfaction 7 into the check-in record.
-  await seedCheckinDraft(page, { sat: 7, trouble: false, repurchase: true });
-  await openCheckin(page);
+  await openCheckin(page, { sat: 7, trouble: false, repurchase: true });
 
-  for (const label of ["없었어요", "할래요"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
-  }
-  for (const label of ["별로", "보통", "좋음"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "false");
-  }
-  await expect(selected(page)).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "기록하기", exact: true })).toBeDisabled();
+  await expect(answers(page, 1).nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(answers(page, 2).nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page)).toHaveCount(2);
+  await expect(saveButton(page)).toBeDisabled();
   expect(await page.evaluate(() => localStorage.getItem("gyeol_checkins"))).toBeNull();
 });
 
 test("a /checkin trouble answer that is not a boolean is not restored either", async ({ page }) => {
-  await seedCheckinDraft(page, { sat: 2, trouble: "yes", repurchase: true });
-  await openCheckin(page);
+  await openCheckin(page, { sat: 2, trouble: "yes", repurchase: true });
 
-  for (const label of ["보통", "할래요"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
-  }
-  for (const label of ["있었어요", "없었어요"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "false");
-  }
-  await expect(selected(page)).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "기록하기", exact: true })).toBeDisabled();
+  await expect(answers(page, 0).nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(answers(page, 2).nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page)).toHaveCount(2);
+  await expect(saveButton(page)).toBeDisabled();
 });
 
 test("a valid /checkin draft still restores all three answers", async ({ page }) => {
-  await seedCheckinDraft(page, { sat: 2, trouble: false, repurchase: true });
-  await openCheckin(page);
-  await expect(selected(page)).toHaveCount(3);
-  for (const label of ["보통", "없었어요", "할래요"]) {
-    await expect(page.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true");
-  }
-  await expect(page.getByRole("button", { name: "기록하기", exact: true })).toBeEnabled();
+  await openCheckin(page, { sat: 2, trouble: false, repurchase: true });
+  await expect(pressed(page)).toHaveCount(3);
+  await expect(answers(page, 0).nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(answers(page, 1).nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(answers(page, 2).nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(saveButton(page)).toBeEnabled();
 });

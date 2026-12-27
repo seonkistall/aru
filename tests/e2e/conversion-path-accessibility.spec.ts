@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectQuizStep, openReportTab, quizAction } from "./support/quiz";
 
 /**
  * First accessibility pass on the conversion path (cycle 49). The audit ran at 360x800 on
@@ -26,6 +27,12 @@ import { expect, test } from "@playwright/test";
  * The ratios are computed here from the SAME formula the audit used and WCAG defines
  * (relative luminance, sRGB), against the colours the browser actually resolves — not
  * against the hex literals — so a token indirection that silently stops applying fails.
+ *
+ * 2026-12 redesign: ink on white replaced both failing tokens, the numbered steps on `/`
+ * are gone, and the quiz button is never disabled any more. What is pinned now is the same
+ * question on the new screens: the one filled button of each screen, the text on the eight
+ * texture colours (which took over from `--orange` as the coloured surface a visitor reads
+ * on), the shop links, the re-scan link, and a name on every control of every screen.
  */
 
 // WCAG relative luminance and contrast ratio, from the normative definitions.
@@ -76,145 +83,183 @@ const CONTRAST = `(() => {
   };
 })()`;
 
-async function contrastOf(page: import("@playwright/test").Page, selector: string, nth = 0) {
-  return page.evaluate(
-    ([sel, index, src]) => {
-      const el = document.querySelectorAll(sel as string)[index as number];
-      if (!el) return null;
-      return (eval(src as string) as (e: Element) => unknown)(el);
-    },
-    [selector, nth, CONTRAST] as const,
-  ) as Promise<{ ratio: number; px: number; weight: number; large: boolean } | null>;
+type Contrast = { ratio: number; px: number; weight: number; large: boolean };
+
+const contrastOf = (locator: Locator) =>
+  locator.evaluate((element, src) => (eval(src) as (e: Element) => unknown)(element), CONTRAST) as Promise<Contrast>;
+
+/** SC 1.4.3 for the text as it is set: 3:1 when it is large, 4.5:1 when it is not. */
+async function expectReadable(locator: Locator, what: string) {
+  // The saved language replaces the served page once; an element read during the change is
+  // already detached and has no colour at all.
+  await expect(locator.page().locator("html")).toHaveAttribute("lang", "ko");
+  await expect(locator).toBeVisible();
+  const m = await contrastOf(locator);
+  expect(m.ratio, `${what}: ${m.ratio.toFixed(3)}:1 at ${m.px}px/${m.weight}`).toBeGreaterThanOrEqual(m.large ? 3 : 4.5);
+  return m;
 }
 
-const SCAN = JSON.stringify({ oil: 2, redness: 1, pores: 1, confidence: 0.72, retakeRecommended: false, source: "roi-calibrated" });
+const SCAN = { oil: 2, redness: 1, pores: 1, confidence: 0.72, retakeRecommended: false, source: "roi-calibrated" };
+const SURVEY = { type: "지성", concerns: ["모공"], category: "토너", budget: 999999, avoid: [], feel: { bare: 3, noon: 2, react: 0 } };
+
+const seed = (page: Page, { scan = null as object | null, survey = null as object | null } = {}) =>
+  page.addInitScript(
+    ([s, answers, now]) => {
+      localStorage.setItem("aru.lang", "ko");
+      if (s) sessionStorage.setItem("gyeol_scan", JSON.stringify(s));
+      if (!answers) return;
+      sessionStorage.setItem("gyeol_survey", JSON.stringify(answers));
+      localStorage.setItem("aru_last_result", JSON.stringify({ survey: answers, scan: s, reads: null, ts: now }));
+    },
+    [scan, survey, Date.now()] as const,
+  );
+
+/** /survey, through its three questions about how skin feels, to the one about concerns. */
+async function toConcerns(page: Page) {
+  await page.goto("/survey");
+  for (const step of [1, 2, 3]) {
+    await expectQuizStep(page, step);
+    await page.getByRole("main").getByRole("group").getByRole("button").first().click();
+  }
+  await expectQuizStep(page, 4);
+}
 
 test.describe("conversion-path accessibility", () => {
-  test("the primary CTA text clears WCAG AA contrast on /scan and /survey", async ({ page }) => {
-    // The survey is seeded so /survey's submit button is ENABLED. Measured disabled it
-    // reads 4.166:1, and that is not a defect: SC 1.4.3's Incidental exception says text
-    // "that is part of an inactive user interface component" has no contrast requirement.
-    // Asserting on the disabled state would have pinned the wrong number.
-    await page.addInitScript(
-      ([survey]) => {
-        try {
-          localStorage.setItem("aru.lang", "ko");
-          sessionStorage.setItem("gyeol_survey", survey as string);
-        } catch {}
-      },
-      // 29000 is the 2만원 chip's band ceiling. The 30000 this seed used to carry is not a
-      // value any chip produces, and since cycle 66 /survey does not restore a budget that
-      // is not one of the five — which would leave the button disabled and measure the
-      // wrong state, the exact thing the comment above says to avoid.
-      ['{"type":"지성","concerns":["모공"],"budget":29000,"avoid":[],"category":"토너"}'] as const,
-    );
+  test("the primary CTA text clears WCAG AA contrast on every step to the result", async ({ page }) => {
+    await seed(page);
+    const primary = async (what: string, locator: Locator) => {
+      const m = await expectReadable(locator, what);
+      // Set at 16.5px/700, so the floor above was 4.5 and not 3. Asserted, because a size
+      // that crossed into "large" would lower it without anyone deciding to.
+      expect(m.large, `${what} is large text now`).toBe(false);
+    };
 
-    await page.goto("/scan");
-    await expect(page.locator('[data-testid="scan-start"]')).toBeVisible();
-    const scanCta = await contrastOf(page, '[data-testid="scan-start"]');
-    expect(scanCta).not.toBeNull();
-    // Not large text (15px/700), so the floor is 4.5 and not 3.
-    expect(scanCta!.large).toBe(false);
-    expect(scanCta!.ratio, `/scan CTA ratio was ${scanCta!.ratio}`).toBeGreaterThanOrEqual(4.5);
-
-    await page.goto("/survey");
-    const submit = page.getByRole("button", { name: "내 스킨케어 결과 보기" });
-    await expect(submit).toBeVisible();
-    await expect(submit).toBeEnabled();
-    const surveyCta = await page.evaluate(
-      ([src]) => {
-        const el = Array.from(document.querySelectorAll("button")).find((b) => /결과 보기/.test(b.textContent ?? ""));
-          return el ? (eval(src as string) as (e: Element) => { ratio: number; large: boolean })(el) : null;
-      },
-      [CONTRAST] as const,
-    );
-    expect(surveyCta).not.toBeNull();
-    expect(surveyCta!.large).toBe(false);
-    expect(surveyCta!.ratio, `/survey CTA ratio was ${surveyCta!.ratio}`).toBeGreaterThanOrEqual(4.5);
-  });
-
-  test("the step numerals on / clear the large-text floor", async ({ page }) => {
-    await page.addInitScript(() => { try { localStorage.setItem("aru.lang", "ko"); } catch {} });
     await page.goto("/");
-    // The three HowCard ordinals: 26px, so large scale, so the floor is 3 — and the
-    // assertion reads `large` back rather than assuming it, because a font-size change
-    // below 24px would move the floor to 4.5 and this spec must notice.
-    const found = await page.evaluate(
-      ([src]) => {
-          const measure = eval(src as string) as (e: Element) => { ratio: number; px: number; large: boolean };
-        return Array.from(document.querySelectorAll("span"))
-          .filter((s) => /^[123]$/.test((s.textContent ?? "").trim()) && parseFloat(getComputedStyle(s).fontSize) >= 24)
-          .map(measure);
-      },
-      [CONTRAST] as const,
-    );
-    expect(found.length).toBe(3);
-    for (const m of found) {
-      expect(m.large).toBe(true);
-      expect(m.ratio, `step numeral ratio was ${m.ratio}`).toBeGreaterThanOrEqual(3);
-    }
+    await primary("/", page.locator("[data-primary-action]"));
+    await page.goto("/scan");
+    await primary("/scan", page.getByTestId("scan-start"));
+
+    await toConcerns(page);
+    await primary("/survey, concerns", quizAction(page));
+    await quizAction(page).click();
+    await expectQuizStep(page, 5);
+    // SC 1.4.3 exempts a disabled control, so a reading taken from one would prove nothing.
+    await expect(quizAction(page)).toBeEnabled();
+    await primary("/survey, last question", quizAction(page));
+    await quizAction(page).click();
+    await page.waitForURL("**/report");
+    await primary("/report, share", page.getByTestId("type-reveal").getByRole("button").first());
+    await primary("/report, products", page.getByTestId("type-reveal").getByRole("button").nth(1));
   });
 
-  test("the merchant out-link on /report picks clears WCAG AA contrast", async ({ page }) => {
-    await page.addInitScript(
-      ([survey, reads]) => {
-        try {
-          localStorage.setItem("aru.lang", "ko");
-          sessionStorage.setItem("gyeol_survey", survey as string);
-          sessionStorage.setItem("gyeol_reads", reads as string);
-        } catch {}
-      },
-      [
-        '{"type":"지성","concerns":["모공"],"budget":30000,"avoid":[],"category":"토너"}',
-        JSON.stringify({
-          oil: { value: "유분 많음", level: 2, calm: false },
-          pores: { value: "결 약간 보임", level: 1, calm: false },
-          redness: { value: "붉은기 약간", level: 1, calm: false },
-          overall: { value: "균형 관리 필요", level: 2, calm: false },
-          headline: "T존 유분과 피부결을 함께 볼게요",
-          narrative: "T존 유분감이 비교적 뚜렷해요.",
-          confidence: 0.72,
-          confidenceLabel: "보통",
-          retakeRecommended: false,
-          retakeReasons: [],
-          signals: [{ label: "조명", ok: true, detail: "빛이 충분해요" }],
-          source: "roi-calibrated",
-          raw: {},
-        }),
-      ] as const,
-    );
+  test("everything written on the eight texture colours clears its floor", async ({ page }) => {
+    await seed(page);
+    await page.goto("/");
+    const hero = page.locator("main section").first();
+    const swatches = hero.getByRole("group").getByRole("button");
+    await expect(swatches).toHaveCount(8);
+    const seen = new Set<string>();
+    for (const swatch of await swatches.all()) {
+      const colour = await swatch.evaluate((element) => getComputedStyle(element).backgroundColor);
+      await swatch.click();
+      // The block fades from one colour to the next; measured half way, it is neither.
+      await expect(hero).toHaveCSS("background-color", colour);
+      seen.add(colour);
+      const name = await swatch.getAttribute("aria-label");
+      await expectReadable(hero.getByRole("heading", { level: 1 }), `${name}: headline`);
+      for (const line of await hero.locator("p").all()) await expectReadable(line, `${name}: line`);
+      await expectReadable(hero.locator('a[href="/scan"]'), `${name}: camera link`);
+    }
+    expect(seen.size, "eight textures, eight colours").toBe(8);
+  });
+
+  /**
+   * The case above reads the block's colour. On a short phone the picture of the texture
+   * comes down behind the line that names it, and its shadow is darker than the block, so
+   * this one reads the pixels: what is really behind each letter, once the letters are gone.
+   */
+  test("the line over the texture picture clears its floor on a short phone", async ({ browser }) => {
+    test.setTimeout(90_000);
+    const low: string[] = [];
+    for (const [lang, width, height] of [["en", 360, 640], ["ar", 360, 640], ["en", 320, 568]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+      await context.addInitScript((l) => localStorage.setItem("aru.lang", l), lang);
+      const page = await context.newPage();
+      await page.goto("/");
+      // The saved language replaces the page once its dictionary has loaded; a swatch read
+      // during the change is already gone.
+      await page.waitForLoadState("networkidle");
+      const hero = page.locator("main section").first();
+      const line = hero.locator('p[aria-live="polite"]');
+      const swatches = hero.getByRole("group").getByRole("button");
+      await expect(swatches).toHaveCount(8);
+      for (const swatch of await swatches.all()) {
+        const colour = await swatch.evaluate((element) => getComputedStyle(element).backgroundColor);
+        await swatch.click();
+        await expect(hero).toHaveCSS("background-color", colour);
+        await hero.locator("img").first().evaluate((image: HTMLImageElement) => image.decode());
+        const written = await line.screenshot({ animations: "disabled" });
+        const bare = await line.screenshot({ animations: "disabled", style: 'main p[aria-live="polite"], main p[aria-live="polite"] * { color: transparent !important }' });
+        const { letters, worst } = await page.evaluate(async ([a, b]) => {
+          const pixels = async (png: string) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${png}`;
+            await image.decode();
+            const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            return context.getImageData(0, 0, image.width, image.height).data;
+          };
+          const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+          const luminance = (d: ArrayLike<number>, k: number) => 0.2126 * linear(d[k]) + 0.7152 * linear(d[k + 1]) + 0.0722 * linear(d[k + 2]);
+          const ink = getComputedStyle(document.querySelector('main p[aria-live="polite"]')!).color.match(/[\d.]+/g)!.map(Number);
+          const [withText, without] = [await pixels(a), await pixels(b)];
+          let letters = 0;
+          let worst = Infinity;
+          for (let k = 0; k < withText.length; k += 4) {
+            const behind = luminance(without, k);
+            if (Math.abs(luminance(withText, k) - behind) <= 0.05) continue;
+            letters += 1;
+            const [light, dark] = [behind, luminance(ink, 0)].sort((x, y) => y - x);
+            worst = Math.min(worst, (light + 0.05) / (dark + 0.05));
+          }
+          return { letters, worst };
+        }, [written.toString("base64"), bare.toString("base64")]);
+        const what = `${lang} at ${width}x${height}, ${await swatch.getAttribute("aria-label")}`;
+        expect(letters, `${what}: no letters found to measure`).toBeGreaterThan(300);
+        if (worst < 4.5) low.push(`${what}: ${worst.toFixed(2)}:1`);
+      }
+      await context.close();
+    }
+    expect(low, "15px text needs 4.5:1 against what is behind it").toEqual([]);
+  });
+
+  test("the merchant out-links on /report and /care clear WCAG AA contrast", async ({ page }) => {
+    await seed(page, { survey: SURVEY });
     await page.goto("/report");
-    const tabs = page.locator('[role="tab"]');
-    await expect(tabs).toHaveCount(3);
-    await tabs.nth(1).click();
-    // This is the only link on the path that earns money, so its label being legible is
-    // not a cosmetic property.
-    const buy = page.locator("a").filter({ hasText: "제품 보기" }).first();
-    await expect(buy).toBeVisible();
-    const m = await page.evaluate(
-      ([src]) => {
-        const el = Array.from(document.querySelectorAll("a")).find((a) => /제품 보기/.test(a.textContent ?? ""));
-          return el ? (eval(src as string) as (e: Element) => { ratio: number; large: boolean })(el) : null;
-      },
-      [CONTRAST] as const,
-    );
-    expect(m).not.toBeNull();
-    expect(m!.large).toBe(false);
-    expect(m!.ratio, `buy-link ratio was ${m!.ratio}`).toBeGreaterThanOrEqual(4.5);
+    await openReportTab(page, 1);
+    // These are the only links on the path that can earn money, so their labels being
+    // legible is not a cosmetic property. Neither is the sentence above them.
+    const cards = page.getByTestId("product-card");
+    await expect(cards.first()).toBeVisible();
+    for (const card of await cards.all()) {
+      const buy = card.locator('a[href*="/api/out"]');
+      expect((await expectReadable(buy, "/report shop link")).large).toBe(false);
+      await expectReadable(buy.locator("xpath=preceding-sibling::p[1]"), "/report disclosure");
+    }
+
+    await page.goto("/care");
+    await page.locator('[aria-controls^="care-merchants-"]').first().click();
+    const shops = page.locator('[id^="care-merchants-"]');
+    await expect(shops.first().getByRole("button")).not.toHaveCount(1);
+    for (const button of await shops.getByRole("button").all()) await expectReadable(button, "/care shop button");
+    for (const line of await shops.locator("p, small").all()) await expectReadable(line, "/care disclosure or note");
   });
 
   test("the /survey re-scan link is a 44px target, and stays reachable by keyboard", async ({ page }) => {
-    await page.addInitScript(
-      ([scan]) => {
-        try {
-          localStorage.setItem("aru.lang", "ko");
-          sessionStorage.setItem("gyeol_scan", scan as string);
-        } catch {}
-      },
-      [SCAN] as const,
-    );
-    await page.goto("/survey");
-    const link = page.locator('a[href="/scan"]').filter({ hasText: "다시 살펴보기" });
+    await seed(page, { scan: SCAN });
+    await toConcerns(page);
+    const link = page.getByRole("main").locator('a[href="/scan"]');
     await expect(link).toBeVisible();
     const box = await link.boundingBox();
     expect(box).not.toBeNull();
@@ -225,35 +270,28 @@ test.describe("conversion-path accessibility", () => {
     expect(box!.height, `re-scan link height was ${box!.height} against --tap-min ${tapMin}`).toBeGreaterThanOrEqual(tapMin);
     // A taller hit area must not have cost the underline or the focus ring.
     expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain("underline");
-    await link.focus();
+    // Reached with Tab, not focus(): the ring belongs to :focus-visible.
+    for (let i = 0; i < 20 && !(await link.evaluate((el) => el === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+    await expect(link).toBeFocused();
     const ring = await link.evaluate((el) => {
       const s = getComputedStyle(el);
-      return { width: s.outlineWidth, style: s.outlineStyle, shadow: s.boxShadow };
+      return { width: parseFloat(s.outlineWidth), style: s.outlineStyle };
     });
-    expect(ring.style !== "none" || ring.shadow !== "none").toBe(true);
+    expect(ring.style).not.toBe("none");
+    expect(ring.width).toBeGreaterThanOrEqual(2);
   });
 
-  test("every interactive control on /survey and /care has an accessible name", async ({ page }) => {
-    await page.addInitScript(
-      ([scan, survey]) => {
-        try {
-          localStorage.setItem("aru.lang", "ko");
-          sessionStorage.setItem("gyeol_scan", scan as string);
-          sessionStorage.setItem("gyeol_survey", survey as string);
-        } catch {}
-      },
-      [SCAN, '{"type":"지성","concerns":["모공"],"budget":30000,"avoid":[],"category":"토너"}'] as const,
-    );
-    // The audit's headline result, held on the two screens with the most controls (42 and
-    // 13 at 360x800). `getByRole` computes the accessible name the way a screen reader
-    // does, so this cannot drift away from what one actually gets; `page.accessibility`
-    // was the obvious tool and is not available — @playwright/test 1.61.1 in this repo
-    // has no `page.accessibility`, which the first version of this spec proved with
+  test("every interactive control on every consumer screen has an accessible name", async ({ page }) => {
+    test.setTimeout(60_000);
+    await seed(page, { scan: SCAN, survey: SURVEY });
+    // The audit's headline result, held on every screen of the path. `getByRole` computes
+    // the accessible name the way a screen reader does, so this cannot drift away from what
+    // one actually gets; `page.accessibility` was the obvious tool and is not available —
+    // @playwright/test 1.61.1 in this repo has no `page.accessibility`, which the first
+    // version of this spec proved with
     // `TypeError: Cannot read properties of undefined (reading 'snapshot')`.
-    const ROLES = ["button", "link", "checkbox", "radio", "textbox", "combobox", "tab", "switch"] as const;
-    for (const path of ["/survey", "/care"]) {
-      await page.goto(path);
-      await page.waitForLoadState("networkidle");
+    const ROLES = ["button", "link", "checkbox", "radio", "textbox", "combobox", "tab", "switch", "progressbar", "tablist", "navigation"] as const;
+    const expectNamed = async (what: string, atLeast: number) => {
       let total = 0;
       for (const role of ROLES) {
         const all = await page.getByRole(role).count();
@@ -261,10 +299,37 @@ test.describe("conversion-path accessibility", () => {
         total += all;
         // Anything whose accessible name has a non-space character in it.
         const withName = await page.getByRole(role, { name: /\S/ }).count();
-        expect(withName, `${path}: ${all - withName} of ${all} ${role}s have no accessible name`).toBe(all);
+        expect(withName, `${what}: ${all - withName} of ${all} ${role}s have no accessible name`).toBe(all);
       }
+      // A row of answers says which question it answers. By attribute: a <details> counts as
+      // a group too, and is named by its <summary>.
+      for (const group of await page.locator('[role="group"]').all()) await expect(group, `${what}: a group of answers has no name`).toHaveAccessibleName(/\S/);
       // Guard against a page that rendered nothing and passed vacuously.
-      expect(total, `${path} should expose interactive roles`).toBeGreaterThan(5);
+      expect(total, `${what} should expose interactive roles`).toBeGreaterThanOrEqual(atLeast);
+    };
+
+    for (const [path, atLeast] of [["/", 12], ["/scan", 4], ["/care", 12], ["/studio", 6], ["/log", 18], ["/privacy", 12]] as const) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await expectNamed(path, atLeast);
     }
+
+    await page.goto("/report");
+    for (const index of [0, 1, 2] as const) {
+      await openReportTab(page, index);
+      await expectNamed(`/report step ${index + 1}`, 12);
+    }
+
+    await page.goto("/survey");
+    for (const step of [1, 2, 3]) {
+      await expectQuizStep(page, step);
+      await expectNamed(`/survey question ${step}`, 6);
+      await page.getByRole("main").getByRole("group").getByRole("button").first().click();
+    }
+    await expectQuizStep(page, 4);
+    await expectNamed("/survey concerns", 16);
+    await quizAction(page).click();
+    await expectQuizStep(page, 5);
+    await expectNamed("/survey ingredients", 11);
   });
 });

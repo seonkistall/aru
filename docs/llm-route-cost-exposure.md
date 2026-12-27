@@ -1,5 +1,9 @@
 # What it costs to leave `/api/analyze` and `/api/reason` open
 
+**2026-12-27: `/api/reason` was removed.** `/report` now writes its reasons in the browser,
+so `/api/analyze` is the only route left that calls a paid model. What follows is the
+September measurement as it was written.
+
 Measured 2026-09-25 (autopilot cycle 38) against the real route handlers with the
 upstream `fetch` stubbed. No request in this work reached api.openai.com or
 generativelanguage.googleapis.com; the stub in

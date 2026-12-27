@@ -113,7 +113,8 @@ beforeEach(() => {
   session = new Map();
   vi.stubGlobal("localStorage", store(local));
   vi.stubGlobal("sessionStorage", store(session));
-  vi.stubGlobal("window", { localStorage: store(local), sessionStorage: store(session), location: { pathname: "/" } });
+  vi.stubGlobal("window", { localStorage: store(local), sessionStorage: store(session), location: { pathname: "/" },
+    history: { state: null, replaceState: () => {} }, addEventListener: () => {}, removeEventListener: () => {} });
 });
 
 afterEach(() => {
@@ -312,6 +313,21 @@ describe("/survey looked at before the fresh-tab resume", () => {
     session.set(DEVICE_DATA_KEY.surveyDraft, JSON.stringify(unpressed));
     mount(Report);
     expect(sessionJson(DEVICE_DATA_KEY.surveyDraft)).toEqual(unpressed);
+  });
+
+  // What the quiz leaves when only question 1 was answered: no concerns and no avoid list,
+  // because neither question has been on screen.
+  it("keeps the submitted concerns and avoid list under a draft that stopped at question 2", () => {
+    saveResult({ survey: SUBMITTED, scan: OLD_SCAN, reads: OLD_READS, ts: OLD_TS });
+    const started = { bare: 1, noon: null, react: null, hintFor: null, step: 1 };
+    session.set(DEVICE_DATA_KEY.surveyDraft, JSON.stringify(started));
+    const sets = surveyAfter(Report);
+    // The answer stays, and the reading the saved answers were made with is marked absorbed.
+    expect(sessionJson(DEVICE_DATA_KEY.surveyDraft)).toEqual({ ...started, hintFor: "유분,붉은기,모공" });
+    expect(sets).toContainEqual({ bare: 1, noon: null, react: null });
+    expect(sets).toContainEqual(["건조"]);
+    expect(sets).toContainEqual(["향료"]);
+    expect(sets).not.toContainEqual([]);
   });
 
   it("leaves a typed draft alone when there is no hint to mark", () => {

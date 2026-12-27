@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * /api/reengage/subscribe took a POST from any site.
  *
- * Its siblings that a page elsewhere could drive (/api/analyze, /api/reason,
+ * Its siblings that a page elsewhere could drive (/api/analyze,
  * /api/funnel) refuse a cross-site caller; subscribe had no such boundary. A page on
  * another site could make each visitor's browser POST `{ email, consent: true }` for an
  * address of its choosing, with no script needed (an HTML form with

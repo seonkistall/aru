@@ -1,5 +1,9 @@
 # Can a search engine or a link preview find and describe ARU?
 
+> Since the December 2026 redesign the sitemap also lists 40 type pages, `/t/<lang>/<type>`,
+> each rendered on the server in its own language with `hreflang` alternates and its own
+> preview image. The measurements below are from before it.
+
 Cycle 39, 2026-09-25. Acquisition, not polish: organic search and shared-link
 previews are the only zero-cost acquisition channels this codebase controls, and
 the owner's rule is to answer "how do the first 100 users arrive" before more

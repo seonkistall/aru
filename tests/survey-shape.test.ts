@@ -77,6 +77,7 @@ const THROWS_IN_RECOMMEND = new Set([
   "an array",
   "a survey with no avoid list",
   "a survey with no concerns list",
+  "a survey whose concerns is a string",
 ]);
 
 describe("what recommend() does with a survey it should never have been given", () => {

@@ -61,48 +61,29 @@ export function UnsubscribeForm({ token }: { token: string }) {
   const busy = !token || state === "sending";
 
   return (
-    <main className="min-h-screen px-5 py-16" style={{ background: "var(--paper)" }}>
-      <div className="mx-auto" style={{ maxWidth: 420 }}>
-        <p style={{ color: "var(--bronze)", fontSize: 12, fontWeight: 800, letterSpacing: "0.12em", marginBottom: 10 }}>ARU</p>
-        <h1 style={{ color: "var(--ink)", fontFamily: "var(--font-ko-serif)", fontSize: 28, lineHeight: 1.25, marginBottom: 12 }}>
-          {t("이메일 알림을 그만 받을까요?")}
-        </h1>
-        {state === "done" ? (
-          <p role="status" style={{ color: "var(--ink-soft)", lineHeight: 1.6 }}>{t("이메일 알림을 해지했어요. 이제 2주·4주 알림을 보내지 않을게요.")}</p>
-        ) : (
-          <>
-            <p style={{ color: "var(--ink-soft)", lineHeight: 1.6 }}>{t("2주·4주 루틴 확인 메일을 중단해요.")}</p>
-            <button
-              type="button"
-              onClick={unsubscribe}
-              disabled={busy}
-              aria-describedby={!token ? NO_TOKEN_NOTE_ID : undefined}
-              style={{ marginTop: 20, minHeight: 44, padding: "12px 18px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--ink)", color: "var(--paper)", fontWeight: 800, cursor: busy ? "not-allowed" : "pointer", opacity: busy ? 0.55 : 1 }}
-            >
-              {state === "sending" ? t("처리 중…") : t("이메일 알림 해지하기")}
-            </button>
-            {!token && (
-              <p id={NO_TOKEN_NOTE_ID} style={{ color: "var(--plum)", lineHeight: 1.55, marginTop: 12 }}>
-                {t("이 링크는 사용할 수 없거나 유효 기간이 지났어요.")}
-              </p>
-            )}
-            {token && state === "expired" && (
-              <p role="alert" style={{ color: "var(--plum)", lineHeight: 1.55, marginTop: 12 }}>
-                {t("이 링크는 사용할 수 없거나 유효 기간이 지났어요.")}
-              </p>
-            )}
-            {token && state === "unavailable" && (
-              <p role="alert" style={{ color: "var(--plum)", lineHeight: 1.55, marginTop: 12 }}>
-                {t("지금은 해지를 처리하지 못했어요. 잠시 후 다시 시도해 주세요. 계속 안 되면 받은 메일에 회신해 주세요.")}
-              </p>
-            )}
-          </>
-        )}
-        <nav aria-label={t("관련 링크")} style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 28 }}>
-          <Link href="/" style={{ color: "var(--ink-soft)", minWidth: "var(--tap-min)", minHeight: 44, display: "inline-flex", alignItems: "center" }}>{t("홈으로")}</Link>
-          <Link href="/privacy" style={{ color: "var(--ink-soft)", minHeight: 44, display: "inline-flex", alignItems: "center" }}>{t("개인정보와 동의")}</Link>
-        </nav>
-      </div>
+    <main className="page page-top">
+      <h1 className="d2">{t("이메일 알림을 그만 받을까요?")}</h1>
+      {state === "done" ? (
+        <p role="status" className="body" style={{ marginTop: 10 }}>{t("이메일 알림을 해지했어요. 이제 2주·4주 알림을 보내지 않을게요.")}</p>
+      ) : (
+        <>
+          <p className="body" style={{ marginTop: 10 }}>{t("2주·4주 루틴 확인 메일을 중단해요.")}</p>
+          <button type="button" className="btn btn-ink" onClick={unsubscribe} disabled={busy} aria-describedby={!token ? NO_TOKEN_NOTE_ID : undefined} style={{ marginTop: 24 }}>
+            {state === "sending" ? t("처리 중…") : t("이메일 알림 해지하기")}
+          </button>
+          {!token && <p id={NO_TOKEN_NOTE_ID} style={note}>{t("이 링크는 사용할 수 없거나 유효 기간이 지났어요.")}</p>}
+          {token && state === "expired" && <p role="alert" style={note}>{t("이 링크는 사용할 수 없거나 유효 기간이 지났어요.")}</p>}
+          {token && state === "unavailable" && (
+            <p role="alert" style={note}>{t("지금은 해지를 처리하지 못했어요. 잠시 후 다시 시도해 주세요. 계속 안 되면 받은 메일에 회신해 주세요.")}</p>
+          )}
+        </>
+      )}
+      <nav aria-label={t("관련 링크")} style={{ display: "flex", flexWrap: "wrap", columnGap: 24, marginTop: 28 }}>
+        <Link href="/" className="link link-muted" style={{ minWidth: "var(--tap-min)" }}>{t("홈으로")}</Link>
+        <Link href="/privacy" className="link link-muted">{t("개인정보와 동의")}</Link>
+      </nav>
     </main>
   );
 }
+
+const note: React.CSSProperties = { margin: "14px 0 0", fontSize: 15, lineHeight: 1.55, color: "var(--alert)" };

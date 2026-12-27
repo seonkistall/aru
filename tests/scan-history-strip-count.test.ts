@@ -56,7 +56,7 @@ describe("the history strip's count", () => {
     seed(10);
     const html = mount();
     expect(html.match(/role="img"/g)).toHaveLength(6);
-    expect(html).toContain("최근 6회 스캔");
+    expect(html).toContain("최근 6회 촬영");
     expect(html).not.toContain("최근 10회 스캔");
   });
 
@@ -64,6 +64,6 @@ describe("the history strip's count", () => {
     seed(2);
     const html = mount();
     expect(html.match(/role="img"/g)).toHaveLength(2);
-    expect(html).toContain("최근 2회 스캔");
+    expect(html).toContain("최근 2회 촬영");
   });
 });

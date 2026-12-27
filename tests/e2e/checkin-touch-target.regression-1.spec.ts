@@ -1,13 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 // Regression: ISSUE-001 — the check-in home link rendered at 22×22px.
 // Found by product QA on 2026-07-19.
 // Report: .gstack/qa-reports/qa-report-aru-local-2026-07-19.md
+// 2026-12 redesign: the home link is the wordmark in the header every screen shares
+// (app/components/app-chrome.tsx), no longer a link inside /checkin's own <main>.
 test("check-in home link meets the mobile touch-target contract", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("aru.lang", "ko"));
   await page.goto("/checkin");
 
-  const home = page.getByRole("link", { name: "아루" });
+  const home = page.getByRole("banner").getByRole("link", { name: tIn("ko", "아루 홈"), exact: true });
+  await expect(home).toHaveAttribute("href", "/");
   await expect(home).toBeVisible();
 
   const box = await home.boundingBox();
@@ -28,6 +32,8 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // contract, the narrowest being zh 好 at 37px wide and ar لا at 31.4px.
 // /checkin is where every re-engagement mail lands (app/api/reengage/run/route.ts), so
 // these are the primary controls of the one surface that brings a user back.
+// 2026-12 redesign: the pills are chips in a grid as wide as the page, 54px high. The
+// contract and the counts are the same.
 for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
   test(`check-in answer controls meet the touch-target contract in ${lang}`, async ({ page }) => {
     await page.addInitScript(({ startedAt, lang }) => {
@@ -43,8 +49,8 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
     await page.goto("/checkin");
 
     const pills = page.locator("main button");
-    // The card renders three questions: 만족도 (3 answers), 트러블 (2), 재구매 (2), plus
-    // the save button. Asserted so a card that stopped rendering cannot pass by emptiness.
+    // The card asks three questions: how they liked it (3 answers), a breakout (2) and
+    // buying it again (2), plus the save button. Asserted so a card that stopped rendering cannot pass by emptiness.
     await expect(pills).toHaveCount(8);
 
     const undersized = await page.evaluate(() => {
@@ -81,10 +87,12 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
 // Measured in Chromium at 360x800 before the fix: `マイレポートを見る` came back
 // 155.0x43.0 against ko 115.1x45.0, en 128.3x45.0, zh 120.0x45.0 and ar 113.5x45.0.
 // 43.0 is one pixel under `--tap-min: 44px` and, counter-intuitively, it is the height
-// the stylesheet actually asks for — see the comment on `ctaBase` in
-// app/checkin/page.tsx. Asserted per locale rather than only on the observed one,
-// because what made ja differ is a font-fallback baseline and a new dictionary entry
+// the stylesheet actually asked for. Asserted per locale rather than only on the
+// observed one, because what made ja differ is a font-fallback baseline and a new dictionary entry
 // can move any of the five.
+// 2026-12 redesign: the two ways out are the weekly log (filled) and the report (a text
+// link, which has no box of its own to make it tall enough), and the header's home link
+// is measured with them.
 for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
   test(`check-in empty-state links meet the touch-target contract in ${lang}`, async ({ page }) => {
     await page.addInitScript((l) => localStorage.setItem("aru.lang", l), lang);
@@ -92,12 +100,14 @@ for (const lang of ["ko", "en", "ja", "zh", "ar"]) {
 
     // No seeded store, so the empty state is what renders. Asserted so a page that
     // stopped rendering its links cannot pass by emptiness.
-    const links = page.locator("main a");
-    await expect(links).toHaveCount(3); // the home link plus the two empty-state CTAs
+    await expect(page.locator("header a")).toHaveCount(1);
+    await expect(page.locator("main a")).toHaveCount(2);
+    await expect(page.locator('main a[href="/log"]')).toBeVisible();
+    await expect(page.locator('main a[href="/report"]')).toBeVisible();
 
     const undersized = await page.evaluate(() => {
       const bad: string[] = [];
-      document.querySelectorAll("main a, main button").forEach((el) => {
+      document.querySelectorAll("header a, header button, main a, main button").forEach((el) => {
         const r = el.getBoundingClientRect();
         if (r.width < 44 || r.height < 44) {
           bad.push(`${(el.textContent ?? "").trim()} ${Math.round(r.width * 10) / 10}x${Math.round(r.height * 10) / 10}`);

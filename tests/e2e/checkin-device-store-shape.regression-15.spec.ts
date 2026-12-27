@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 /**
  * A malformed value in either /checkin store leaves the page BLANK — not broken, blank.
@@ -31,6 +32,9 @@ import { expect, test } from "@playwright/test";
  * fix: for this input each one is sufficient on its own, and the spec cannot tell them
  * apart. The store guard is isolated at its source line in
  * `tests/commerce-store-shape.test.ts`.
+ *
+ * 2026-12 redesign: the empty state's two ways out are the weekly log and the report (it
+ * used to be the report and the camera). The guard is the same.
  */
 
 const PRODUCT_USES_KEY = "gyeol_purchases";
@@ -68,16 +72,16 @@ for (const [name, raw] of WRONG_SHAPES) {
 
     // The page's own heading — the one thing the blank `<main>` does not render.
     await expect(
-      page.getByRole("heading", { level: 1, name: "스킨케어, 직접 써보니 어땠나요?" }),
+      page.getByRole("heading", { level: 1, name: tIn("ko", "스킨케어, 직접 써보니 어땠나요?") }),
       `/checkin rendered its blank loading shell forever because its stores held ${name}`,
     ).toBeVisible();
 
     // And it reached the empty state rather than the boundary, so both of the CTAs a
     // re-engagement visit exists to offer are actually on screen.
-    await expect(page.getByText("앗, 잠깐 멈췄어요"), `/checkin fell into app/error.tsx on ${name}`).toHaveCount(0);
-    await expect(page.getByText("아직 기록된 사용 제품이 없어요"), `/checkin showed no empty state on ${name}`).toBeVisible();
-    await expect(page.getByRole("link", { name: "내 리포트 보기" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "피부 스캔하기" })).toBeVisible();
+    await expect(page.getByText(tIn("ko", "앗, 잠깐 멈췄어요")), `/checkin fell into app/error.tsx on ${name}`).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 2, name: tIn("ko", "아직 기록된 사용 제품이 없어요") }), `/checkin showed no empty state on ${name}`).toBeVisible();
+    await expect(page.locator('main a[href="/log"]')).toBeVisible();
+    await expect(page.locator('main a[href="/report"]')).toBeVisible();
 
     await context.close();
   });

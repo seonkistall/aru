@@ -1,4 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
 /**
  * Regression: every page-view funnel event was recorded TWICE for any user whose
@@ -28,6 +29,11 @@ import { expect, test, type Browser } from "@playwright/test";
  * kind through once per path visit instead of once per component mount. It is scoped
  * to the path, not the session, because a genuine second view must still count — which
  * is what the second test here holds down.
+ *
+ * 2026-12 redesign: /log joined the screens that record a view, the shared type pages
+ * (/t/<lang>/<type>?via=friend) are the new share landing beside the old /#m= links, and
+ * /report's tabs add a browser-history entry on the same path, so Back between them must
+ * not count as another view.
  */
 
 const REAL_READS = {
@@ -47,7 +53,7 @@ const REAL_READS = {
 };
 // Exactly the two keys app/scan/use-capture-analysis.ts writes when a scan completes.
 const SCAN = { oil: 2, redness: 1, pores: 1, confidence: 0.72, retakeRecommended: false, source: "roi-calibrated" };
-const SURVEY = '{"type":"지성","concerns":["모공"],"budget":30000,"avoid":[],"category":"토너"}';
+const SURVEY = '{"type":"지성","concerns":["모공"],"budget":29000,"avoid":[],"category":"토너","feel":{"bare":3,"noon":2,"react":0}}';
 const VIEWPORT = { width: 360, height: 800 };
 const EVENTS_KEY = "aru_funnel_events_v1";
 
@@ -82,6 +88,7 @@ const SCREENS: [string, string][] = [
   ["/report", "reco_viewed"],
   ["/care", "care_viewed"],
   ["/checkin", "checkin_opened"],
+  ["/log", "log_viewed"],
 ];
 
 for (const [path, kind] of SCREENS) {
@@ -111,6 +118,42 @@ test("a share landing records share_landed and home_viewed once each, in every l
   }
 });
 
+test("a shared type page records share_landed once in every saved language, and nothing without the share mark", async ({ browser }) => {
+  test.setTimeout(120_000);
+  for (const lang of ["ko", "en", "ja", "ar"]) {
+    const context = await seeded(browser, lang);
+    const page = await context.newPage();
+    // The address is in one language and the visitor's saved one is another, so the
+    // provider remounts the subtree here too.
+    await page.goto("/t/zh/dew?via=friend");
+    await page.waitForTimeout(900);
+    expect(await counts(page), `/t/zh/dew?via=friend under ${lang}`).toEqual({ share_landed: 1 });
+    await page.goto("/t/zh/dew");
+    await page.waitForTimeout(900);
+    expect(await counts(page), `/t/zh/dew under ${lang}`).toEqual({ share_landed: 1 });
+    await context.close();
+  }
+});
+
+test("moving between /report's tabs, Back included, and switching language stay one view", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await seeded(browser, "en");
+  const page = await context.newPage();
+  await page.goto("/report");
+  await openReportTab(page, 1);
+  await openReportTab(page, 2);
+  await page.goBack();
+  await expect(page.getByTestId("type-reveal")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/report");
+
+  await page.click('button[aria-label="Language"]');
+  await page.getByRole("option", { name: "한국어" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+  await page.waitForTimeout(900);
+  expect(await counts(page)).toEqual({ reco_viewed: 1 });
+  await context.close();
+});
+
 test("a genuine second view still counts: reload, and back/forward across /survey and /report", async ({ browser }) => {
   test.setTimeout(180_000);
   // Under `ko` — the language that used to double — the path-scoped guard must not
@@ -128,7 +171,7 @@ test("a genuine second view still counts: reload, and back/forward across /surve
   expect(await counts(page)).toEqual({ reco_viewed: 2 });
 
   // Client-side navigation away and back: both are real views.
-  await page.getByRole("link", { name: "설문" }).click();
+  await page.locator('main a[href="/survey"]').click();
   await page.waitForURL("**/survey");
   await page.waitForTimeout(900);
   expect(await counts(page)).toEqual({ reco_viewed: 2, survey_viewed: 1 });

@@ -1,45 +1,36 @@
+import { CheckIcon } from "@/app/components/brand";
 import { t } from "@/lib/i18n/core";
+import { OpenIcon } from "./icons";
 import { ANALYSIS_STEPS } from "./types";
 
-// Overlay shown during the ~3.3s analysis: a sweeping scan line plus the four
-// paced analysis stages. `step` is the current stage index (0-based).
+/** Over the held picture while it is read: one line sweeping down it. */
+export function ScanSweep() {
+  return (
+    <div aria-hidden style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", background: "rgb(20 23 26 / 0.28)" }}>
+      <div style={{ position: "absolute", insetInline: 0, height: 2, background: "var(--paper)", animation: "gyeol-scan 1.8s ease-in-out infinite" }} />
+    </div>
+  );
+}
+
+/** The four paced stages of the ~3.3s analysis. `step` is the current one, 0-based. */
 export function Scanning({ step }: { step: number }) {
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
-      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.22)" }} />
-      <div style={{ position: "absolute", left: "8%", right: "8%", height: 2, background: "var(--blue)", animation: "gyeol-scan 1.1s ease-in-out infinite" }} />
-      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 14 }}>
-        <div style={{ background: "rgba(255,255,255,.95)", border: "1px solid rgba(0,0,0,.12)", borderRadius: 8, padding: "11px 16px 12px", minWidth: 230 }}>
-          <p style={{ fontFamily: "var(--font-display)", fontSize: 19, color: "var(--ink)", margin: "0 0 7px" }}>{t("피부 신호를 읽는 중")}</p>
-          <div style={{ height: 2, background: "var(--line)", borderRadius: 2, overflow: "hidden", margin: "0 0 8px" }}>
-            <div style={{ height: "100%", width: `${Math.min(100, (step / ANALYSIS_STEPS.length) * 100)}%`, background: "var(--blue)", transition: "width .5s ease" }} />
-          </div>
-          <div style={{ display: "grid", gap: 4 }}>
-            {ANALYSIS_STEPS.map((label, index) => {
-              const done = index < step;
-              const active = index === step;
-              return (
-                <div
-                  key={label}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 7,
-                    fontSize: 11.5,
-                    color: done ? "var(--success)" : active ? "var(--ink)" : "var(--muted)",
-                    fontWeight: active ? 700 : 500,
-                  }}
-                >
-                  <span style={{ width: 12, textAlign: "center", animation: active ? "gyeol-bob 1.1s ease-in-out infinite" : undefined }}>
-                    {done ? "✓" : active ? "●" : "○"}
-                  </span>
-                  <span>{t(label)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+    <div style={{ marginTop: 14 }}>
+      <p style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>{t("피부 신호를 읽는 중")}</p>
+      <ol style={{ listStyle: "none", margin: "6px 0 0", padding: 0 }}>
+        {ANALYSIS_STEPS.map((label, index) => {
+          const done = index < step;
+          return (
+            <li
+              key={label}
+              style={{ display: "flex", alignItems: "center", gap: 7, padding: "2px 0", fontSize: 14, lineHeight: 1.45, color: done || index === step ? "var(--ink)" : "var(--text-muted)", fontWeight: index === step ? 600 : 400 }}
+            >
+              <span style={{ display: "inline-flex", color: done ? "var(--success)" : undefined }}>{done ? <CheckIcon size={16} /> : <OpenIcon size={16} />}</span>
+              <span>{t(label)}</span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

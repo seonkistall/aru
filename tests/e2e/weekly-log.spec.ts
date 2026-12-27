@@ -1,0 +1,177 @@
+import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
+
+/**
+ * /log: three taps a week, kept on this device. It is the only reason the product gives
+ * someone to open it again, so the path is driven end to end and nothing on it may leave
+ * the browser.
+ *
+ * A product started from a result (`gyeol_purchases`) stands on the same shelf as one typed
+ * in here (`aru_shelf_v1`), and /checkin asks about it. So taking it off the shelf, or
+ * deleting the weekly log on /privacy, has to reach that store too: a product someone
+ * deleted must not be asked about two weeks later.
+ */
+const DAY = 86_400_000;
+const en = (key: string, vars?: Record<string, string | number>) => tIn("en", key, vars);
+const SURVEY = { type: "지성", concerns: [], category: "토너", budget: 999999, avoid: [], feel: { bare: 3, noon: 2, react: 0 } };
+
+const CREAM = { sku_id: "cr3", name: "레드 블레미쉬 수분 크림" };
+const SERUM = { sku_id: "sr1", name: "어성초 77 B3 징크 세럼" };
+const use = (id: string, product: typeof CREAM, daysAgo: number) => ({ id, ...product, confirmedUse: true, ts: Date.now() - daysAgo * DAY });
+
+async function seed(page: Page, { lang = "en", log = [] as object[], result = true, uses = [] as object[], shelf = [] as object[] } = {}) {
+  await page.addInitScript(
+    ([survey, l, rows, hasResult, started, typed]) => {
+      if (sessionStorage.getItem("__seeded")) return;
+      sessionStorage.setItem("__seeded", "1");
+      localStorage.setItem("aru.lang", l as string);
+      if (hasResult) localStorage.setItem("aru_last_result", JSON.stringify({ survey, scan: null, reads: null, ts: Date.now() }));
+      if ((rows as object[]).length) localStorage.setItem("aru_skin_log_v1", JSON.stringify(rows));
+      if ((started as object[]).length) localStorage.setItem("gyeol_purchases", JSON.stringify(started));
+      if ((typed as object[]).length) localStorage.setItem("aru_shelf_v1", JSON.stringify(typed));
+    },
+    [SURVEY, lang, log, result, uses, shelf] as const,
+  );
+}
+
+const group = (page: Page, i: number) => page.locator("main").getByRole("group").nth(i).getByRole("button");
+const row = (weeksAgo: number, over: object = {}) => ({ base: "dew", shine: 1, thirst: 1, quick: 1, ts: Date.now() - weeksAgo * 7 * DAY, ...over });
+
+test("three taps save the week, name it, move focus to it and send nothing", async ({ page }) => {
+  const posted: string[] = [];
+  page.on("request", (request) => request.method() !== "GET" && posted.push(request.url()));
+  await seed(page);
+  await page.goto("/log");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(en("이번 주 피부, 어땠어요?"));
+
+  await group(page, 0).nth(1).click();
+  await group(page, 1).nth(1).click();
+  await expect(page.getByTestId("week-result")).toHaveCount(0);
+  await group(page, 2).nth(2).click();
+
+  // Usual shine, usual tightness, more reactive than usual: the dew type's quick neighbour.
+  await expect(page.getByTestId("week-result").getByRole("heading", { level: 1 })).toHaveText(en(TEXTURE_COPY.foam.name));
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("aru_skin_log_v1") ?? "[]"));
+  expect(stored).toHaveLength(1);
+  expect(stored[0]).toMatchObject({ base: "dew", shine: 1, thirst: 1, quick: 2 });
+
+  // The same week again replaces the row.
+  await page.getByRole("button", { name: en("이번 주 기록 고치기") }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  for (const i of [0, 1, 2]) await group(page, i).nth(1).click();
+  await expect(page.getByTestId("week-result").getByRole("heading", { level: 1 })).toHaveText(en(TEXTURE_COPY.dew.name));
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("aru_skin_log_v1") ?? "[]").length)).toBe(1);
+  expect(posted).toEqual([]);
+});
+
+test("a half-given answer survives a language switch", async ({ page }) => {
+  await seed(page);
+  await page.goto("/log");
+  await group(page, 0).nth(2).click();
+  await page.getByRole("button", { name: "Language" }).click();
+  await page.getByRole("option", { name: "한국어" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(tIn("ko", "이번 주 피부, 어땠어요?"));
+  await expect(group(page, 0).nth(2)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("someone without a result is sent to the test instead of being asked to compare with nothing", async ({ page }) => {
+  await seed(page, { result: false });
+  await page.goto("/log");
+  await expect(page.locator("main a.btn-ink")).toHaveAttribute("href", "/survey");
+  await expect(page.locator("main").getByRole("group")).toHaveCount(0);
+});
+
+test("a product on the shelf shows the weeks either side of the day it was started", async ({ page }) => {
+  await seed(page, { log: [row(5, { shine: 2 }), row(4, { shine: 2 }), row(2), row(1), row(0)] });
+  await page.goto("/log");
+  await expect(page.getByTestId("week-chart")).toBeVisible();
+
+  await page.getByRole("textbox", { name: en("제품 이름") }).fill("Green tea serum");
+  const started = new Date(Date.now() - 3 * 7 * DAY);
+  const iso = `${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, "0")}-${String(started.getDate()).padStart(2, "0")}`;
+  await page.locator('input[type="date"]').fill(iso);
+  await page.locator('form button[type="submit"]').click();
+
+  const item = page.getByTestId("shelf-item").filter({ hasText: "Green tea serum" });
+  await expect(item.getByTestId("before-after").locator("tbody tr").first().locator("td")).toHaveText([/2/, /0/]);
+  await item.getByRole("button").click();
+  await expect(page.getByTestId("shelf-item")).toHaveCount(0);
+});
+
+test("the weekly reminder is a calendar file made on the device", async ({ page }) => {
+  await seed(page, { log: [row(0)] });
+  await page.goto("/log");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: en("캘린더에 추가하기") }).click()]);
+  expect(download.suggestedFilename()).toBe("aru-weekly.ics");
+});
+
+test("a started product deleted from the shelf is gone from /checkin too", async ({ page }) => {
+  // The cream was started twice, as pressing the button again on /report does: the older
+  // start must not come back once the newer one is gone.
+  await seed(page, { uses: [use("a", CREAM, 40), use("b", SERUM, 20), use("c", CREAM, 15)] });
+  await page.goto("/checkin");
+  await expect(page.getByRole("article")).toHaveCount(2);
+
+  // Through the tab bar and the shelf's own link, the way a visitor moves between the two.
+  await page.locator("nav.tabbar").getByRole("link", { name: en("기록"), exact: true }).click();
+  await page.waitForURL("**/log");
+  const items = page.getByTestId("shelf-item");
+  const toCheckin = page.locator('main a[href="/checkin"]');
+  await expect(items).toHaveCount(2);
+  await expect(toCheckin).toBeVisible();
+
+  await items.getByRole("button", { name: en("{name} 지우기", { name: en(CREAM.name) }), exact: true }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText(en(SERUM.name));
+  // The pressed button went with its row, so focus moves to the shelf's heading.
+  await expect(page.getByRole("heading", { level: 2, name: en("내 화장대") })).toBeFocused();
+
+  await toCheckin.click();
+  await page.waitForURL("**/checkin");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(page.getByRole("article")).toContainText(en(SERUM.name));
+
+  // And with the last one gone there is nothing left to ask about, on either screen, now
+  // or after a reload.
+  await page.goBack();
+  await page.waitForURL("**/log");
+  await items.getByRole("button", { name: en("{name} 지우기", { name: en(SERUM.name) }), exact: true }).click();
+  await expect(items).toHaveCount(0);
+  await expect(toCheckin).toHaveCount(0);
+  await page.goto("/checkin");
+  await expect(page.getByRole("heading", { level: 2, name: en("아직 기록된 사용 제품이 없어요") })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+});
+
+test("the weekly-log delete on /privacy clears the log, the shelf and the started products, and says so", async ({ page }) => {
+  await seed(page, {
+    log: [row(2), row(1), row(0)],
+    shelf: [{ id: "own-1", name: "Green tea serum", ts: Date.now() - 10 * DAY }],
+    uses: [use("a", CREAM, 40), use("b", SERUM, 20), use("c", CREAM, 15)],
+  });
+  await page.goto("/privacy");
+  const count = (weeks: number, items: number) => page.getByText(en("저장된 주간 기록은 {weeks}주, 화장대에 있는 제품은 {items}개예요.", { weeks, items }), { exact: true });
+  const remove = page.getByRole("button", { name: en("주간 기록과 화장대 지우기"), exact: true });
+  // What /log would show: three weeks, and three products, the one started twice once.
+  await expect(count(3, 3)).toBeVisible();
+
+  await remove.click();
+  await expect(count(0, 0)).toBeVisible();
+  await expect(remove).toBeDisabled();
+  // The counts are plain text, so a screen reader is told in a line of its own.
+  const said = remove.locator("xpath=following-sibling::*[1]");
+  await expect(said).toHaveRole("status");
+  await expect(said).toHaveText(en("지웠어요."));
+  // Only what the button names. The result itself is a different kind of data.
+  const left = await page.evaluate(() => Object.fromEntries(["aru_skin_log_v1", "aru_shelf_v1", "gyeol_purchases", "aru_last_result"].map((key) => [key, localStorage.getItem(key) !== null])));
+  expect(left).toEqual({ aru_skin_log_v1: false, aru_shelf_v1: false, gyeol_purchases: false, aru_last_result: true });
+
+  await page.goto("/log");
+  await expect(page.locator("main").getByRole("group")).toHaveCount(3);
+  await expect(page.getByTestId("week-chart")).toHaveCount(0);
+  await expect(page.getByTestId("shelf-item")).toHaveCount(0);
+  await page.goto("/checkin");
+  await expect(page.getByRole("heading", { level: 2, name: en("아직 기록된 사용 제품이 없어요") })).toBeVisible();
+});

@@ -1,6 +1,44 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import { recommend, type Survey } from "@/lib/recommend";
+import { openReportTab } from "./support/quiz";
 
 /**
+ * REDESIGN, 2026-12. `/care` now opens on one block per product: picture, names, the reason,
+ * the disclosure, one shop button, and the other shops behind a toggle. The guard is the
+ * same and one step stricter: the first shop button has to be on the first 360x800 screen
+ * AND above the tab bar, whose top edge is at 741. Behind the bar it is inside the viewport
+ * and cannot be pressed.
+ *
+ * What is above the button now depends on the answers (a two-line type name, a long reason,
+ * the ingredient warning, the link to the consultations), so one survey no longer stands for
+ * the page. Three do. They come from laying out every distinct first card that the quiz and
+ * the two filters on the products step can produce (every feel answer, up to two concerns,
+ * nothing, one or all seven things to avoid) in all five languages. Bottom edge of the first
+ * shop button in px, on the production build of 2026-12-27; it has to be 741 or less:
+ *
+ *        an ordinary     the longest first     the longest after the
+ *        survey          card of the quiz      category and price chips
+ *   ko   589.9           627.9                 676
+ *   en   634.7           727.6                 801.5   behind the bar, all 56px of it
+ *   ja   669.1           707.1                 755.2   14px of it behind the bar
+ *   zh   594             632                   656
+ *   ar   644.5           658.5                 711
+ *
+ * The two that miss were a defect and not a budget, so the budget stays at 0 for every row.
+ * The picture's height was chosen from two of the reasons a card runs long. It is now
+ * whatever the words leave (`firstPictureHeight`), and every row ends at 729 or above.
+ *
+ * The last two tests come in the way visitors do, from a scrolled /report, because all of
+ * the above assumes that /care opens at its top. On the same build it did not: it opened as
+ * far down as /report had been scrolled, with its heading and first shop above the screen.
+ * Next.js measures the new page once, while /care still shows its empty one-viewport
+ * `<main>`. The document is so short in that instant that its top counts as visible, so
+ * Next.js leaves the scroll position alone, and the products then came in under it.
+ * `app/components/open-at-top.tsx` is what they hold.
+ *
+ * Everything below this line describes the page before the redesign.
+ *
  * `/care` is ARU's SECOND commerce surface — `/report`'s routine step sends people here
  * with "제품과 상담 정보 보기", and the nav reaches it from every page. Cycle 52 put
  * `/report`'s first merchant link above the fold in all five locales and pinned it
@@ -53,96 +91,131 @@ import { expect, test } from "@playwright/test";
  * moves next to each one.
  */
 
-const SURVEY = { type: "복합성", concerns: ["모공", "유분"], budget: 25000, avoid: [], category: "토너" };
 const LANGS = ["ko", "en", "ja", "zh", "ar"] as const;
 type Lang = (typeof LANGS)[number];
 
-// Zero in every locale. The tightest, `en`, clears the fold by 138.3 px — the same 138.3
-// on the production server as under the dev server it was first measured on.
-const SCROLL_BUDGET: Record<Lang, number> = { ko: 0, en: 0, ja: 0, zh: 0, ar: 0 };
+const EVERY_AVOID: Survey["avoid"] = ["향료", "알코올", "에센셜오일", "파라벤", "실리콘", "인공색소", "광물성오일"];
 
-// Each pattern matches BOTH disclosure sentences in its locale — today's and the
-// affiliate one — so flipping NEXT_PUBLIC_COMMERCE_AFFILIATE cannot turn this red.
-const DISCLOSURE: Record<Lang, RegExp> = {
-  ko: /판매처로 이동하는 (제휴 )?링크예요/,
-  en: /go(es)? to the retailer/,
-  ja: /販売店への(アフィリエイト)?リンクです/,
-  zh: /这是通往销售平台的(联盟)?链接/,
-  ar: /يوصلك إلى المتجر/,
-};
+const SURVEYS: { name: string; survey: Survey & { feel?: { bare: number; noon: number; react: number } } }[] = [
+  { name: "an ordinary survey", survey: { type: "복합성", concerns: ["모공", "유분"], budget: 25000, avoid: [], category: "토너" } },
+  {
+    // Chosen in English, where it comes closest to the bar. Japanese comes to 717.2 and
+    // Arabic to 697 with other answers, and both still clear it.
+    name: "the longest first card the quiz leads to",
+    survey: { type: "민감성", concerns: ["붉은기", "트러블"], budget: 999999, avoid: EVERY_AVOID, category: "크림", feel: { bare: 0, noon: 0, react: 2 } },
+  },
+  {
+    name: "the longest first card after the category and price chips",
+    survey: { type: "민감성", concerns: ["트러블"], budget: 19000, avoid: ["알코올"], category: "아이크림", feel: { bare: 0, noon: 0, react: 2 } },
+  },
+];
 
-const FIRST_LINK = '[id^="care-merchants-"] button';
+/** Korean gets Olive Young first, everyone else the web search (lib/shop-link.ts). */
+const FIRST_SHOP: Record<Lang, string> = { ko: "oliveyoung", en: "global-search", ja: "global-search", zh: "global-search", ar: "global-search" };
 
-const GEOMETRY = `(() => {
-  const round = (n) => Math.round(n * 10) / 10;
-  const panels = Array.from(document.querySelectorAll('[id^="care-merchants-"]'));
-  const link = panels[0].querySelector("button");
-  const r = link.getBoundingClientRect();
-  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-  const section = link.closest("section");
-  const disclosures = Array.from(section.querySelectorAll(":scope > p"));
-  return {
-    panels: panels.length,
-    linksInFirstPanel: panels[0].querySelectorAll("button").length,
-    text: (link.textContent || "").trim().replace(/\\s+/g, " "),
-    topInDoc: round(r.top + window.scrollY),
-    bottomInDoc: round(r.bottom + window.scrollY),
-    innerHeight: window.innerHeight,
-    neededScroll: round(Math.max(0, Math.min(maxScroll, r.bottom + window.scrollY - window.innerHeight))),
-    marginBelow: round(window.innerHeight - (r.bottom + window.scrollY)),
-    // Document order: every section-level <p> that carries the disclosure must come
-    // BEFORE the first buy button, which is where 공정위's 심사지침 wants it.
-    disclosureBeforeLink: disclosures.every((p) => p.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING),
-  };
-})()`;
+// Korean allows both disclosure states, so flipping NEXT_PUBLIC_COMMERCE_AFFILIATE cannot
+// turn this red. The web search pays nobody in either state, so the others have one.
+const SHOP_SENTENCES = [
+  "판매처로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요.",
+  "판매처로 이동하는 제휴 링크예요. 구매가 이뤄지면 ARU가 수수료를 받아요. 가격은 달라지지 않아요.",
+];
+const SEARCH_SENTENCE = "웹 검색 결과로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요.";
 
-for (const lang of LANGS) {
-  test(`the first merchant link on /care is on the first screen in ${lang}`, async ({ page }) => {
-    test.setTimeout(120_000);
-    await page.addInitScript(([l, s]) => {
-      try {
-        localStorage.setItem("aru.lang", l as string);
-        sessionStorage.setItem("gyeol_survey", s as string);
-      } catch {}
-    }, [lang, JSON.stringify(SURVEY)] as const);
-    await page.goto("/care");
-    await expect(page.locator(FIRST_LINK).first()).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
+const PANEL = '[id^="care-merchants-"]';
 
-    const g = (await page.evaluate(([src]) => eval(src as string), [GEOMETRY] as const)) as {
-      panels: number;
-      linksInFirstPanel: number;
-      text: string;
-      topInDoc: number;
-      bottomInDoc: number;
-      innerHeight: number;
-      neededScroll: number;
-      marginBelow: number;
-      disclosureBeforeLink: boolean;
-    };
-    // Printed on every run, not only on failure: the measurement is the deliverable, and
-    // a number nobody can read back has to be re-derived by hand next cycle.
-    console.log(
-      `[care-fold] ${lang}: panels=${g.panels} linksInFirstPanel=${g.linksInFirstPanel} ` +
-        `firstLinkBox=${g.topInDoc}->${g.bottomInDoc} viewport=${g.innerHeight} ` +
-        `scrollNeeded=${g.neededScroll} marginBelow=${g.marginBelow}`,
-    );
+for (const { name, survey } of SURVEYS) {
+  for (const lang of LANGS) {
+    test(`the first shop button on /care is on the first screen in ${lang}: ${name}`, async ({ page }) => {
+      await page.addInitScript(([l, s]) => {
+        try {
+          localStorage.setItem("aru.lang", l);
+          sessionStorage.setItem("gyeol_survey", s);
+        } catch {}
+        // The buttons call window.open. Record the argument instead, so no shop is reached.
+        const opened: string[] = [];
+        (window as unknown as { __aruOpened: string[] }).__aruOpened = opened;
+        window.open = ((url?: string | URL) => {
+          opened.push(String(url));
+          return null;
+        }) as typeof window.open;
+      }, [lang, JSON.stringify(survey)] as const);
+      await page.goto("/care");
+      // The ja, zh and ar dictionaries arrive over the network and the first paint is English.
+      await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
+      await expect(page.locator("body")).not.toHaveAttribute("inert", /.*/);
+      const button = page.locator(PANEL).first().getByRole("button").first();
+      await expect(button).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
 
-    // The survey yields three picks, and a collapsed panel shows its highest-priority
-    // merchant only — so a change that hid the primary link, or expanded the panel by
-    // default, fails here rather than being absorbed into the geometry below.
-    expect(g.panels, "one merchant panel per pick on /care").toBe(3);
-    expect(g.linksInFirstPanel, "the collapsed panel shows one merchant").toBe(1);
-    expect(g.innerHeight).toBe(800);
-    expect(
-      g.neededScroll,
-      `${lang}: the first merchant link needs ${g.neededScroll}px of scroll (box ${g.topInDoc}→${g.bottomInDoc}), budget ${SCROLL_BUDGET[lang]}`,
-    ).toBeLessThanOrEqual(SCROLL_BUDGET[lang]);
+      const g = await button.evaluate((el) => {
+        const round = (n: number) => Math.round(n * 10) / 10;
+        const box = el.getBoundingClientRect();
+        const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const above = el.previousElementSibling;
+        return {
+          scrollY: window.scrollY,
+          innerHeight: window.innerHeight,
+          top: round(box.top),
+          bottom: round(box.bottom),
+          tabBar: round(document.querySelector("nav.tabbar")!.getBoundingClientRect().top),
+          pressable: middle !== null && el.contains(middle),
+          above: above && { tag: above.tagName, text: above.textContent },
+        };
+      });
+      const margin = Math.round((g.tabBar - g.bottom) * 10) / 10;
+      // Printed on every run, not only on failure: the measurement is the deliverable, and
+      // a number nobody can read back has to be re-derived by hand next cycle.
+      console.log(`[care-fold] ${lang}: firstButtonBox=${g.top}->${g.bottom} tabBar=${g.tabBar} margin=${margin} (${name})`);
 
-    // The ratchet must not be satisfiable by deleting the disclosure or moving it below
-    // the button to win the pixels this spec counts.
-    const disclosure = page.locator("section p").filter({ hasText: DISCLOSURE[lang] }).first();
-    await expect(disclosure).toBeVisible();
-    expect(g.disclosureBeforeLink, "the disclosure sits above the first buy button in its section").toBe(true);
+      // One panel per pick, and a shut panel shows one shop. A change that hid the first
+      // shop or opened the panel by default fails here and not in the geometry below.
+      const panels = page.locator(PANEL);
+      await expect(panels).toHaveCount(recommend(survey, null).picks.length);
+      for (const panel of await panels.all()) await expect(panel.getByRole("button")).toHaveCount(1);
+
+      // The room must not be won by deleting the disclosure or moving it below the button.
+      expect(g.above?.tag, "the line directly above the first shop button").toBe("P");
+      expect(lang === "ko" ? SHOP_SENTENCES : [tIn(lang, SEARCH_SENTENCE)]).toContain(g.above?.text);
+
+      expect([g.scrollY, g.innerHeight]).toEqual([0, 800]);
+      expect(
+        margin,
+        `${lang}: the first shop button ends at ${g.bottom} and the tab bar starts at ${g.tabBar}, so ${-margin}px of it cannot be seen without scrolling`,
+      ).toBeGreaterThanOrEqual(0);
+      expect(g.pressable, "something covers the first shop button").toBe(true);
+
+      await button.click();
+      const opened = await page.evaluate(() => (window as unknown as { __aruOpened: string[] }).__aruOpened);
+      expect(opened).toHaveLength(1);
+      expect(new URL(opened[0], "http://aru.test").searchParams.get("merchant"), `${lang}: the first shop`).toBe(FIRST_SHOP[lang]);
+    });
+  }
+}
+
+// The two ways from the report to /care, each pressed where a visitor finds it: the tab bar
+// from the end of the products, and the link under the routine.
+const ENTRANCES = [
+  { name: "the tab bar, from the end of the products", step: 1, entrance: 'nav.tabbar a[href="/care"]' },
+  { name: "the link under the routine", step: 2, entrance: 'main a[href="/care"]' },
+] as const;
+
+for (const { name, step, entrance } of ENTRANCES) {
+  test(`/care opens at its top, with the first shop button on the screen, from ${name}`, async ({ page }) => {
+    await page.addInitScript((s) => {
+      localStorage.setItem("aru.lang", "en");
+      if (!sessionStorage.getItem("gyeol_survey")) sessionStorage.setItem("gyeol_survey", s);
+    }, JSON.stringify(SURVEYS[0].survey));
+    await page.goto("/report");
+    await openReportTab(page, step);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY), "the report is long enough to scroll").toBeGreaterThan(400);
+
+    await page.locator(entrance).click();
+    await page.waitForURL("**/care");
+    const button = page.locator(PANEL).first().getByRole("button").first();
+    await expect(button).toBeAttached();
+    await expect.poll(() => page.evaluate(() => window.scrollY), "/care opened part of the way down").toBe(0);
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    await expect(button).toBeInViewport({ ratio: 1 });
   });
 }

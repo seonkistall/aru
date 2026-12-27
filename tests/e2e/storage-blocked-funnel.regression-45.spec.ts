@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { finishQuiz, openReportTab } from "./support/quiz";
 
 /**
  * The funnel in a browser that refuses `sessionStorage`.
@@ -28,6 +29,10 @@ import { expect, test, type Page } from "@playwright/test";
  *
  * No merchant redirect is ever followed: `window.open` is replaced by a collector and
  * every `/api/out` request is fulfilled locally.
+ *
+ * 2026-12 redesign: the survey is five questions, /report shows the type first and the
+ * products behind a tab, /care is reached from the tab bar, and /studio now draws the type
+ * from the same answers, so it is walked too.
  */
 
 type Mode = "none" | "both" | "set" | "access";
@@ -76,8 +81,8 @@ function breakStorage(mode: Mode) {
   }) as typeof window.open;
 }
 
-const SAVE_ERR = "설문을 저장하지 못했어요";
-const CARE_DEAD_END = "아직 이어서 볼 리포트가 없어요.";
+const CARE_DEAD_END = "아직 고른 제품이 없어요";
+const STUDIO_DEAD_END = "먼저 내 제형을 찾아 주세요";
 const ERROR_BOUNDARY = "앗, 잠깐 멈췄어요";
 
 async function settle(page: Page) {
@@ -92,63 +97,58 @@ async function openContext(browser: import("@playwright/test").Browser, mode: Mo
   return context;
 }
 
-/** The three required chips, then submit. */
-async function completeSurvey(page: Page) {
-  for (const name of ["세럼", "건성", "2만원"]) {
-    await page.getByRole("button", { name, exact: true }).first().click();
-  }
-  const submit = page.getByRole("button", { name: "내 스킨케어 결과 보기" });
-  await expect(submit).toBeEnabled();
-  await submit.click();
-  await page.waitForTimeout(1500);
-}
-
-async function openPicksStep(page: Page) {
-  const tabs = page.locator('[role="tab"]');
-  await expect(tabs).toHaveCount(3);
-  await tabs.nth(1).click();
-  await page.waitForTimeout(300);
-}
+const productCards = (page: Page) => page.getByTestId("product-card");
+const shopLinks = (page: Page) => page.locator('main a[href^="/api/out"]');
+const carePanels = (page: Page) => page.locator('[id^="care-merchants-"]');
+/** The bar at the bottom of the screen. Its links are client-side navigations, which keep
+ *  the JS modules alive, and that is what the in-memory fallback rides on. */
+const tabBar = (page: Page, href: string) => page.getByRole("navigation").locator(`a[href="${href}"]`);
 
 for (const mode of ["both", "set", "access"] as const) {
-  test(`a visitor whose sessionStorage throws (${mode}) still reaches the report and the routine`, async ({ browser }) => {
+  test(`a visitor whose sessionStorage throws (${mode}) still reaches the report and the products`, async ({ browser }) => {
     const context = await openContext(browser, mode);
     const page = await context.newPage();
 
     await page.goto("/survey");
     await settle(page);
-    await completeSurvey(page);
-
-    // The funnel's own navigation, not a hand-typed URL: this is the step that used
-    // to end here.
-    await expect(page.getByText(SAVE_ERR)).toHaveCount(0);
-    expect(new URL(page.url()).pathname).toBe("/report");
+    // The quiz's own navigation, not a hand-typed URL: this is the step that used to end
+    // here. `finishQuiz` waits for /report and for the type on it.
+    await finishQuiz(page);
+    // The quiz says so in an alert when it could not keep the answers.
+    await expect(page.locator('main [role="alert"]')).toHaveCount(0);
     await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
 
-    await openPicksStep(page);
-    // Three product cards plus the summary out-link: the paying path.
-    await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
+    await openReportTab(page, 1);
+    // One shop link per product card: the paying path.
+    await expect(productCards(page).first()).toBeVisible();
+    const picks = await productCards(page).count();
+    await expect(shopLinks(page)).toHaveCount(picks);
 
-    // /care through the in-app link. `router.push` keeps the JS modules alive, which
-    // is what the in-memory fallback rides on.
-    const careLink = page.locator('a[href="/care"]');
-    await expect(careLink).toHaveCount(1);
-    await careLink.first().click();
-    await settle(page);
-    expect(new URL(page.url()).pathname).toBe("/care");
+    await tabBar(page, "/care").click();
+    await page.waitForURL("**/care");
+    await expect(carePanels(page)).toHaveCount(picks);
     await expect(page.getByText(CARE_DEAD_END)).toHaveCount(0);
     await expect(page.getByText(ERROR_BOUNDARY)).toHaveCount(0);
-    await expect(page.locator('[id^="care-merchants-"]')).toHaveCount(3);
+
+    // Back to the report, which still has the answers, and on to the card made from them.
+    await tabBar(page, "/report").click();
+    await page.waitForURL("**/report");
+    await openReportTab(page, 0);
+    await page.locator('main a[href="/studio"]').click();
+    await page.waitForURL("**/studio");
+    await expect(page.getByRole("group").getByRole("button")).toHaveCount(2);
+    await expect(page.getByText(STUDIO_DEAD_END)).toHaveCount(0);
 
     // Nothing opened a merchant tab.
     expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(0);
 
     // The limit, pinned rather than left to be assumed: a full document load drops
     // the in-memory copy. `access` keeps a real localStorage, so `loadLastResult()`
-    // brings the report back there and only there.
-    await page.reload();
+    // brings the result back there and only there.
+    await page.goto("/care");
     await settle(page);
-    await expect(page.locator('[id^="care-merchants-"]')).toHaveCount(mode === "access" ? 3 : 0);
+    await expect(carePanels(page)).toHaveCount(mode === "access" ? picks : 0);
+    await expect(page.getByText(CARE_DEAD_END)).toHaveCount(mode === "access" ? 0 : 1);
 
     await context.close();
   });
@@ -160,19 +160,22 @@ test("a browser whose storage works is unchanged", async ({ browser }) => {
 
   await page.goto("/survey");
   await settle(page);
-  await completeSurvey(page);
-  expect(new URL(page.url()).pathname).toBe("/report");
+  await finishQuiz(page);
 
-  await openPicksStep(page);
-  await expect(page.locator('a[href^="/api/out"]')).toHaveCount(4);
+  await openReportTab(page, 1);
+  await expect(productCards(page).first()).toBeVisible();
+  const picks = await productCards(page).count();
+  await expect(shopLinks(page)).toHaveCount(picks);
 
-  await page.locator('a[href="/care"]').first().click();
-  await settle(page);
-  await expect(page.locator('[id^="care-merchants-"]')).toHaveCount(3);
-  // And here the reload survives, because sessionStorage holds the answers.
+  await tabBar(page, "/care").click();
+  await page.waitForURL("**/care");
+  await expect(carePanels(page)).toHaveCount(picks);
+  // And here the reload survives, because sessionStorage holds the answers. The saved
+  // result is taken away first, or it would bring them back by itself.
+  await page.evaluate(() => localStorage.removeItem("aru_last_result"));
   await page.reload();
   await settle(page);
-  await expect(page.locator('[id^="care-merchants-"]')).toHaveCount(3);
+  await expect(carePanels(page)).toHaveCount(picks);
   expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.length)).toBe(0);
 
   await context.close();

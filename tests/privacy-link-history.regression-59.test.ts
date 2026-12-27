@@ -134,10 +134,23 @@ function linkCountText() {
   return textOf(line);
 }
 
+function* componentElements(value: unknown): Generator<Element> {
+  if (Array.isArray(value)) {
+    for (const item of value) yield* componentElements(item);
+    return;
+  }
+  if (!isElement(value)) return;
+  if (typeof value.type === "function") yield value;
+  for (const child of [value.props.children].flat(Infinity)) yield* componentElements(child);
+}
+
+/** The page's `ClearButton`. It is a component with a state of its own, which this harness
+ *  does not render, so the page is held to what it hands over: whether there is anything to
+ *  delete and what a press does. tests/e2e/privacy-delete-focus.regression-54.spec.ts presses the real button. */
 function deleteLinkHistoryButton() {
-  const button = [...hostElements(tree)].find((el) => el.type === "button" && textOf(el) === DELETE_LINK_HISTORY);
+  const button = [...componentElements(tree)].find((el) => typeof el.props.onClear === "function" && textOf(el) === DELETE_LINK_HISTORY);
   expect(button, `no "${DELETE_LINK_HISTORY}" button on the page`).toBeTruthy();
-  return button!;
+  return { empty: button!.props.empty, press: button!.props.onClear as () => void };
 }
 
 function commerceRows() {
@@ -192,7 +205,7 @@ describe("/privacy product and consultation link history", () => {
 
     render();
     expect(linkCountText()).toBe(countLine(4));
-    expect(deleteLinkHistoryButton().props.disabled).toBe(false);
+    expect(deleteLinkHistoryButton().empty).toBe(false);
   });
 
   it("counts each click once: /report clicks, /care purchase clicks (care intent and funnel row) and a /care clinic click", async () => {
@@ -222,9 +235,9 @@ describe("/privacy product and consultation link history", () => {
     render();
     // Two orphaned /care rows plus the clinic intent written afterwards.
     expect(linkCountText()).toBe(countLine(3));
-    expect(deleteLinkHistoryButton().props.disabled).toBe(false);
+    expect(deleteLinkHistoryButton().empty).toBe(false);
 
-    (deleteLinkHistoryButton().props.onClick as () => void)();
+    deleteLinkHistoryButton().press();
     render();
     expect(commerceRows()).toEqual([]);
     expect(linkCountText()).toBe(countLine(0));
@@ -242,14 +255,14 @@ describe("/privacy product and consultation link history", () => {
     const cursorBefore = localStorage.getItem(DEVICE_DATA_KEY.funnelFlushed);
 
     render();
-    (deleteLinkHistoryButton().props.onClick as () => void)();
+    deleteLinkHistoryButton().press();
     render();
 
     expect(commerceRows(), "commerce_clicked rows left on the device after the delete").toEqual([]);
     expect(careIntentCount()).toBe(0);
     expect(getFunnelEvents().map((event) => event.kind)).toEqual(["reco_viewed", "care_viewed"]);
     expect(linkCountText()).toBe(countLine(0));
-    expect(deleteLinkHistoryButton().props.disabled).toBe(true);
+    expect(deleteLinkHistoryButton().empty).toBe(true);
     expect(localStorage.getItem(DEVICE_DATA_KEY.funnelFlushed)).toBe(cursorBefore);
     expect(pendingFunnelEvents().map((event) => event.kind)).toEqual(["care_viewed"]);
   });

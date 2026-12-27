@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRateLimiter, isForeignOriginRequest, requestClientKey } from "@/lib/server/request-guard";
 
 /**
- * `/api/analyze` and `/api/reason` are the only two routes in ARU that spend the
- * owner's money, and both did it for anyone who asked. This file is written as the
+ * `/api/analyze` is the only route in ARU that spends the owner's money, and it did so
+ * for anyone who asked. (`/api/reason`, the other one, was removed in the 2026-12
+ * redesign: reasons are written in the browser.) This file is written as the
  * bill rather than as the happy path: every test that reaches an upstream call
  * asserts on `upstream`, the list of URLs the stubbed `fetch` was handed, because a
  * status code alone cannot tell a refusal from a paid call that failed.
@@ -18,7 +19,6 @@ const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
 
 const { POST: analyzePost } = await import("@/app/api/analyze/route");
-const { POST: reasonPost } = await import("@/app/api/reason/route");
 
 const HOST = "aru.test";
 const ORIGIN = "https://aru.test";
@@ -79,22 +79,8 @@ function analyzeReq(body: unknown, hdrs: Record<string, string>) {
   return new Request(`${ORIGIN}/api/analyze`, { method: "POST", headers: hdrs, body: JSON.stringify(body) });
 }
 
-function reasonReq(hdrs: Record<string, string>, itemCount = 1) {
-  const items = Array.from({ length: itemCount }, (_, i) => ({
-    brand: `브랜드${i}`,
-    name: `제품${i}`,
-    category: "토너",
-    type: "복합성",
-    matched: ["유분"],
-    budgetText: "2만원대",
-    freeOf: [],
-    fallback: "성분 구성을 한번 살펴보세요.",
-  }));
-  return new Request(`${ORIGIN}/api/reason`, { method: "POST", headers: hdrs, body: JSON.stringify({ items, lang: "ko" }) });
-}
-
 /**
- * Question 1 — does either route accept a caller that plainly is not one of ARU's pages?
+ * Question 1 — does the route accept a caller that plainly is not one of ARU's pages?
  *
  * The supervisor predicted yes from reading, and on the unguarded tree that is what
  * these cases measured: every one of them reached the upstream call. They are kept as
@@ -124,14 +110,6 @@ describe("a caller that is not one of ARU's own pages cannot spend the API budge
       expect(await response.json()).toEqual({ ok: false, reason: "forbidden origin" });
       expect(upstream).toEqual([]);
     });
-
-    it(`/api/reason refuses ${label} and calls no model`, async () => {
-      process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
-      const response = await reasonPost(reasonReq(hdrs));
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ reasons: [], reason: "forbidden origin" });
-      expect(upstream).toEqual([]);
-    });
   }
 });
 
@@ -149,31 +127,27 @@ describe("ARU's own same-origin fetches still reach the model", () => {
     expect(upstream[0].url.startsWith("https://generativelanguage.googleapis.com/")).toBe(true);
   });
 
-  it("/api/reason calls the chat model for a same-origin request", async () => {
-    process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
-    const response = await reasonPost(reasonReq(samePage()));
-    expect(response.status).toBe(200);
-    expect(upstream.map((call) => call.url)).toEqual(["https://api.openai.com/v1/chat/completions"]);
-  });
-
   it("a request with no Sec-Fetch-Site at all is judged on Origin alone", async () => {
-    process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
-    const response = await reasonPost(reasonReq(headers({ origin: ORIGIN })));
+    process.env.GEMINI_API_KEY = "test-key-not-a-real-one";
+    delete process.env.VISION_PROVIDER;
+    const response = await analyzePost(analyzeReq({ image: jpegDataUrl() }, headers({ origin: ORIGIN })));
     expect(response.status).toBe(200);
     expect(upstream).toHaveLength(1);
   });
 
   it("an unrecognised Sec-Fetch-Site value is ignored, per the spec's own instruction", async () => {
-    process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
-    const response = await reasonPost(reasonReq(samePage({ "sec-fetch-site": "some-future-value" })));
+    process.env.GEMINI_API_KEY = "test-key-not-a-real-one";
+    delete process.env.VISION_PROVIDER;
+    const response = await analyzePost(analyzeReq({ image: jpegDataUrl() }, samePage({ "sec-fetch-site": "some-future-value" })));
     expect(response.status).toBe(200);
     expect(upstream).toHaveLength(1);
   });
 
   it("x-forwarded-host is what the host is compared against behind the edge", async () => {
-    process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
+    process.env.GEMINI_API_KEY = "test-key-not-a-real-one";
+    delete process.env.VISION_PROVIDER;
     const hdrs = headers({ origin: "https://www.aru.example", host: "internal-1", "x-forwarded-host": "www.aru.example" });
-    const response = await reasonPost(reasonReq(hdrs));
+    const response = await analyzePost(analyzeReq({ image: jpegDataUrl() }, hdrs));
     expect(response.status).toBe(200);
     expect(upstream).toHaveLength(1);
   });
@@ -204,7 +178,7 @@ describe("what the rate limiter bounds, measured", () => {
   });
 
   it("takes its key from headers the caller controls, in a fixed order", () => {
-    const req = (h: Record<string, string>) => new Request(`${ORIGIN}/api/reason`, { method: "POST", headers: h });
+    const req = (h: Record<string, string>) => new Request(`${ORIGIN}/api/analyze`, { method: "POST", headers: h });
     expect(requestClientKey(req({ "x-vercel-forwarded-for": "1.1.1.1", "x-forwarded-for": "2.2.2.2" }))).toBe("1.1.1.1");
     expect(requestClientKey(req({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" }))).toBe("2.2.2.2");
     expect(requestClientKey(req({}))).toBe("unknown");
@@ -232,14 +206,15 @@ describe("what the rate limiter bounds, measured", () => {
   });
 
   it("the route limiter runs after the origin guard, so a refused caller never fills a bucket", async () => {
-    process.env.OPENAI_API_KEY = "test-key-not-a-real-one";
+    process.env.GEMINI_API_KEY = "test-key-not-a-real-one";
+    delete process.env.VISION_PROVIDER;
     const key = `198.51.100.${clientSeq}`;
     for (let i = 0; i < 30; i += 1) {
-      const response = await reasonPost(reasonReq(headers({ "x-forwarded-for": key, origin: "https://evil.example" })));
+      const response = await analyzePost(analyzeReq({ image: jpegDataUrl() }, headers({ "x-forwarded-for": key, origin: "https://evil.example" })));
       expect(response.status).toBe(403);
     }
     // 30 refusals later the same key is still unspent from the route's point of view.
-    const ok = await reasonPost(reasonReq(samePage({ "x-forwarded-for": key })));
+    const ok = await analyzePost(analyzeReq({ image: jpegDataUrl() }, samePage({ "x-forwarded-for": key })));
     expect(ok.status).toBe(200);
     expect(upstream).toHaveLength(1);
   });

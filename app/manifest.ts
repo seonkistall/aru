@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ARU 아루 — Daily K-Beauty Ritual · 매일의 K뷰티 루틴",
+    name: "ARU 아루: skin texture test and K-beauty log",
     short_name: "ARU 아루",
-    description: "A 30-second camera skin scan that honestly picks your K-beauty routine. 아름다움을 매일의 루틴으로 만들어주는 K뷰티 앱.",
+    description: "Five questions, eight skin textures. Find yours, see K-beauty products that go with it, and keep a ten-second weekly log. 질문 5개로 내 피부 제형을 찾고, 어울리는 제품과 주간 기록까지 한곳에서 볼 수 있어요.",
     id: "/",
     start_url: "/",
     scope: "/",

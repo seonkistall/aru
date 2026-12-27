@@ -2,107 +2,71 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LANGS, useLang, type Lang } from "../../lib/i18n";
-import { supportsFlagEmoji } from "../../lib/flag-support";
+import { CheckIcon } from "./brand";
 
-/**
- * Fixed top-right language picker. Sketch-styled pill that expands into a
- * small list; persists via LanguageProvider (localStorage) and remounts the
- * app in the chosen language.
- */
-export function LanguageSwitcher() {
+/** Language picker. Languages are named in their own script and carry no flag: a language
+ *  is not a country, and Chinese and Arabic readers come from many. */
+export function LanguageSwitcher({ onPick }: { onPick?: (code: Lang) => void }) {
   const { saved, setLang } = useLang();
   const [open, setOpen] = useState(false);
-  const [flags, setFlags] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    // Canvas measurement is client-only, and detecting during render would
-    // desync from the server markup, so probe after mount. Starting false
-    // avoids briefly painting the regional-indicator letter fallback.
-    /* eslint-disable react-hooks/set-state-in-effect */
-    setFlags(supportsFlagEmoji());
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, []);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const options = [...(ref.current?.querySelectorAll<HTMLElement>("[role=option]") ?? [])];
+        const at = options.indexOf(document.activeElement as HTMLElement);
+        const to = e.key === "ArrowDown" ? at + 1 : at < 0 ? options.length - 1 : at - 1;
+        e.preventDefault();
+        options[Math.max(0, Math.min(options.length - 1, to))]?.focus();
+        return;
+      }
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
+    };
     window.addEventListener("pointerdown", onDown);
-    return () => window.removeEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   const current = LANGS.find((l) => l.code === saved) ?? LANGS[0];
-
   const pick = (code: Lang) => {
     setLang(code);
     setOpen(false);
+    onPick?.(code);
   };
 
   return (
-    <div ref={ref} style={{ position: "fixed", top: 10, insetInlineEnd: 10, zIndex: 90 }}>
-      <button
-        type="button"
-        aria-label="Language"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          minHeight: "var(--tap-min)",
-          gap: 5,
-          padding: "4px 10px",
-          background: "var(--paper, #fff)",
-          border: "1.6px solid var(--ink, #222)",
-          borderRadius: 999,
-          filter: "url(#sketch-soft)",
-          fontSize: 12.5,
-          color: "var(--ink, #222)",
-          cursor: "pointer",
-        }}
-      >
-        {flags && <span aria-hidden>{current.flag}</span>}
+    <div
+      ref={ref}
+      style={{ position: "relative" }}
+      onBlur={(e) => {
+        // Tab past the last language closes the list it would otherwise leave open.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      <button ref={buttonRef} type="button" aria-label="Language" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="lang-button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <circle cx="12" cy="12" r="8.6" />
+          <path d="M3.4 12h17.2M12 3.4c5 5.2 5 12 0 17.2M12 3.4c-5 5.2-5 12 0 17.2" />
+        </svg>
         {current.label}
       </button>
       {open && (
-        <div
-          role="listbox"
-          style={{
-            position: "absolute",
-            insetInlineEnd: 0,
-            marginTop: 6,
-            background: "var(--paper, #fff)",
-            border: "1.6px solid var(--ink, #222)",
-            borderRadius: 8,
-            filter: "url(#sketch-soft)",
-            overflow: "hidden",
-            minWidth: 108,
-          }}
-        >
+        <div role="listbox" aria-label="Language" className="lang-list">
           {LANGS.map((l) => (
-            <button
-              key={l.code}
-              type="button"
-              role="option"
-              aria-selected={l.code === saved}
-              onClick={() => pick(l.code)}
-              style={{
-                display: "block",
-                width: "100%",
-                minHeight: "var(--tap-min)",
-                textAlign: "start",
-                padding: "8px 12px",
-                fontSize: 13,
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                color: l.code === saved ? "var(--orange, #e8590c)" : "var(--ink, #222)",
-                fontWeight: l.code === saved ? 700 : 400,
-              }}
-            >
-              {flags && <span aria-hidden style={{ marginInlineEnd: 6 }}>{l.flag}</span>}
-              {l.label}
+            <button key={l.code} type="button" role="option" aria-selected={l.code === saved} onClick={() => pick(l.code)}>
+              <span>{l.label}</span>
+              {l.code === saved && <CheckIcon size={18} />}
             </button>
           ))}
         </div>

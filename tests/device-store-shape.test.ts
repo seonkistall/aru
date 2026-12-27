@@ -51,6 +51,14 @@ const WRONG_SHAPES: [string, string][] = [
 ];
 
 describe("a scan history holding something that is not a list of scans", () => {
+  // The report draws a point per entry, so one null in the list used to take the page.
+  it("leaves out the entries that are not scans", () => {
+    const good = { oil: 2, redness: 1, pores: 0, ts: 1_700_000_000_000 };
+    installStorage({ [KEY]: JSON.stringify([null, good, 5, { ...good, oil: "2" }, { ...good, ts: null }]) });
+    expect(getScanHistory()).toEqual([good]);
+    expect(scanHistoryCount()).toBe(1);
+  });
+
   for (const [name, raw] of WRONG_SHAPES) {
     it(`reads as no history, and counts zero, when the store holds ${name}`, () => {
       installStorage({ [KEY]: raw });
