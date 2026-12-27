@@ -118,7 +118,13 @@ test.describe("a tap during the English interval", () => {
       await route.fulfill({ response, body });
     });
 
-    await page.goto("/scan");
+    // Not the default `load`: lib/i18n.tsx starts the ja import when the module is first
+    // evaluated, and the chunk's <script> delays `load` if it is inserted before `load`
+    // fires. That is a race; on Next 16.4.6 in the cycle 125 container it lost every time
+    // (measured: chunk requested at 119 ms, released at 3120 ms, goto back at 3160 ms),
+    // so goto returned after the hold had lifted and the poll below never saw the
+    // window. `domcontentloaded` does not wait for a script inserted by JavaScript.
+    await page.goto("/scan", { waitUntil: "domcontentloaded" });
 
     // The hold is on and the page is still English: this is the window.
     await expect
@@ -194,10 +200,12 @@ test.describe("a tap during the English interval", () => {
 
     await page.goto("/scan");
     await expect(page.locator('[data-testid="scan-start"]')).toBeVisible();
+    // Wait for the failed fetch itself rather than counting on `load` to have waited
+    // for it: the same race as above, the other way round (cycle 125).
+    await expect.poll(() => aborted, { timeout: 20_000 }).toBeGreaterThan(0);
     await expect
       .poll(async () => page.evaluate(() => document.body.hasAttribute("inert")), { timeout: 20_000 })
       .toBe(false);
-    expect(aborted).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.documentElement.lang)).toBe("en");
     expect(await page.evaluate(() => document.body.hasAttribute("data-aru-lang-pending"))).toBe(false);
 

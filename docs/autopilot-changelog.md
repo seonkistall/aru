@@ -15960,3 +15960,90 @@ pre-existing warnings, `tsc --noEmit` 13 errors, `npm run smoke` green.
   was rerun on the result.
   Rotation: the cycle 118 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 117.
+
+- 2026-10-16 (cycle 122) — **A ninth hunt, on what the app and its store pack SAY against
+  what the code DOES: the privacy page and the Play Data safety worksheet against every
+  byte that leaves the device, the merchant-link disclosure on every surface, and the Play
+  release pack. Seven distinct defects confirmed: two fixed in code, four corrected in the
+  docs and the store pack (the four listing screenshots recaptured), one filed for the
+  owner, who also holds the product decision behind one of the doc corrections.** Three
+  finders, each needing a repro it ran itself, and a skeptic per finding. **12** agents,
+  **9** findings, **8** survived (two finders reported the same survey-to-OpenAI path),
+  **1** rejected (the 180-day server retention of research crops has no expiry job, but
+  the crop schema dates from 2026-06-30, so no crop can be 180 days old before 2026-12-27;
+  filed below with that date). The hunt was cut off by a container restart and resumed
+  from its journal. What held: the real "delete all device data" path, run after filling
+  all **22** registered storage keys through their real writers, left nothing behind, and
+  no write in `app/` or `lib/` uses an unregistered key, IndexedDB or a cookie; the
+  service worker caches only `/offline.html` and the MediaPipe files; with the AI-analysis
+  box unticked no crop is built and `/api/analyze` is never called; the merchant
+  disclosure matched the affiliate state on every surface in all five locales with the
+  flag off and on, with no Hangul in the en/ja/zh/ar markup; all **484** `/api/out` hrefs
+  the surfaces can render answered 302 to the four allow-listed hosts; and every icon,
+  store graphic and version number in the Android wrapper and the Play pack agreed.
+
+  **Fixed in code, each with a test that fails on `94ee7a5`:**
+  - The reminder opt-in on `/report` sent the survey's skin type and category as
+    `context`, and `/api/reengage/subscribe` stored it next to the email in Supabase,
+    where nothing reads it; the opt-in's checkbox asks only to store the email, and
+    `/privacy` lists only the email, consent version and send times. The opt-in now sends
+    no context and the route writes `context: null` whatever the body carries, so an older
+    cached page stores nothing either and a re-subscribe clears an earlier value. Rows
+    stored before this change keep theirs (owner item below).
+    `tests/reengage-no-context.regression-58.test.ts`.
+  - `/privacy`'s "product and consultation link records" count read only the care intents
+    `/care` writes, so it said 0 after any number of `/report` merchant clicks (those
+    write only a `commerce_clicked` row), and its delete button left every
+    `commerce_clicked` row on the device. The count now includes `/report` clicks and a
+    `/care` row whose care intent is gone, never counts a click twice, and reads 0 only
+    when nothing is stored; the button removes every `commerce_clicked` row as well, and
+    other funnel rows and the flush cursor are untouched.
+    `tests/privacy-link-history.regression-59.test.ts`.
+
+  **Corrected in the docs and the store pack:**
+  - `docs/play-store/data-safety.md`, `README.md`, `README.ko.md` and `docs/PRD.md` said
+    the survey never leaves the device. Every `/report` view sends skin type, the chosen
+    category, the matching concerns, the budget band, the avoid list (for a pick that
+    satisfies all of it) and the on-screen reason text to `/api/reason`, and the route
+    forwards all but the reason text to OpenAI while `OPENAI_API_KEY` is set. They now say
+    so, and the worksheet carries a proposed declaration marked for the owner to confirm.
+    The worksheet's AI toggle label, which no component renders, is now the real one.
+  - The README's `/api/out` row claimed click logging and a placement allowlist; it now
+    says what the route does.
+  - `docs/play-store/reviewer-instructions.md` named Korean labels, but a fresh install
+    opens in English, and its AI step named a label no component renders. Every bold label
+    is now the English text a reviewer sees with the Korean in parentheses.
+    `tests/play-store-pack.test.ts` now checks every bold label (either Markdown bold
+    syntax) is rendered, and pins the worksheet's `/api/reason` declaration.
+  - All four Play listing screenshots showed a retired UI (headlines, buttons and step
+    labels the app no longer renders). They were recaptured from a production build of
+    this tree at 360×720 CSS pixels and 3× scale (1080×2160), in Korean, with no camera
+    frame and no personal data: Home, the `/scan` intro, the `/report` picks step and the
+    `/report` routine step.
+
+  A two-round review. The first (three lenses) found no blocker, **4** should-fix items
+  and **5** nits, all taken: rows stored before the change keep their `context` (filed as
+  an owner action, and the doc and the route comment now say so); the opt-in's new comment
+  and `docs/reengage-setup.md` said the survey stays in the browser, which `/api/reason`
+  contradicts, and now speak only for the opt-in; the README, README.ko and PRD rows left
+  out the chosen category and sent the avoid list unconditionally; a `/care` click row
+  whose care intent was gone (the old button removed the intents alone, and a refused
+  write never stores one) read as 0 and disabled the delete button, so the count now adds
+  `/care` rows beyond the purchase intents, with a test case that fails under the earlier
+  formula; and the pack test missed `__` bold and did not pin the worksheet. A fourth code
+  fix from the hunt was written and reverted before the review (the `/care` Global search
+  rows, filed below). The second round (two lenses) found **7** nits, all taken: the count
+  comment now says when a click can go uncounted, a bold label wrapped across lines is
+  read, the worksheet no longer says health records are not collected while it proposes
+  Health info as one option, it carries a revision date, the reminder doc names the deploy
+  rather than a calendar date as the cutoff, a docblock sat above the wrong test, and an
+  existing test's comment named a function `/privacy` no longer calls.
+
+  *Gates:* on `94ee7a5` before any change, vitest `153 passed (153) / 1284 passed
+  (1284)`. On the code-final tree: `npm run smoke` gives `Test Files 155 passed (155) /
+  Tests 1295 passed (1295)`, **369 passed (13.0m)**, `Ran 176 tests` **OK** and **Smoke
+  test passed.** tsc gives **13**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. No
+  port in 3100–3109 was listening before the run. Only this gate line changed after it,
+  and vitest was rerun on the result.
+  Rotation: the cycle 119 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 118.
