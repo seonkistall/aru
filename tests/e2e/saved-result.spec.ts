@@ -190,7 +190,10 @@ test("a report left open by the version before this one is emptied too", async (
   }, SURVEY);
   await page.goto("/report");
   await expect(page.getByTestId("type-reveal")).toBeVisible();
-  expect(await page.evaluate(() => sessionStorage.getItem("aru_tab_start_v1"))).toBeNull();
+  // That version wrote no date for the tab. This one does on the first page it opens, so the
+  // date is taken away again to leave the tab as it was found.
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("aru_tab_start_v1"))).not.toBeNull();
+  await page.evaluate(() => sessionStorage.removeItem("aru_tab_start_v1"));
   await deleteEverything(await context.newPage());
   await page.waitForURL("**/survey");
   expect(await page.evaluate(() => [sessionStorage.getItem("gyeol_survey"), localStorage.getItem("aru_last_result")])).toEqual([null, null]);

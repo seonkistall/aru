@@ -6,7 +6,7 @@ import { availableParallelism } from "node:os";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import "./app-modules.mjs";
 import { scanFeatures } from "../../lib/scan-model/features.ts";
-import { anotherDay, changedSkin, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
+import { anotherDay, changedSkin, glassesFor, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
 
 /**
  * @param {"taught" | "people" | "diaries"} job faces to learn from, people photographed five
@@ -67,11 +67,13 @@ async function work({ job, from, to }) {
         return short(scanFeatures(frame, frame.landmarks));
       };
       const weeks = Array.from({ length: WEEKS }, (_, i) => read(day(i + 1), i));
-      // The next week three ways: nothing happened, the skin moved, or the person was elsewhere.
+      // The next week four ways: nothing happened, the skin moved, the person was elsewhere, or
+      // they kept their glasses on.
       const ends = {
         still: read(day(WEEKS + 1), WEEKS),
         changed: read(changedSkin(day(WEEKS + 1), STEP), WEEKS),
         elsewhere: read(samePhone(home, samePerson(who, randomScene(person * 100 + 99, "unseen"))), WEEKS),
+        glasses: read({ ...day(WEEKS + 1), glasses: glassesFor(person) }, WEEKS),
       };
       if ([...weeks, ...Object.values(ends)].every(Boolean)) rows.push({ person, weeks, ends, moved: [who.oil, who.redness, who.texture].map((v) => (v > 0.5 ? -STEP : STEP)) });
     }

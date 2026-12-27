@@ -92,6 +92,12 @@ export function useLandmarker() {
     }
   }, [closeCurrent, ensureLandmarker]);
 
+  /** It loaded and cannot read a frame, for example where the browser has WebGL off. */
+  const failGuide = useCallback(() => {
+    supersede();
+    setGuideState("failed");
+  }, [supersede]);
+
   const reloadLandmarker = useCallback(() => {
     supersede();
     setGuideState("loading");
@@ -120,6 +126,7 @@ export function useLandmarker() {
     ensureLandmarker,
     loadLandmarker,
     reloadLandmarker,
+    failGuide,
     forceCpuDelegate,
   };
 }

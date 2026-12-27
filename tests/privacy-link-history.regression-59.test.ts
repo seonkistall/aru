@@ -187,7 +187,9 @@ async function careClick(link: CareLink) {
 beforeEach(async () => {
   const local = memoryStorage();
   const session = memoryStorage();
-  vi.stubGlobal("window", { localStorage: local, sessionStorage: session });
+  const nothing = { addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal("window", { localStorage: local, sessionStorage: session, ...nothing });
+  vi.stubGlobal("document", { visibilityState: "visible", ...nothing });
   vi.stubGlobal("localStorage", local);
   vi.stubGlobal("sessionStorage", session);
   rt.state.slots = [];

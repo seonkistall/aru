@@ -2,7 +2,7 @@
  * Fits the scan model to faces whose skin is known: least squares, solved exactly, so there
  * is nothing to tune and the same faces always give the same weights.
  */
-import { FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
+import { CHECK_ONLY, FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
 import { MODEL_AXES, standard } from "../../lib/scan-model/model.ts";
 
 /** Keeps a weight small unless the faces insist on it. The inputs say much of the same thing
@@ -38,7 +38,7 @@ function solve(A, b) {
 export function train(rows) {
   const centre = FEATURE_NAMES.map((_, j) => mean(rows.map((row) => row.x[j])));
   const spread = centre.map((m, j) => Math.sqrt(mean(rows.map((row) => (row.x[j] - m) ** 2))) || 1);
-  const inputs = rows.map((row) => [...row.x.map((v, j) => standard(v, centre[j], spread[j])), 1]);
+  const inputs = rows.map((row) => [...row.x.map((v, j) => (CHECK_ONLY.includes(FEATURE_NAMES[j]) ? 0 : standard(v, centre[j], spread[j]))), 1]);
   const size = FEATURE_NAMES.length + 1;
   const weights = {};
   const start = {};

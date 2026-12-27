@@ -2,13 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { clearConsentEvents, CONSENT_VERSION, consentEventCount, exportConsentEvents } from "@/lib/consent";
+import { clearConsentEvents, CONSENT_VERSION, exportConsentEvents, getConsentEvents } from "@/lib/consent";
 import { clearCropSamples, cropSampleCount, exportCropSamples } from "@/lib/crops";
 import { clearLabels, exportLabels, labelCount } from "@/lib/labels";
-import { clearCareIntents, getCareIntents, productUseCount } from "@/lib/store";
+import { checkinCount, clearCareIntents, getCareIntents, productUseCount } from "@/lib/store";
 import { clearCommerceClickEvents, commerceClickCounts } from "@/lib/funnel";
 import { t, useLanguage } from "@/lib/i18n";
-import { clearAllDeviceData, DEVICE_DATA_KEY } from "@/lib/device-data";
+import { clearAllDeviceData, DEVICE_DATA_KEY, remainingDeviceDataKeys, type DeviceStorage } from "@/lib/device-data";
+import { useOnReturn } from "@/app/use-on-return";
+import { getScanHistory } from "@/lib/scan-history";
+import { getScanMemory } from "@/lib/scan-memory";
+import { holdSavedReading } from "@/lib/leave-out";
+import { sessionRemove } from "@/lib/session-store";
 import { funnelFlushActive } from "@/lib/funnel-flush";
 import { clearHalfLog } from "@/lib/half-log";
 import { getShelf, getSkinLog } from "@/lib/skin-log";
@@ -33,6 +38,28 @@ function linkRecordCount() {
 
 const shelfCount = () => getShelf().length + productUseCount();
 
+// Getters, not values: where the browser refuses storage, reading `window.localStorage`
+// itself throws, and it has to throw inside the per-key try blocks.
+const DEVICE: DeviceStorage = {
+  get local() {
+    return window.localStorage;
+  },
+  get session() {
+    return window.sessionStorage;
+  },
+};
+
+/** A damaged record counts as none here, so that the page and its delete buttons still open.
+ *  lib/consent.ts keeps its error: there, "none" would be a statement about consent. */
+function consentCount(): number {
+  try {
+    const events: unknown = getConsentEvents();
+    return Array.isArray(events) ? events.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export default function PrivacyPage() {
   useLanguage();
   const [labelTotal, setLabelTotal] = useState(0);
@@ -41,24 +68,40 @@ export default function PrivacyPage() {
   const [careTotal, setCareTotal] = useState(0);
   const [weekTotal, setWeekTotal] = useState(0);
   const [shelfTotal, setShelfTotal] = useState(0);
+  const [checkinTotal, setCheckinTotal] = useState(0);
+  const [comparedTotal, setComparedTotal] = useState(0);
+  const [scannedTotal, setScannedTotal] = useState(0);
   const [deleteState, setDeleteState] = useState<"idle" | "confirm" | "done" | "error">("idle");
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const confirmHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneStatusRef = useRef<HTMLParagraphElement>(null);
   const shownDeleteState = useRef(deleteState);
 
-  useEffect(() => {
-    // localStorage counts are client-only; reading them during the first
-    // render caused an SSR hydration mismatch (React #418) once data existed.
-    /* eslint-disable react-hooks/set-state-in-effect */
+  function readCounts() {
     setLabelTotal(labelCount());
     setCropTotal(cropSampleCount());
-    setConsentTotal(consentEventCount());
+    setConsentTotal(consentCount());
     setCareTotal(linkRecordCount());
     setWeekTotal(getSkinLog().length);
     setShelfTotal(shelfCount());
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, []);
+    setCheckinTotal(checkinCount());
+    setComparedTotal(getScanMemory().length);
+    setScannedTotal(getScanHistory().length);
+  }
+
+  // localStorage counts are client-only; reading them during the first
+  // render caused an SSR hydration mismatch (React #418) once data existed.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(readCounts, []);
+  // Another tab may have saved something since: a count left at 0 kept its delete button
+  // from working, and "everything is deleted" stayed up over new data.
+  useOnReturn(() => {
+    readCounts();
+    if (deleteState !== "done" || remainingDeviceDataKeys(DEVICE).length === 0) return;
+    // Focus is taken along only when it stands on the line that goes away.
+    if (document.activeElement !== doneStatusRef.current) shownDeleteState.current = "idle";
+    setDeleteState("idle");
+  });
 
   useEffect(() => {
     // Each step of the delete flow unmounts the button that was just pressed, so
@@ -70,7 +113,8 @@ export default function PrivacyPage() {
     if (shownDeleteState.current === deleteState) return;
     shownDeleteState.current = deleteState;
     if (deleteState === "confirm") confirmHeadingRef.current?.focus();
-    else if (deleteState === "idle") deleteButtonRef.current?.focus();
+    // Without the scroll: going back happens on its own when new data was saved in another tab.
+    else if (deleteState === "idle") deleteButtonRef.current?.focus({ preventScroll: true });
     else if (deleteState === "done") doneStatusRef.current?.focus();
   }, [deleteState]);
 
@@ -83,7 +127,7 @@ export default function PrivacyPage() {
 
   function clearConsentLog() {
     clearConsentEvents();
-    setConsentTotal(consentEventCount());
+    setConsentTotal(consentCount());
   }
 
   function clearCommerceLog() {
@@ -95,42 +139,34 @@ export default function PrivacyPage() {
   function clearWeeklyLog() {
     clearHalfLog();
     // The shelf on /log shows typed products and ones started from a result, so both go.
-    for (const key of [DEVICE_DATA_KEY.skinLog, DEVICE_DATA_KEY.shelf, DEVICE_DATA_KEY.purchases]) {
+    // The answers about those products go with them: no screen could show them again.
+    sessionRemove(DEVICE_DATA_KEY.checkinDraft);
+    for (const key of [DEVICE_DATA_KEY.skinLog, DEVICE_DATA_KEY.shelf, DEVICE_DATA_KEY.purchases, DEVICE_DATA_KEY.checkins]) {
       try {
         localStorage.removeItem(key);
       } catch {
         // Storage refused; the counts are read back below, so they keep saying what is left.
       }
     }
-    setWeekTotal(getSkinLog().length);
-    setShelfTotal(shelfCount());
+    readCounts();
+  }
+
+  function clearScanRecord() {
+    for (const key of [DEVICE_DATA_KEY.scanMemory, DEVICE_DATA_KEY.scanHistory]) {
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        // As above.
+      }
+    }
+    holdSavedReading();
+    readCounts();
   }
 
   function clearDeviceData() {
-    // Getters, not values: where the browser refuses storage, reading
-    // `window.localStorage` itself throws. Read here, that throw escaped before
-    // clearAllDeviceData could empty the in-memory session fallback, and the tap did
-    // nothing at all. Read inside its per-key try blocks, the fallback is cleared and
-    // the keys it cannot verify come back as `remaining`.
-    const remaining = clearAllDeviceData({
-      get local() {
-        return window.localStorage;
-      },
-      get session() {
-        return window.sessionStorage;
-      },
-    });
-    if (remaining.length === 0) {
-      setLabelTotal(0);
-      setCropTotal(0);
-      setConsentTotal(0);
-      setCareTotal(0);
-      setWeekTotal(0);
-      setShelfTotal(0);
-      setDeleteState("done");
-      return;
-    }
-    setDeleteState("error");
+    const remaining = clearAllDeviceData(DEVICE);
+    readCounts();
+    setDeleteState(remaining.length === 0 ? "done" : "error");
   }
 
   return (
@@ -151,6 +187,10 @@ export default function PrivacyPage() {
         <p className="body" style={line}>{t("기본 촬영은 이 기기에서 처리하고, 원본 전체 사진을 외부로 보내거나 저장하지 않아요.")}</p>
         {/* aru_scan_memory_v1 in localStorage (lib/scan-memory.ts). No request carries it. */}
         <p className="body" style={line}>{t("촬영할 때마다 사진에서 읽은 숫자를 이 브라우저에 최대 200번까지 남겨서, 다음 촬영을 평소와 비교할 때 써요. 이 비교 기록은 외부로 보내지 않아요.")}</p>
+        <p className="body" style={line}>{t("비교용 숫자는 {compared}회분, 촬영 기록은 {scanned}개가 저장돼 있어요. 지워도 내 결과에 들어간 마지막 촬영은 남아요.", { compared: comparedTotal, scanned: scannedTotal })}</p>
+        <div style={actions}>
+          <ClearButton onClear={clearScanRecord} empty={comparedTotal + scannedTotal === 0}>{t("촬영 기록 지우기")}</ClearButton>
+        </div>
 
         {/* The quiz answers, the type and the picks are worked out in the browser
             (lib/texture-type.ts, lib/recommend.ts); no request carries them. */}
@@ -162,17 +202,22 @@ export default function PrivacyPage() {
             named in the usage-record section below. */}
         <h3 className="d3" style={topic}>{t("주간 기록과 화장대")}</h3>
         <p className="body" style={line}>{t("매주 남기는 답변, 직접 적은 제품 이름과 시작한 날은 이 브라우저에만 저장돼요. 이 내용은 외부로 보내지 않아요.")}</p>
-        <p className="body" style={line}>{t("저장된 주간 기록은 {weeks}주, 화장대에 있는 제품은 {items}개예요.", { weeks: weekTotal, items: shelfTotal })}</p>
+        <p className="body" style={line}>{t("2주·4주 체크인에 남긴 답변도 이 브라우저에만 저장돼요.")}</p>
+        <p className="body" style={line}>{t("저장된 주간 기록은 {weeks}주, 화장대에 있는 제품은 {items}개, 체크인 답변은 {checkins}개예요.", { weeks: weekTotal, items: shelfTotal, checkins: checkinTotal })}</p>
         <div style={actions}>
-          <ClearButton onClear={clearWeeklyLog} empty={weekTotal + shelfTotal === 0}>{t("주간 기록과 화장대 지우기")}</ClearButton>
+          <ClearButton onClear={clearWeeklyLog} empty={weekTotal + shelfTotal + checkinTotal === 0}>{t("주간 기록과 화장대 지우기")}</ClearButton>
         </div>
+
+        {/* aru_funnel_events_v1 and aru_funnel_visitor_v1 in localStorage (lib/funnel.ts). */}
+        <h3 className="d3" style={topic}>{t("이용 기록")}</h3>
+        <p className="body" style={line}>{t("화면 이동과 버튼 누름 같은 이용 기록 최대 1,000개와 이 기기에서 만든 무작위 방문자 번호도 이 브라우저에 남아요. ‘모두 지우기’로 함께 지워져요.")}</p>
 
         {/* aru_friend_type_v1 in sessionStorage: one of eight type names (lib/share-type.ts). */}
         <h3 className="d3" style={topic}>{t("친구가 보낸 링크")}</h3>
-        <p className="body" style={line}>{t("친구가 보낸 타입 링크를 열면 그 타입 이름만 이 탭에 남겨서, 내 결과와 비교할 때 써요. 누가 보냈는지는 저장하지 않아요.")}</p>
+        <p className="body" style={line}>{t("친구가 보낸 타입 링크를 열면 그 타입 이름과 페이지 언어만 이 탭에 남겨서, 내 결과와 비교하고 같은 언어로 보여드릴 때 써요. 누가 보냈는지는 저장하지 않아요.")}</p>
 
         <h3 className="d3" style={topic}>{t("제품·상담 링크")}</h3>
-        <p className="body" style={line}>{t("제품 판매처나 상담 링크를 누르면 링크 종류, 판매처, 언어와 위치가 이 기기에 기록돼요. 링크 클릭은 구매를 뜻하지 않으며, ARU는 결제나 주문 정보를 저장하지 않아요.")}</p>
+        <p className="body" style={line}>{t("제품 판매처 링크를 누르면 판매처와 링크를 누른 화면이 이 기기에 기록돼요. ‘제품과 상담 정보 보기’로 여는 화면에서는 어떤 제품이나 상담처의 어떤 링크인지와 언어도 함께 기록돼요. 링크 클릭은 구매를 뜻하지 않으며, ARU는 결제나 주문 정보를 저장하지 않아요.")}</p>
         <p className="body" style={line}>{t("제품 사용 시작을 직접 기록하면 제품 ID, 이름과 시작 시각이 2주·4주 체크인을 위해 이 기기에 저장돼요.")}</p>
         <p className="body" style={line}>{t("현재 제품·상담 링크 기록은 {careTotal}개예요.", { careTotal })}</p>
         <div style={actions}>

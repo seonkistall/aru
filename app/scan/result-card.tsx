@@ -6,7 +6,7 @@ import { localizedNarrative, type SkinReads } from "@/lib/skin";
 const LOCALES: Record<string, string> = { ko: "ko-KR", en: "en-US", ja: "ja-JP", zh: "zh-CN", ar: "ar" };
 
 /** What the photo showed, right after it was read. The headline is the screen's h1. */
-export function ResultCard({ reads }: { reads: SkinReads }) {
+export function ResultCard({ reads, leftOut = false }: { reads: SkinReads; leftOut?: boolean }) {
   // The moment this reading was shown, held for the card's life: read in the render body it
   // moved with every re-render of /scan, so one after midnight re-dated the reading. A new
   // scan unmounts this card (the result phase ends), so each reading gets its own.
@@ -14,20 +14,12 @@ export function ResultCard({ reads }: { reads: SkinReads }) {
   const locale = LOCALES[getLang()] ?? "ko-KR";
   const dateLine = now.toLocaleDateString(locale, { year: "numeric", month: "2-digit", day: "2-digit" });
   const timeLine = now.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-  const rows: { label: string; value: string; level?: number; pct?: number; note?: string }[] = [
+  const rows: { label: string; value: string; level?: number; note?: string }[] = [
     { label: "유분", value: reads.oil.value, level: reads.oil.level },
     { label: "모공/결", value: reads.pores.value, level: reads.pores.level },
     { label: "붉은기", value: reads.redness.value, level: reads.redness.level },
     { label: "전반", value: reads.overall.value },
     ...(reads.extras ?? []).map((extra) => ({ label: extra.label, value: extra.value, note: t(extra.note) })),
-    {
-      label: "분석 신뢰도",
-      value: reads.confidenceLabel,
-      pct: Math.round(reads.confidence * 100),
-      note: reads.retakeRecommended
-        ? t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")
-        : t("촬영 조건이 좋아서 추천에도 함께 반영할게요."),
-    },
   ];
 
   return (
@@ -43,12 +35,18 @@ export function ResultCard({ reads }: { reads: SkinReads }) {
             <dd style={{ margin: 0, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, fontSize: 15, lineHeight: 1.5, fontWeight: 700, color: "var(--ink)", textAlign: "end" }}>
               {t(row.value)}
               {row.level !== undefined && <Steps level={row.level} />}
-              {row.pct !== undefined && <span className="tnum" style={{ fontWeight: 500 }}>{row.pct}%</span>}
             </dd>
             {row.note && <dd className="small" style={{ gridColumn: "1 / -1", marginTop: 2 }}>{row.note}</dd>}
           </div>
         ))}
       </dl>
+      {/* No figure for how sure this is: `reads.confidence` is how far the three readings sit from
+          their own cut points, and nobody has measured how often they are right. */}
+      {!leftOut && <p className="small" style={{ marginTop: 12 }}>
+        {reads.retakeRecommended
+          ? t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")
+          : t("촬영 조건이 좋아서 추천에도 함께 반영할게요.")}
+      </p>}
       {reads.retakeReasons.length > 0 && (
         <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0, fontSize: 14.5, lineHeight: 1.55, color: "var(--alert)" }}>
           {reads.retakeReasons.map((reason) => (

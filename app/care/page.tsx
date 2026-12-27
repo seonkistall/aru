@@ -338,7 +338,7 @@ export default function CarePage() {
           </p>
           <div style={{ marginTop: 14 }}>
             {clinics.map((link) => (
-              <LinkRow key={link.label} label={t(link.label)} note={t(link.note)} onClick={() => openCareLink(link, view.survey.type)} />
+              <LinkRow key={link.label} label={t(link.label)} note={t(link.note)} onClick={() => openCareLink(link)} />
             ))}
           </div>
           <p className="small" style={{ marginTop: 14 }}>{t("상담 전에 지금 쓰는 제품 이름을 적어 두면 설명하기 쉬워요.")}</p>

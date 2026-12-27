@@ -185,7 +185,10 @@ function press(label: string) {
 beforeEach(async () => {
   const local = memoryStorage();
   const session = memoryStorage();
-  vi.stubGlobal("window", { localStorage: local, sessionStorage: session });
+  // The page also listens for a return to the tab (app/use-on-return.ts); nothing here fires it.
+  const deaf = { addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal("window", { localStorage: local, sessionStorage: session, ...deaf });
+  vi.stubGlobal("document", { visibilityState: "visible", ...deaf });
   vi.stubGlobal("localStorage", local);
   vi.stubGlobal("sessionStorage", session);
   rt.state.slots = [];

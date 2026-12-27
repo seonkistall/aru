@@ -86,6 +86,17 @@ describe("what counts as one day, and as the same light", () => {
   });
 });
 
+describe("glasses in one photo and not in the other", () => {
+  const bare = { ...LIGHT, lines: [-3.1, -3.0] };
+
+  it("are not compared, and a photo kept before the lines were measured still is", () => {
+    expect(sameLight(bare, { ...LIGHT, lines: [-1.2, -1.4] })).toBe(false);
+    expect(sameLight(bare, { ...LIGHT, lines: [-2.6, -3.3] })).toBe(true);
+    expect(sameLight(bare, LIGHT)).toBe(true);
+    expect(sameLight({ ...LIGHT, lines: [undefined, undefined] as unknown as number[] }, bare)).toBe(true);
+  });
+});
+
 /** The verdict on one axis, for a log that must be comparable. */
 function told(log: ScanReading[], model = MODEL) {
   const result = compareWithUsual(log, model);

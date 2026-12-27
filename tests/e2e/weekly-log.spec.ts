@@ -20,9 +20,9 @@ const CREAM = { sku_id: "cr3", name: "레드 블레미쉬 수분 크림" };
 const SERUM = { sku_id: "sr1", name: "어성초 77 B3 징크 세럼" };
 const use = (id: string, product: typeof CREAM, daysAgo: number) => ({ id, ...product, confirmedUse: true, ts: Date.now() - daysAgo * DAY });
 
-async function seed(page: Page, { lang = "en", log = [] as object[], result = true, uses = [] as object[], shelf = [] as object[] } = {}) {
+async function seed(page: Page, { lang = "en", log = [] as object[], result = true, uses = [] as object[], shelf = [] as object[], checkins = [] as object[] } = {}) {
   await page.addInitScript(
-    ([survey, l, rows, hasResult, started, typed]) => {
+    ([survey, l, rows, hasResult, started, typed, answers]) => {
       if (sessionStorage.getItem("__seeded")) return;
       sessionStorage.setItem("__seeded", "1");
       localStorage.setItem("aru.lang", l as string);
@@ -30,8 +30,9 @@ async function seed(page: Page, { lang = "en", log = [] as object[], result = tr
       if ((rows as object[]).length) localStorage.setItem("aru_skin_log_v1", JSON.stringify(rows));
       if ((started as object[]).length) localStorage.setItem("gyeol_purchases", JSON.stringify(started));
       if ((typed as object[]).length) localStorage.setItem("aru_shelf_v1", JSON.stringify(typed));
+      if ((answers as object[]).length) localStorage.setItem("gyeol_checkins", JSON.stringify(answers));
     },
-    [SURVEY, lang, log, result, uses, shelf] as const,
+    [SURVEY, lang, log, result, uses, shelf, checkins] as const,
   );
 }
 
@@ -135,6 +136,32 @@ test("the weekly reminder is a calendar file made on the device", async ({ page 
   expect(download.suggestedFilename()).toBe("aru-weekly.ics");
 });
 
+test.describe("inside an app's own browser", () => {
+  test.use({ userAgent: "Mozilla/5.0 (Linux; Android 15; SM-S921N; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36;KAKAOTALK 2511500" });
+
+  // KakaoTalk's drops the file without a word, and the link in it would open another browser,
+  // which does not hold this log. Found by the cycle 129 investigation.
+  test("the reminder is not a file: the log says where it is kept", async ({ page }) => {
+    await seed(page, { log: [row(0)] });
+    await page.goto("/log");
+    await expect(page.getByText(en("지금은 앱 안에서 열린 브라우저예요. 기록이 여기에만 남으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요."))).toBeVisible();
+    await expect(page.getByRole("button", { name: en("캘린더에 추가하기") })).toHaveCount(0);
+  });
+
+  test("a refused camera is not blamed on an address bar that is not there", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("aru.lang", "en");
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException("refused", "NotAllowedError");
+      };
+    });
+    await page.goto("/scan");
+    await page.getByRole("button", { name: en("카메라로 살펴보기") }).click();
+    await expect(page.getByText(en("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요."))).toBeVisible();
+    await expect(page.getByText(en("주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요."))).toHaveCount(0);
+  });
+});
+
 test("a started product deleted from the shelf is gone from /checkin too", async ({ page }) => {
   // The cream was started twice, as pressing the button again on /report does: the older
   // start must not come back once the newer one is gone.
@@ -203,23 +230,25 @@ test("the weekly-log delete on /privacy clears the log, the shelf and the starte
     log: [row(2), row(1), row(0)],
     shelf: [{ id: "own-1", name: "Green tea serum", ts: Date.now() - 10 * DAY }],
     uses: [use("a", CREAM, 40), use("b", SERUM, 20), use("c", CREAM, 15)],
+    checkins: [{ id: "c1", sku_id: CREAM.sku_id, week: 2, satisfaction: 1, trouble: true, repurchase: false, ts: Date.now() - DAY }],
   });
   await page.goto("/privacy");
-  const count = (weeks: number, items: number) => page.getByText(en("저장된 주간 기록은 {weeks}주, 화장대에 있는 제품은 {items}개예요.", { weeks, items }), { exact: true });
+  const count = (weeks: number, items: number, checkins: number) =>
+    page.getByText(en("저장된 주간 기록은 {weeks}주, 화장대에 있는 제품은 {items}개, 체크인 답변은 {checkins}개예요.", { weeks, items, checkins }), { exact: true });
   const remove = page.getByRole("button", { name: en("주간 기록과 화장대 지우기"), exact: true });
   // What /log would show: three weeks, and three products, the one started twice once.
-  await expect(count(3, 3)).toBeVisible();
+  await expect(count(3, 3, 1)).toBeVisible();
 
   await remove.click();
-  await expect(count(0, 0)).toBeVisible();
+  await expect(count(0, 0, 0)).toBeVisible();
   await expect(remove).toBeDisabled();
   // The counts are plain text, so a screen reader is told in a line of its own.
   const said = remove.locator("xpath=following-sibling::*[1]");
   await expect(said).toHaveRole("status");
   await expect(said).toHaveText(en("지웠어요."));
   // Only what the button names. The result itself is a different kind of data.
-  const left = await page.evaluate(() => Object.fromEntries(["aru_skin_log_v1", "aru_shelf_v1", "gyeol_purchases", "aru_last_result"].map((key) => [key, localStorage.getItem(key) !== null])));
-  expect(left).toEqual({ aru_skin_log_v1: false, aru_shelf_v1: false, gyeol_purchases: false, aru_last_result: true });
+  const left = await page.evaluate(() => Object.fromEntries(["aru_skin_log_v1", "aru_shelf_v1", "gyeol_purchases", "gyeol_checkins", "aru_last_result"].map((key) => [key, localStorage.getItem(key) !== null])));
+  expect(left).toEqual({ aru_skin_log_v1: false, aru_shelf_v1: false, gyeol_purchases: false, gyeol_checkins: false, aru_last_result: true });
 
   await page.goto("/log");
   await expect(page.locator("main").getByRole("group")).toHaveCount(3);
@@ -227,4 +256,20 @@ test("the weekly-log delete on /privacy clears the log, the shelf and the starte
   await expect(page.getByTestId("shelf-item")).toHaveCount(0);
   await page.goto("/checkin");
   await expect(page.getByRole("heading", { level: 2, name: en("아직 기록된 사용 제품이 없어요") })).toBeVisible();
+});
+
+test("/privacy left open takes back \"everything is deleted\" once another tab saves, focus kept and page still", async ({ page, context }) => {
+  await seed(page);
+  await page.goto("/privacy");
+  await page.getByRole("button", { name: en("이 기기의 ARU 데이터 모두 지우기") }).click();
+  await page.getByRole("button", { name: en("모두 지우기"), exact: true }).click();
+  await expect(page.getByText(en("이 기기에 저장된 ARU 데이터를 모두 지웠어요."))).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const other = await context.newPage();
+  await other.goto("/log");
+  await other.evaluate((week) => localStorage.setItem("aru_skin_log_v1", JSON.stringify([week])), row(0));
+  await other.close();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("button", { name: en("이 기기의 ARU 데이터 모두 지우기") })).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

@@ -19,9 +19,10 @@ type PerAxis = Record<MemoryAxis, number>;
 /**
  * What the light did to a face: how bright and how blue each of its five parts is against
  * the whole, then the colour of the light, the grain of the picture and the size of the face.
+ * `lines` is the strongest line across each cheek, which a pair of glasses draws.
  * Photos are only compared when these say they were taken in the same place.
  */
-export type CaptureLight = { shade: number[]; tint: number[]; warmth: number; noise: number; cell: number };
+export type CaptureLight = { shade: number[]; tint: number[]; warmth: number; noise: number; cell: number; lines?: number[] };
 /** One photo as kept: the model's inputs and the version that says what they mean. */
 export type ScanMemoryEntry = { ts: number; version: string; row: number[] };
 /** One photo as today's model reads it. */
@@ -135,11 +136,16 @@ export function learnWobble(days: ScanReading[][], prior: Wobble): LearnedWobble
   return { shot, day, repeats, steps };
 }
 
+/** How much the strongest line on a cheek may differ between two photos, in log units. On
+ *  rendered people 97 in 100 pairs of bare photos stay inside it, and it stops four in five of
+ *  the changes that putting glasses on made up. Tighter costs real changes: at 0.95 one real
+ *  texture change in eight was lost. */
+const LINE = 1.25;
 const apart = (a: number[], b: number[]) => Math.sqrt(mean(a.map((v, i) => (v - b[i]) ** 2)));
 
 /**
  * Whether two photos were taken in the same place, near enough for their numbers to be
- * compared. On rendered people it takes 91 in 100 pairs of weeks at one place, 83 in 100
+ * compared. On rendered people it takes 90 in 100 pairs of weeks at one place, 82 in 100
  * when the skin really changed between them, and 5 in 100 pairs from two different places.
  */
 export function sameLight(a: CaptureLight, b: CaptureLight): boolean {
@@ -148,7 +154,10 @@ export function sameLight(a: CaptureLight, b: CaptureLight): boolean {
     apart(a.tint, b.tint) <= 0.08 &&
     Math.abs(a.warmth - b.warmth) <= 0.15 &&
     Math.abs(a.noise - b.noise) <= 0.5 &&
-    Math.abs(a.cell - b.cell) <= 0.25
+    Math.abs(a.cell - b.cell) <= 0.25 &&
+    // Glasses in one photo and not in the other, which read as rough skin. A photo kept
+    // before these were measured passes.
+    !a.lines?.some((v, i) => Math.abs(v - (b.lines?.[i] ?? v)) > LINE)
   );
 }
 

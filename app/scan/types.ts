@@ -59,7 +59,7 @@ export const initialQuality: Quality = {
   message: "얼굴을 윤곽선 안에 맞춰주세요.",
 };
 
-export const ANALYSIS_STEPS = ["촬영 프레임 정합", "T존·양볼 신호 추출", "유분·붉은기·결 판정", "신뢰도 교차 검증"];
+export const ANALYSIS_STEPS = ["촬영 프레임 정합", "T존·양볼 신호 추출", "유분·붉은기·결 판정", "촬영 조건 확인"];
 
 // A light face outline (subset of the MediaPipe face-oval indices) for the
 // tracking dots — enough to read as "locked on", without a dense mesh.

@@ -12,6 +12,7 @@ import { checkinAnswered, checkinRound } from "@/lib/checkin-round";
 import { currentType } from "@/lib/current-type";
 import { halfLog, keepHalfLog, type HalfAnswers } from "@/lib/half-log";
 import { getLang, t } from "@/lib/i18n/core";
+import { inAppBrowser } from "@/lib/in-app";
 import {
   addShelfItem,
   aroundStart,
@@ -257,8 +258,16 @@ export default function SkinLog() {
         {thisWeek && !asking && (
           <section style={section}>
             <h2 className="d3">{t("다음 주에 잊지 않으려면")}</h2>
-            <p className="body" style={{ marginTop: 6 }}>{t("내 캘린더에 매주 알림을 넣어 둘 수 있어요. 알림의 링크는 지금 이 브라우저에서 열어야 기록이 이어져요.")}</p>
-            <button type="button" className="btn btn-line btn-sm" style={{ marginTop: 14 }} onClick={addReminder}>{t("캘린더에 추가하기")}</button>
+            {inAppBrowser() ? (
+              // Such a browser may drop the calendar file without a word, and the link inside
+              // it would open in another one, where this log is not.
+              <p className="body" style={{ marginTop: 6 }}>{t("지금은 앱 안에서 열린 브라우저예요. 기록이 여기에만 남으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요.")}</p>
+            ) : (
+              <>
+                <p className="body" style={{ marginTop: 6 }}>{t("내 캘린더에 매주 알림을 넣어 둘 수 있어요. 알림의 링크는 지금 이 브라우저에서 열어야 기록이 이어져요.")}</p>
+                <button type="button" className="btn btn-line btn-sm" style={{ marginTop: 14 }} onClick={addReminder}>{t("캘린더에 추가하기")}</button>
+              </>
+            )}
           </section>
         )}
 

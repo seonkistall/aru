@@ -235,6 +235,22 @@ test.describe("a shared type page", () => {
     await expect(heading(page)).toHaveText(/after washing/);
   });
 
+  // Back from a shop is a full page load where an app opens the shop in the same window.
+  // It turned a Korean visit English on an English phone. Found by the cycle 129 investigation.
+  test("the page's language outlives a full page load in this tab, and only in this tab", async ({ page, context }) => {
+    await page.goto("/t/ko/balm");
+    await page.locator("main a.btn-ink").first().click();
+    await page.waitForURL("**/survey");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+    await page.reload();
+    await expect(heading(page)).toHaveText(/세안하고/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+    expect(await page.evaluate(() => localStorage.getItem("aru.lang"))).toBeNull();
+    const other = await context.newPage();
+    await other.goto("/survey");
+    await expect(heading(other)).toHaveText(/after washing/);
+  });
+
   test("the language menu keeps the comparison with the friend", async ({ page }) => {
     await seed(page);
     await page.goto("/t/ko/balm?via=friend");

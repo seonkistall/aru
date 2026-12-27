@@ -580,7 +580,6 @@ function RoutineHalf({ label, steps, half }: { label: string; steps: RoutineStep
 }
 
 function CameraReading({ reads, scanApplied }: { reads: SkinReads; scanApplied: boolean }) {
-  const pct = Math.round(reads.confidence * 100);
   const trust = buildReportTrust(reads, scanApplied);
   const rows: { label: string; value: string; note: string }[] = [
     { label: t("유분"), value: reads.oil.value, note: explain("oil", reads.oil.value) },
@@ -605,12 +604,12 @@ function CameraReading({ reads, scanApplied }: { reads: SkinReads; scanApplied: 
       </dl>
       <details style={{ marginTop: 6 }}>
         <summary style={summaryRow}>
-          <span style={{ fontSize: 15, fontWeight: 600 }}>{t("분석 신뢰도")} <span className="tnum">{pct}%</span></span>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{t("측정 환경")}</span>
           <span className="aru-details-marker" aria-hidden />
         </summary>
         <p style={{ margin: "4px 0 6px", fontSize: 15, fontWeight: 600 }}>{t(trust.title)}</p>
         <p className="small">
-          {[t(trust.sourceLabel), t("신뢰도 {label}", { label: t(reads.confidenceLabel) }), ...trust.checks.slice(0, 3).map((check) => t(check))].join(" · ")}
+          {[t(trust.sourceLabel), ...trust.checks.slice(0, 3).map((check) => t(check))].join(" · ")}
         </p>
       </details>
       {trust.reasons.map((reason) => (

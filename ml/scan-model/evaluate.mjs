@@ -156,7 +156,8 @@ export function diaryReport(diaries, read, light, answer) {
     same: share("still", weeks, same),
     falseAlarm: share("still", weeks, changed),
     falseAlarmElsewhere: share("elsewhere", weeks, changed),
-    notCompared: { still: refused("still", weeks), changed: refused("changed", weeks), elsewhere: refused("elsewhere", weeks) },
+    falseAlarmGlasses: share("glasses", weeks, changed),
+    notCompared: { still: refused("still", weeks), changed: refused("changed", weeks), elsewhere: refused("elsewhere", weeks), glasses: refused("glasses", weeks) },
   });
   return { week1: after(1), week8: after(8) };
 }

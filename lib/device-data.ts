@@ -3,6 +3,8 @@ import { clearSessionFallback, DEVICE_START_KEY, sessionRemove, TAB_START_KEY } 
 
 export const DEVICE_DATA_KEY = {
   language: "aru.lang",
+  // The language of the shared type page this tab arrived on. Session-scoped: it is not a pick.
+  tabLanguage: "aru_tab_lang_v1",
   lastResult: "aru_last_result",
   scanHistory: "aru_scan_history_v1",
   // The scan model's numbers for each usable photo, for comparing with the next one. No photo.
@@ -62,6 +64,7 @@ type DeviceDataEntry = { key: (typeof DEVICE_DATA_KEY)[keyof typeof DEVICE_DATA_
 
 export const DEVICE_DATA_KEYS = [
   { key: DEVICE_DATA_KEY.language, area: "local", group: "preferences" },
+  { key: DEVICE_DATA_KEY.tabLanguage, area: "session", group: "survey" },
   { key: DEVICE_DATA_KEY.lastResult, area: "local", group: "scan" },
   { key: DEVICE_DATA_KEY.scanHistory, area: "local", group: "scan" },
   { key: DEVICE_DATA_KEY.scanMemory, area: "local", group: "scan" },

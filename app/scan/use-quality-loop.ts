@@ -34,6 +34,7 @@ type UseQualityLoopOptions = {
   landmarkerDelegate: "GPU" | "CPU";
   loadLandmarker: () => Promise<VideoFaceLandmarker | null>;
   reloadLandmarker: () => void;
+  failGuide: () => void;
   forceCpuDelegate: () => void;
 };
 
@@ -52,6 +53,7 @@ export function useQualityLoop({
   landmarkerDelegate,
   loadLandmarker,
   reloadLandmarker,
+  failGuide,
   forceCpuDelegate,
 }: UseQualityLoopOptions) {
   const lastCenterRef = useRef<FaceCenter | null>(null);
@@ -278,6 +280,10 @@ export function useQualityLoop({
     }
     loadLandmarker().then((landmarker) => {
       if (!mounted || !landmarker) return;
+      // The first reading also builds the graph, once. The pause that keeps a slow phone's
+      // readings apart is for the ones after it.
+      let first = true;
+      let failures = 0;
       const tick = () => {
         if (!mounted) return;
         if (document.hidden) {
@@ -285,9 +291,21 @@ export function useQualityLoop({
           return;
         }
         const started = performance.now();
-        void measureQuality(landmarker).finally(() => {
+        const read = measureQuality(landmarker).then(
+          () => (failures = 0),
+          () => (failures += 1),
+        );
+        void read.then(() => {
           if (!mounted) return;
-          const delay = Math.max(650, Math.min(1500, Math.round((performance.now() - started) * 1.5)));
+          if (failures >= 3) {
+            // Nothing measured so far is true any more, a countdown on the screen least of all.
+            resetAutoCaptureProgress();
+            commitQuality(initialQuality, true);
+            setZones(null);
+            return failGuide();
+          }
+          const delay = first ? 650 : Math.max(650, Math.min(1500, Math.round((performance.now() - started) * 1.5)));
+          first = false;
           qualityTimerRef.current = window.setTimeout(tick, delay);
         });
       };
@@ -300,6 +318,8 @@ export function useQualityLoop({
     };
   }, [
     active,
+    commitQuality,
+    failGuide,
     forceCpuDelegate,
     guideAttempt,
     loadLandmarker,

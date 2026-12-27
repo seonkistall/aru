@@ -10,6 +10,7 @@ import { useFunnelPageView } from "@/app/use-funnel-page-view";
 import { useOnReturn } from "@/app/use-on-return";
 import { checkinAnswered, checkinRound } from "@/lib/checkin-round";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
+import { sessionGet, sessionRemove, sessionSet } from "@/lib/session-store";
 import { storedOption } from "@/lib/stored-option";
 
 const roundFor = (ts: number) => checkinRound(ts, Date.now());
@@ -29,7 +30,7 @@ const SAT_VALUES = SAT_OPTIONS.map((_, index) => index + 1);
 
 function loadCheckinDrafts(): Record<string, Partial<CheckinDraft>> {
   try {
-    const raw = sessionStorage.getItem(DEVICE_DATA_KEY.checkinDraft);
+    const raw = sessionGet(DEVICE_DATA_KEY.checkinDraft);
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     // Same reasoning as /survey's draft read: a sessionStorage value is not private
@@ -44,8 +45,8 @@ function loadCheckinDrafts(): Record<string, Partial<CheckinDraft>> {
 
 function writeCheckinDrafts(drafts: Record<string, Partial<CheckinDraft>>): void {
   try {
-    if (Object.keys(drafts).length === 0) sessionStorage.removeItem(DEVICE_DATA_KEY.checkinDraft);
-    else sessionStorage.setItem(DEVICE_DATA_KEY.checkinDraft, JSON.stringify(drafts));
+    if (Object.keys(drafts).length === 0) sessionRemove(DEVICE_DATA_KEY.checkinDraft);
+    else sessionSet(DEVICE_DATA_KEY.checkinDraft, JSON.stringify(drafts));
   } catch {
     // Storage unavailable (private mode, quota). A draft is a convenience; `save()`
     // has its own error surface for the answer that matters.

@@ -12,6 +12,8 @@
 
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
+import { DEVICE_DATA_KEY } from "./device-data";
+import { sessionGet, sessionSet } from "./session-store";
 import {
   isDictReady,
   isLang,
@@ -41,13 +43,21 @@ function subscribe(callback: () => void) {
   return () => window.removeEventListener(LANG_EVENT, callback);
 }
 
-// First visit (no saved choice). A shared type page says its language in its own address
-// (/t/ja/dew), so that wins; otherwise the first language the browser asks for that ARU
-// speaks. English when none matches. Only an explicit pick in the menu is saved, so a
-// visitor who changes the phone's language gets the new one next time.
-export function firstVisitLang(pathname: string, preferred: readonly string[]): Lang {
+/** The language a shared type page is written in, from its own address (/t/ja/dew). */
+function typePageLang(pathname: string): Lang | null {
   const inPath = /^\/t\/([a-z]{2})(?:\/|$)/.exec(pathname)?.[1];
-  if (isLang(inPath)) return inPath;
+  return isLang(inPath) ? inPath : null;
+}
+
+// First visit (no saved choice). A shared type page's own language wins, then the one this
+// tab arrived in, so that coming back from a shop, or a reload, keeps the page as it was;
+// otherwise the first language the browser asks for that ARU speaks. English when none
+// matches. Only an explicit pick in the menu is saved for the next visit, so a visitor who
+// changes the phone's language gets the new one then.
+export function firstVisitLang(pathname: string, preferred: readonly string[], arrivedIn: string | null = null): Lang {
+  const inPath = typePageLang(pathname);
+  if (inPath) return inPath;
+  if (isLang(arrivedIn)) return arrivedIn;
   for (const tag of preferred) {
     const code = tag.toLowerCase().split("-")[0];
     if (isLang(code)) return code;
@@ -57,7 +67,7 @@ export function firstVisitLang(pathname: string, preferred: readonly string[]): 
 
 function defaultLang(): Lang {
   try {
-    return firstVisitLang(window.location.pathname, window.navigator.languages ?? [window.navigator.language]);
+    return firstVisitLang(window.location.pathname, window.navigator.languages ?? [window.navigator.language], sessionGet(DEVICE_DATA_KEY.tabLanguage));
   } catch {
     return "en";
   }
@@ -122,6 +132,8 @@ function setLang(next: Lang) {
   } catch {
     // storage unavailable — memoryLang keeps the session working
   }
+  // Over the language this tab arrived in, which would come back where the line above failed.
+  sessionSet(DEVICE_DATA_KEY.tabLanguage, next);
   window.dispatchEvent(new Event(LANG_EVENT));
 }
 
@@ -168,7 +180,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   // A shared type page is not held. The server wrote its text in the language of its
   // address, so it reads as finished while the dictionary loads, and its buttons are links,
   // which survive the remount. The hold then applies on the screen they lead to.
-  const onTypePage = usePathname()?.startsWith("/t/") ?? false;
+  const pathname = usePathname() ?? "";
+  const onTypePage = pathname.startsWith("/t/");
+  useEffect(() => {
+    const inPath = typePageLang(pathname);
+    if (inPath) sessionSet(DEVICE_DATA_KEY.tabLanguage, inPath);
+  }, [pathname]);
   const holding = active !== saved && unavailable !== saved && !onTypePage;
   useIsomorphicLayoutEffect(() => {
     if (!holding) return;

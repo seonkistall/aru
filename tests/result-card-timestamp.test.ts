@@ -76,3 +76,14 @@ describe("the /scan reading's date", () => {
     expect(render()).toContain("2026. 10. 16.");
   });
 });
+
+describe("the /scan reading", () => {
+  it("gives no figure for how sure it is, and says whether the photo is used", () => {
+    // `confidence` is how far the readings sit from their own cut points. "82%" beside the
+    // word 신뢰도 told people the reading was right 82 times in 100, which nobody has measured.
+    const card = render();
+    expect(card).not.toMatch(/\d\s*%/);
+    expect(card).not.toContain("신뢰도");
+    expect(card).toContain("촬영 조건이 좋아서 추천에도 함께 반영할게요.");
+  });
+});

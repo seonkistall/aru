@@ -12,7 +12,7 @@ const axis = (verdict: "up" | "down" | "same" | "unclear") => ({ verdict, change
 describe("the comparison with someone's own photos", () => {
   it("says why when there is nothing to compare with", () => {
     expect(card({ state: "first" })).toContain("오늘 찍은 사진이 기준이에요");
-    expect(card({ state: "light" })).toContain("빛이나 거리가 달라서 비교하지 않았어요");
+    expect(card({ state: "light" })).toContain("빛이나 거리, 안경이 달라 보여서 비교하지 않았어요");
     for (const state of ["first", "light"] as const) expect(card({ state })).not.toContain("<dl");
   });
 
@@ -24,6 +24,12 @@ describe("the comparison with someone's own photos", () => {
     expect(html).toContain("구분하기 어려워요");
     expect(html).toContain("사진마다 생기는 차이보다");
     expect(html).not.toMatch(/\d+%/);
+  });
+
+  it("says makeup or glasses can be behind a change, only when it tells one", () => {
+    const html = (verdict: "up" | "same" | "down") => card({ state: "compared", from: 1, to: 2, axes: { oil: axis("same"), redness: axis(verdict), texture: axis("same") } });
+    for (const verdict of ["up", "down"] as const) expect(html(verdict)).toContain("화장이나 안경이 평소와 다르면");
+    expect(html("same")).not.toContain("화장이나 안경이");
   });
 
   it("always says the model is on trial and takes every photo for the same person", () => {
@@ -39,7 +45,7 @@ const READS = {
   retakeRecommended: false,
   raw: {},
 } as unknown as SkinReads;
-const question = (blind: boolean) => renderToStaticMarkup(createElement(Feedback, { reads: READS, cropDataUrl: null, captureMeta: null, blind }));
+const question = (blind: boolean) => renderToStaticMarkup(createElement(Feedback, { ts: 1, reads: READS, cropDataUrl: null, captureMeta: null, blind }));
 
 describe("the label asked before the reading", () => {
   it("offers all three answers on each axis with none chosen, and cannot be saved empty", () => {

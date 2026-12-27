@@ -1,5 +1,5 @@
 import { DEVICE_DATA_KEY } from "./device-data";
-import { dropDeleted } from "./session-store";
+import { dropDeleted, sessionGet, sessionSet } from "./session-store";
 
 // Privacy-clean funnel analytics. First-party, on-device only: events live in
 // localStorage and leave the device solely through the gated /api/sync pipeline
@@ -91,10 +91,10 @@ function sessionId(): string {
   if (typeof window === "undefined") return "server";
   // A session from before a deletion would tie the visitor id made since to the old one.
   dropDeleted();
-  let id = sessionStorage.getItem(SESSION_KEY);
+  let id = sessionGet(SESSION_KEY);
   if (!id) {
     id = uid();
-    sessionStorage.setItem(SESSION_KEY, id);
+    sessionSet(SESSION_KEY, id);
   }
   return id;
 }

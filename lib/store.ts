@@ -111,11 +111,13 @@ export async function getProductUses(): Promise<ProductUse[]> {
     .reverse();
 }
 
-/** Takes a product off the shelf: every start recorded for it, not only the latest. */
+/** Takes a product off the shelf: every start recorded for it, not only the latest, and the
+ *  check-in answers about it, which no screen can show without a start. */
 export function removeProductUse(skuId: string): boolean {
   if (typeof window === "undefined") return false;
   try {
     localStorage.setItem(PRODUCT_USES_KEY, JSON.stringify(lsGet<ProductUse>(PRODUCT_USES_KEY).filter((record) => record?.sku_id !== skuId)));
+    localStorage.setItem(CHECKINS_KEY, JSON.stringify(lsGet<Checkin>(CHECKINS_KEY).filter((record) => record?.sku_id !== skuId)));
     return true;
   } catch {
     return false;
@@ -137,6 +139,8 @@ export async function recordCheckin(checkin: Omit<Checkin, "id" | "ts">): Promis
   const rec: Checkin = { ...checkin, id: uid(), ts: Date.now() };
   return lsPush(CHECKINS_KEY, rec) ? rec : null;
 }
+
+export const checkinCount = () => lsGet<Checkin>(CHECKINS_KEY).length;
 
 export async function getCheckins(): Promise<Checkin[]> {
   return lsGet<Checkin>(CHECKINS_KEY);
