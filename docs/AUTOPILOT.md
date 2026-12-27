@@ -2081,9 +2081,10 @@ up rather than rediscover them.
   2026-12-27).** **Partly actioned 2026-12-26 (cycle 123): `/api/sync` no longer uploads
   a crop past its retention, and its dry run counts them. Still open, and still the
   owner's: deleting crops the server already holds past `retention_until`.** **2026-12-27
-  (cycle 125): the expiry route is written and tested on the unmerged draft branch
-  `autopilot/2026-12-27-0040-crop-expiry`; merging it and adding its cron line is the owner's
-  call.** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
+  (cycle 125): the expiry route is written and tested on the draft branch
+  `autopilot/2026-12-27-0040-crop-expiry`. Merged the same day on the owner's approval
+  (PR #157), with its daily cron (09:20 UTC). Still open, and the owner's: whether the
+  row's columns are cleared too, and whether `CRON_SECRET` is set in production.** `/privacy` and `docs/play-store/privacy-policy-review.md` say research
   data is kept 180 days by default. `/api/sync` writes `retention_until` on each crop row
   and nothing reads it: no job deletes expired rows or storage objects, and `/api/sync`
   uploads a crop already past its retention. The crop feature's schema version is dated
@@ -2486,6 +2487,12 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   free`. The merged branch holds this entry and the spec fix; the draft branch adds the
   route, its tests and the shared helper on top. Only docs changed after the run, and
   vitest was rerun on the result.
+  *Addendum, same day:* the owner approved the merge, so PR #157 lands with its cron line
+  (`/api/crops/expire`, daily at 09:20 UTC), the runbook paragraph and the README env row.
+  It still removes the image only and keeps the row, as reviewed. Smoke on that tree gives
+  `Test Files 157 passed (157) / Tests 1310 passed (1310)`, **369 passed (9.7m)**, `Ran
+  176 tests` **OK** and **Smoke test passed.**
+
   Rotation: the cycle 122 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 121.
 

@@ -714,7 +714,7 @@ All variables are optional and **server-only** — never prefix any of them with
 | `REENGAGE_FROM` | email | server-only | Sender address on a verified domain |
 | `REENGAGE_LINK_BASE` | email | server-only | Production unsubscribe/check-in base URL |
 | `UNSUBSCRIBE_SECRET` | email | server-only | Signing/verification secret |
-| `CRON_SECRET` | email cron | server-only | Send-route authentication; must differ from `UNSUBSCRIBE_SECRET` |
+| `CRON_SECRET` | email cron, crop expiry | server-only | Authenticates `/api/reengage/run` and `/api/crops/expire`; must differ from `UNSUBSCRIBE_SECRET` |
 | `INTERNAL_TOOLS_USER` / `INTERNAL_TOOLS_PASSWORD` | `/ops`, `/pilot`, `/eval` | server-only | Absent ⇒ those routes 404 in production |
 
 If a provider key is missing the corresponding route degrades to a documented

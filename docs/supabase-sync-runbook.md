@@ -106,6 +106,16 @@ For production, deletion must do all of the following:
 - Keep an audit trail of the request and completion.
 - Rebuild training manifests from non-deleted samples only.
 
+Retention expiry is `/api/crops/expire`, run daily at 09:20 UTC by Vercel Cron
+(`vercel.json`). For every crop past `retention_until` that is not already deleted, it
+removes the Storage object, then sets `deleted_at` and, where none is set, `exclude_reason
+= 'retention_expired'`. A row whose object could not be removed is left for the next run.
+A row with no `retention_until` is judged by its capture time plus
+`SUPABASE_CROP_RETENTION_DAYS` (default 180; a value below one day is held at one day). It
+refuses every request until `CRON_SECRET` is set. It removes the image only: the
+`crop_samples` row stays, marked deleted. It does not cover a participant's deletion
+request, the audit trail of one, or rebuilding training manifests.
+
 Until this is fully wired, keep crop sync limited to controlled pilots.
 
 ## Official references checked
