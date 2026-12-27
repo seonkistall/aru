@@ -7,6 +7,7 @@ const expected = [
   "aru.lang",
   "aru_last_result",
   "aru_scan_history_v1",
+  "aru_scan_memory_v1",
   "gyeol_consent_events_v1",
   "gyeol_crop_samples_v1",
   "aru_funnel_events_v1",

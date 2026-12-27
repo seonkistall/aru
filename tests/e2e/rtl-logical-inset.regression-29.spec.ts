@@ -177,7 +177,7 @@ for (const lang of ["en", "ar"] as const) {
     const indent = m as { paddingInlineStart: string; ulStart: number; siblingStart: number; itemStarts: number[] };
 
     expect(indent.paddingInlineStart, "the list indent must be a logical inline-start padding").toBe("18px");
-    expect(indent.itemStarts.length, "the privacy list should still carry its three points").toBe(3);
+    expect(indent.itemStarts.length, "the privacy list should still carry its four points").toBe(4);
     for (const start of indent.itemStarts) {
       // 18px in from the list box, on whichever side the language reads from.
       expect((start - indent.ulStart) * sign, "a list line did not start 18px in from the list box").toBe(18);

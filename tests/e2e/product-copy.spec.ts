@@ -368,11 +368,12 @@ for (const lang of LANGS) {
     // <details>; now nobody has to find it.
     await expect(page.locator("main details")).toHaveCount(0);
     const provider = text("AI 분석을 선택한 촬영에서만 얼굴 부분 이미지가 Google Gemini 또는 OpenAI로 전송되며, 현재 추천을 만드는 데 사용돼요.");
-    const research = text("연구용 저장을 선택하면 얼굴 부분 이미지, 라벨과 촬영 품질 정보를 이 브라우저에 최대 120개까지 보관해요. 파일럿에서 별도로 동의한 연구 데이터의 서버 보존 기간은 기본 180일이에요.");
+    const research = text("연구용 저장을 선택하면 이 브라우저에 얼굴 부분 이미지를 최대 120개, 라벨과 사진에서 읽은 숫자, 촬영 품질 정보를 최대 500개까지 보관해요. 파일럿에서 별도로 동의한 연구 데이터의 서버 보존 기간은 기본 180일이에요.");
     const email = text("이메일 알림 기록에는 이메일, 동의 문구 버전과 발송 시각이 저장돼요. 해지하거나 마지막 알림을 보낸 뒤 30일 안에 삭제 대상이 됩니다.");
-    for (const said of [provider, research, email]) await expect(sentence(page, said)).toBeVisible();
+    const memory = text("촬영할 때마다 사진에서 읽은 숫자를 이 브라우저에 최대 200번까지 남겨서, 다음 촬영을 평소와 비교할 때 써요. 이 비교 기록은 외부로 보내지 않아요.");
+    for (const said of [provider, research, email, memory]) await expect(sentence(page, said)).toBeVisible();
     // The names and the numbers, whatever the language does with the words around them.
-    for (const [said, facts] of [[provider, ["Gemini", "OpenAI"]], [research, ["120", "180"]], [email, ["30"]]] as const) {
+    for (const [said, facts] of [[provider, ["Gemini", "OpenAI"]], [research, ["120", "500", "180"]], [memory, ["200"]], [email, ["30"]]] as const) {
       for (const fact of facts) expect(said).toContain(fact);
     }
 

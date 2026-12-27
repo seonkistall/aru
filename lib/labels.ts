@@ -53,6 +53,16 @@ export type SampleMeta = {
   initialPrediction?: Record<string, unknown>;
   finalPrediction?: Record<string, unknown>;
   labelConfidence?: LabelConfidence;
+  /**
+   * Whether the answer was given before the person saw the reading. Only "blind" rows can
+   * tell whether a model is right: after the reading is shown most people tap "맞아요", and a
+   * model checked against that is checked against the formula it should beat.
+   */
+  labelMode?: "blind" | "anchored";
+  /** What the scan model reads from this photo (lib/scan-model/features.ts), so a labelled
+   *  photo can teach and test it without the photo. Only with crop consent, and only on this
+   *  device and in its JSONL export: lib/sync-payload.ts leaves it out. */
+  scanInputs?: { version: string; row: number[] };
   correctionFlags?: Partial<Record<Attr, boolean>>;
   ungradable?: boolean;
   burst?: { frames: number; agreement: Partial<Record<Attr, number>> };

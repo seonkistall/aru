@@ -7,24 +7,49 @@ import type { SkinReads } from "@/lib/skin";
 
 // Post-scan confirm/correct step that captures the user's ground-truth label
 // (and optional consented learning crop) for the ML data flywheel.
-export function Feedback({ reads, cropDataUrl, captureMeta }: { reads: SkinReads; cropDataUrl: string | null; captureMeta: SampleMeta | null }) {
+//
+// `blind` asks before the reading is shown, with nothing preselected. That is how the first
+// staff or pilot photo of a session is labelled: an answer given after seeing a reading leans
+// towards it, and a model cannot be shown to be better than the formula on answers copied
+// from the formula.
+export function Feedback({
+  reads,
+  cropDataUrl,
+  captureMeta,
+  blind = false,
+  onAnswered,
+}: {
+  reads: SkinReads;
+  cropDataUrl: string | null;
+  captureMeta: SampleMeta | null;
+  blind?: boolean;
+  onAnswered?: () => void;
+}) {
   const init = {
     oil: toOrdinal("oil", reads.oil.value),
     redness: toOrdinal("redness", reads.redness.value),
     pores: toOrdinal("pores", reads.pores.value),
   };
-  const [stage, setStage] = useState<"ask" | "correcting" | "done">("ask");
+  const [stage, setStage] = useState<"blind" | "ask" | "correcting" | "done">(blind ? "blind" : "ask");
+  const [first, setFirst] = useState<Partial<Record<Attr, number>>>({});
   const [labels, setLabels] = useState(init);
   const [troubleSeen, setTroubleSeen] = useState(false);
   const [count, setCount] = useState(() => labelCount());
   const [cropCount, setCropCount] = useState(() => cropSampleCount());
   const [saveResult, setSaveResult] = useState<FeedbackCommitResult | null>(null);
 
+  const attrs: { key: Attr; label: string }[] = [
+    { key: "oil", label: "유분" },
+    { key: "redness", label: "붉은기" },
+    { key: "pores", label: "모공" },
+  ];
+
   function commit(source: "confirmed" | "corrected", finalLabels: typeof init) {
     const meta: SampleMeta | undefined = captureMeta
       ? {
           ...captureMeta,
-          labelConfidence: source === "confirmed" ? (reads.retakeRecommended ? "low" : "medium") : "high",
+          labelMode: blind ? "blind" : "anchored",
+          labelConfidence: blind || source === "corrected" ? "high" : reads.retakeRecommended ? "low" : "medium",
           correctionFlags: source === "corrected"
             ? {
                 oil: finalLabels.oil !== init.oil,
@@ -32,7 +57,7 @@ export function Feedback({ reads, cropDataUrl, captureMeta }: { reads: SkinReads
                 pores: finalLabels.pores !== init.pores,
               }
             : undefined,
-          ungradable: reads.retakeRecommended && source === "confirmed",
+          ungradable: reads.retakeRecommended && (blind || source === "confirmed"),
           observations: troubleSeen ? { troubleSeen: true } : undefined,
         }
       : undefined;
@@ -42,16 +67,34 @@ export function Feedback({ reads, cropDataUrl, captureMeta }: { reads: SkinReads
     setCount(result.labelCount);
     setCropCount(result.cropCount);
     setStage("done");
+    onAnswered?.();
   }
 
-  const attrs: { key: Attr; label: string }[] = [
-    { key: "oil", label: "유분" },
-    { key: "redness", label: "붉은기" },
-    { key: "pores", label: "모공" },
-  ];
+  function commitBlind() {
+    if (first.oil === undefined || first.redness === undefined || first.pores === undefined) return;
+    const answer = { oil: first.oil, redness: first.redness, pores: first.pores };
+    commit(attrs.every(({ key }) => answer[key] === init[key]) ? "confirmed" : "corrected", answer);
+  }
 
   return (
-    <section style={{ marginTop: 44 }}>
+    <section style={{ marginTop: stage === "blind" ? 0 : 44 }}>
+      {stage === "blind" && (
+        <>
+          <h1 className="d2">{t("결과를 보기 전에, 지금 내 피부는 어떤가요?")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>{t("거울을 보고 느낀 대로 골라 주세요. 고른 다음에 결과를 보여드려요.")}</p>
+          {attrs.map(({ key, label }) => (
+            <div key={key} role="group" aria-label={t(label)} style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, marginTop: 18 }}>
+              {SCALES[key].map((name, level) => (
+                <button key={name} type="button" className="chip" style={{ minHeight: 60, paddingInline: 6 }} aria-pressed={first[key] === level} onClick={() => setFirst((answers) => ({ ...answers, [key]: level }))}>
+                  {t(name)}
+                </button>
+              ))}
+            </div>
+          ))}
+          <button type="button" className="btn btn-ink" style={{ marginTop: 22 }} disabled={attrs.some(({ key }) => first[key] === undefined)} onClick={commitBlind}>{t("저장하고 결과 보기")}</button>
+        </>
+      )}
+
       {stage === "ask" && (
         <>
           <h2 className="d3">{t("이 결과가 실제 피부와 비슷한가요?")}</h2>

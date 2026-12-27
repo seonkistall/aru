@@ -140,7 +140,7 @@ class FeatureGenerations(unittest.TestCase):
     coverage_warnings has never been a gate.
     """
 
-    NEW = {"model_version": "roi-calibrated-2026-09-18", "input_schema_version": "2026-06-30.visible-face-crop.v1"}
+    NEW = {"model_version": "roi-calibrated-2026-12-27", "input_schema_version": "2026-06-30.visible-face-crop.v1"}
     OLD = {"model_version": "roi-calibrated-2026-09-16", "input_schema_version": "2026-06-30.visible-face-crop.v1"}
 
     @staticmethod
@@ -159,7 +159,7 @@ class FeatureGenerations(unittest.TestCase):
             {"modelVersion": self.NEW["model_version"], "inputSchemaVersion": self.NEW["input_schema_version"]}
         )
         self.assertEqual(snake, camel)
-        self.assertIn("roi-calibrated-2026-09-18", snake)
+        self.assertIn("roi-calibrated-2026-12-27", snake)
 
     def test_a_row_with_no_version_is_its_own_named_generation(self):
         self.assertEqual(subgroups.feature_generation({"toneIta": "50"}), subgroups.UNSTAMPED)
@@ -176,7 +176,7 @@ class FeatureGenerations(unittest.TestCase):
         warnings = self._generation_warnings(self._rows(self.NEW, self.NEW, self.OLD))
         self.assertEqual(len(warnings), 1)
         self.assertIn("2 feature generations pooled in one run", warnings[0])
-        self.assertIn("roi-calibrated-2026-09-18", warnings[0])
+        self.assertIn("roi-calibrated-2026-12-27", warnings[0])
         self.assertIn("roi-calibrated-2026-09-16", warnings[0])
         # Counted, so the reader can see whether it is a stray row or half the dataset.
         self.assertIn("(2)", warnings[0])
@@ -233,7 +233,7 @@ class FeatureGenerations(unittest.TestCase):
             for i, meta in enumerate(metas)
         ]
 
-    CAMEL_NEW = {"modelVersion": "roi-calibrated-2026-09-18", "inputSchemaVersion": "2026-06-30.visible-face-crop.v1"}
+    CAMEL_NEW = {"modelVersion": "roi-calibrated-2026-12-27", "inputSchemaVersion": "2026-06-30.visible-face-crop.v1"}
     CAMEL_OLD = {"modelVersion": "roi-calibrated-2026-09-16", "inputSchemaVersion": "2026-06-30.visible-face-crop.v1"}
 
     def test_calibrate_finds_the_versions_the_app_export_nests_under_meta(self):

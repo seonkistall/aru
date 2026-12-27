@@ -1,0 +1,44 @@
+import { getLang, t } from "@/lib/i18n/core";
+import { MEMORY_AXES, type Comparison, type MemoryAxis, type Verdict } from "@/lib/scan-memory";
+
+const LABEL: Record<MemoryAxis, string> = { oil: "유분", redness: "붉은기", texture: "모공/결" };
+const SAID: Record<Verdict, string> = {
+  up: "평소보다 많이 보여요",
+  down: "평소보다 적게 보여요",
+  same: "평소와 비슷해요",
+  unclear: "구분하기 어려워요",
+};
+
+const dates = (from: number, to: number) => new Intl.DateTimeFormat(getLang(), { month: "long", day: "numeric" }).formatRange(from, to);
+
+/** Today's photo against this person's own earlier ones, or why it was not compared. */
+export function UsualCheck({ usual }: { usual: Comparison }) {
+  const unclear = usual.state === "compared" && MEMORY_AXES.some((axis) => usual.axes[axis].verdict === "unclear");
+  return (
+    <section data-testid="usual-check" style={{ marginTop: 28 }}>
+      <h2 className="d3">{t("평소와 비교")}</h2>
+      <p className="body" style={{ marginTop: 6 }}>
+        {usual.state === "first"
+          ? t("오늘 찍은 사진이 기준이에요. 다른 날 비슷한 빛에서 찍으면 평소와 달라졌는지 알려드려요.")
+          : usual.state === "light"
+            ? t("지난 사진과 빛이나 거리가 달라서 비교하지 않았어요. 같은 자리에서 비슷한 거리로 찍으면 비교할 수 있어요.")
+            : t("{dates}에 비슷한 빛에서 찍은 사진과 비교했어요.", { dates: dates(usual.from, usual.to) })}
+      </p>
+      {usual.state === "compared" && (
+        <dl style={{ margin: "12px 0 0", borderTop: "1px solid var(--line)" }}>
+          {MEMORY_AXES.map((axis) => {
+            const { verdict } = usual.axes[axis];
+            return (
+              <div key={axis} style={{ display: "flex", justifyContent: "space-between", gap: 14, padding: "11px 0", borderBottom: "1px solid var(--line)", fontSize: 15, lineHeight: 1.5 }}>
+                <dt style={{ color: "var(--ink)" }}>{t(LABEL[axis])}</dt>
+                <dd style={{ margin: 0, fontWeight: verdict === "unclear" ? 400 : 700, color: verdict === "unclear" ? "var(--text-muted)" : "var(--ink)", textAlign: "end" }}>{t(SAID[verdict])}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
+      {unclear && <p className="small" style={{ marginTop: 10 }}>{t("사진마다 생기는 차이보다 큰 변화만 말해요.")}</p>}
+      <p className="small" style={{ marginTop: 10 }}>{t("시험 중인 ARU 자체 모델이 이 브라우저로 찍은 사진을 모두 한 사람으로 보고 비교해요. 비교에는 사진에서 읽은 숫자만 써요.")}</p>
+    </section>
+  );
+}

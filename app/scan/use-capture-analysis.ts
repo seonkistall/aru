@@ -11,6 +11,9 @@ import { shouldKeepLearningCrop } from "@/lib/ml-collection";
 import { getCurrentPilotSession } from "@/lib/pilot";
 import { faceBox } from "@/lib/scan-geometry";
 import { pushScanHistory } from "@/lib/scan-history";
+import { compareWithUsual, getScanMemory, rememberScan, type Comparison } from "@/lib/scan-memory";
+import { loadScanModel, readScan, scanInputs } from "@/lib/scan-model";
+import type { ScanModelWeights } from "@/lib/scan-model/model";
 import {
   analyzeSkinBurst,
   classifyVisibleAttributes,
@@ -62,7 +65,18 @@ type UseCaptureAnalysisOptions = {
   setCropDataUrl: Dispatch<SetStateAction<string | null>>;
   setCaptureMeta: Dispatch<SetStateAction<SampleMeta | null>>;
   setReads: Dispatch<SetStateAction<SkinReads | null>>;
+  setUsual: Dispatch<SetStateAction<Comparison | null>>;
 };
+
+/** Keeps this photo's numbers on the device and holds them against the ones before. Null
+ *  when nothing could be kept, the model did not arrive, or it could not read this photo. */
+function keepAndCompare(model: ScanModelWeights | null, inputs: ReturnType<typeof scanInputs>): Comparison | null {
+  const ts = Date.now();
+  if (!inputs || !rememberScan({ ts, ...inputs }) || !model) return null;
+  // Up to now: a photo taken while the phone's clock ran ahead is not the latest one.
+  const log = getScanMemory().filter((entry) => entry.ts <= ts).flatMap((entry) => readScan(model, entry) ?? []);
+  return log.at(-1)?.ts === ts ? compareWithUsual(log, model) : null;
+}
 
 export function useCaptureAnalysis({
   videoRef,
@@ -86,6 +100,7 @@ export function useCaptureAnalysis({
   setCropDataUrl,
   setCaptureMeta,
   setReads,
+  setUsual,
 }: UseCaptureAnalysisOptions) {
   const captureLockRef = useRef(false);
   const captureRunRef = useRef(0);
@@ -115,7 +130,14 @@ export function useCaptureAnalysis({
     setAnalysisStep(0);
     setErr("");
     setCropDataUrl(null);
+    setUsual(null);
     recordFunnelEvent("scan_started", { mode: captureMode });
+    // Fetched beside the analysis and never waited for: a slow line costs the comparison,
+    // not the reading.
+    let ownModel: ScanModelWeights | null = null;
+    void loadScanModel().then((model) => {
+      ownModel = model;
+    });
 
     let stepStartedAt = performance.now();
     const advanceStep = async (step: number) => {
@@ -256,6 +278,7 @@ export function useCaptureAnalysis({
         if (cancelled()) return;
       }
 
+      const inputs = scanInputs(burstFrames);
       setCaptureMeta({
         schemaVersion: "2026-06-29.label.v2",
         participantId: session?.participantId,
@@ -279,6 +302,8 @@ export function useCaptureAnalysis({
         analysisConfidence: final.confidence,
         retakeRecommended: final.retakeRecommended,
         burst: final.burst,
+        // They describe a face, so they go with a label only where its picture may.
+        scanInputs: cropAllowed ? inputs : undefined,
         initialPrediction: predictionSnapshot(out),
         finalPrediction: predictionSnapshot(final),
       });
@@ -312,6 +337,7 @@ export function useCaptureAnalysis({
         confidence: final.confidence,
         ts: Date.now(),
       });
+      setUsual(final.retakeRecommended ? null : keepAndCompare(ownModel, inputs));
       setReads(final);
       stopCamera();
       setPhase("result");
@@ -343,6 +369,7 @@ export function useCaptureAnalysis({
     setErr,
     setPhase,
     setReads,
+    setUsual,
     stopCamera,
     videoRef,
   ]);

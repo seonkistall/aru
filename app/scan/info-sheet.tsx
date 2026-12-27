@@ -9,7 +9,7 @@ function CaptureTips() {
   return (
     <>
       <h2 className="d3">{t("촬영 팁")}</h2>
-      <p className="body" style={{ marginTop: 6 }}>{t("창가의 부드러운 빛, 정면 얼굴, 닦은 렌즈, 강한 반사 없는 상태가 가장 좋아요.")}</p>
+      <p className="body" style={{ marginTop: 6 }}>{t("앞에서 드는 부드러운 빛, 정면 얼굴, 닦은 렌즈, 강한 반사 없는 상태가 가장 좋아요.")}</p>
     </>
   );
 }
@@ -17,11 +17,12 @@ function CaptureTips() {
 function PrivacyNotice({ staffMode }: { staffMode: boolean }) {
   return (
     <div style={{ marginTop: 26, fontSize: 15.5, lineHeight: 1.6, color: "var(--ink-soft)" }}>
-      <h2 className="d3">{t("사진은 기기에서 먼저 확인해요. 전송과 저장은 선택한 경우에만 진행됩니다.")}</h2>
+      <h2 className="d3">{t("사진은 기기에서 먼저 확인해요. 사진 전송과 저장은 선택한 경우에만 진행됩니다.")}</h2>
       {/* `padding-inline-start`, not `paddingLeft`: the indent has to sit at the
           reading start, and under `dir=rtl` that is the right-hand side. */}
       <ul style={{ listStyle: "disc", margin: "10px 0 0", paddingInlineStart: 18 }}>
         <li>{t("기본 촬영은 이 기기에서 처리해요.")}</li>
+        <li>{t("사진에서 읽은 숫자는 다음 촬영과 비교하려고 이 브라우저에 남겨요.")}</li>
         <li>{t("더 자세한 분석을 원할 때만 외부 AI 사용을 선택할 수 있어요.")}</li>
         <li>{t("연구용 저장은 파일럿 참여자에게만 별도로 안내해요.")}</li>
       </ul>

@@ -5,6 +5,8 @@ export const DEVICE_DATA_KEY = {
   language: "aru.lang",
   lastResult: "aru_last_result",
   scanHistory: "aru_scan_history_v1",
+  // The scan model's numbers for each usable photo, for comparing with the next one. No photo.
+  scanMemory: "aru_scan_memory_v1",
   consentEvents: "gyeol_consent_events_v1",
   cropSamples: "gyeol_crop_samples_v1",
   funnelEvents: "aru_funnel_events_v1",
@@ -62,6 +64,7 @@ export const DEVICE_DATA_KEYS = [
   { key: DEVICE_DATA_KEY.language, area: "local", group: "preferences" },
   { key: DEVICE_DATA_KEY.lastResult, area: "local", group: "scan" },
   { key: DEVICE_DATA_KEY.scanHistory, area: "local", group: "scan" },
+  { key: DEVICE_DATA_KEY.scanMemory, area: "local", group: "scan" },
   { key: DEVICE_DATA_KEY.consentEvents, area: "local", group: "research" },
   { key: DEVICE_DATA_KEY.cropSamples, area: "local", group: "research" },
   { key: DEVICE_DATA_KEY.funnelEvents, area: "local", group: "analytics" },

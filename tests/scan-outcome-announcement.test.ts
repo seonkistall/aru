@@ -175,7 +175,7 @@ describe("the announcement region (source contract)", () => {
     const block = page.slice(start, page.indexOf("return (\n    <main", start));
     const literals = [...block.matchAll(/\bt\("([^"]+)"\)/g)].map((m) => m[1]);
     expect(literals.length).toBeGreaterThan(0);
-    const shown = jsx + read("app/scan/scanning.tsx");
+    const shown = jsx + read("app/scan/scanning.tsx") + read("app/scan/feedback.tsx");
     for (const literal of literals) expect(shown, `"${literal}" is not shown anywhere on /scan`).toContain(`t("${literal}")`);
     expect(block).toContain("t(reads.headline)");
     expect(read("app/scan/result-card.tsx")).toContain("{t(reads.headline)}");

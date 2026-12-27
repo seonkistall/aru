@@ -707,6 +707,42 @@ Ticked `[x]` and moved here; the section each was under is kept.
 
 ### Next
 
+- [x] [AI] ~~The pores axis reads the brightness gap between the two cheeks as texture~~ — closed
+  2026-12-27 (cycle 128). `lib/skin.ts` pools each cheek's own texture, as the candidate fix below
+  says, and the feature version moved to `roi-calibrated-2026-12-27` in both places. Smooth
+  skin now reads 결 매끈 with one cheek 1.6 times as bright as the other. It does not make the
+  number a reading of texture: on rendered faces its rank agreement with the true texture is
+  0.07 (`docs/scan-model.md`), and nearly everything now reads 결 매끈. That half stays open as
+  "the pores cut points need real faces" in the backlog. `tests/side-light-texture.test.ts`.
+  Original:
+
+  > - [ ] **2026-10-14 — the pores axis reads the brightness gap between the two cheeks as
+  >   texture (cycle 114 hunt, survived its skeptic, NOT fixed).** `extractRawFeatures`
+  >   (`lib/skin.ts`) sets `cov = cheeks.texture / cheekL`, and `cheeks` is ONE
+  >   `sampleRegion` over the union of `LEFT_CHEEK` and `RIGHT_CHEEK`, so `texture` is the
+  >   standard deviation across both sides of the face. Light from one side makes the cheek
+  >   means differ, and that difference enters the variance as if it were pore texture.
+  >   Both reproductions are synthetic and passed every capture gate with all four signals
+  >   `ok` and `retakeRecommended=false`. The finder's probe (smooth skin, linear left-right
+  >   falloff, analysis at 720x960): cheek ratio **1.00** gave `cov` **0.0229**, level 0;
+  >   **1.24** gave **0.0995**, level 1; **1.39** gave **0.1514**, level 2 (결 뚜렷, headline
+  >   "볼 쪽 피부결이 또렷하게 보여요"). Each cheek's own texture stayed **3.14–5.30** while the
+  >   union's rose **3.18 → 28.27**; pooling per cheek instead gave **0.0228 → 0.0355**. The
+  >   skeptic's independent probe (Lambertian cylinder, one light θ off axis plus 35% fill)
+  >   reached level 2 at θ=20° (ratio **1.41**, `cov` **0.1550**). A level that passes
+  >   `shouldApplyScan` changes the picks, is saved to history, and becomes the default label
+  >   in the feedback sample.
+  >   **Why it is filed, not fixed:** the fix changes what a published axis means. It needs
+  >   `VISIBLE_MODEL_CONTRACT.fallbackVersion` and the manifest's `fallbackVersion` bumped
+  >   (status and `promotionGate` untouched), and the 0.085 / 0.14 cut points were set
+  >   against the union on purpose: "Oil, redness and pores keep reading the unions, so
+  >   their calibrated thresholds are untouched" (the comment above `FOREHEAD`). No real selfie
+  >   has been measured for how often the cheek ratio reaches 1.2. The cheapest next step is
+  >   measurement, not code: the per-cheek and union `cov` side by side on the pilot crops
+  >   once there are any, or on a handful of owner selfies under window light. Candidate fix
+  >   when that says so: `cov = sqrt((L.texture² + R.texture²) / 2) / cheekL` when both
+  >   cheeks have at least 40 samples, the union otherwise.
+
 - [x] [AI] ~~`ml/calibrate.py` still has no feature-generation handling~~ — closed 2026-09-22
   (cycle 27), the remaining half of the pooling item cycle 26 opened. The two clauses cycle 26
   wrote were lifted out of `subgroups.coverage_warnings` into `subgroups.generation_warnings(counts,
@@ -16173,3 +16209,73 @@ pre-existing warnings, `tsc --noEmit` 13 errors, `npm run smoke` green.
   free`. Only docs changed after it, and vitest was rerun on the result.
   Rotation: the cycle 121 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 120.
+
+- 2026-12-27 (cycle 125) — **The crop expiry job the cycle 122 item asks for is written
+  and tested, and left unmerged as a draft pull request for the owner: it removes Storage
+  objects in production, so it lands only with the owner's approval. And an e2e spec that
+  main itself now fails was fixed: a timing race the Next.js 16.4.6 upgrade tipped, not a
+  product fault. No owner reply has arrived to the question cycles 123 and 124 asked about
+  the expiry job.**
+
+  The draft (branch `autopilot/2026-12-27-0040-crop-expiry`):
+  `app/api/crops/expire/route.ts` removes the Storage object, the face image, of every
+  crop past `retention_until` that is not already deleted, then sets `deleted_at`, and
+  `exclude_reason = 'retention_expired'` where no reason was set before (an operator's
+  earlier exclusion keeps its own); `/api/sync` reads those marks. A row with no
+  `retention_until` is judged by its capture time plus the same retention days, read
+  through one helper `/api/sync` now shares (`lib/server/crop-retention.ts`, behaviour
+  unchanged there). A row whose image could not be removed is left for the next run, and
+  every request is refused until `CRON_SECRET` is set. It removes the image only: the
+  `crop_samples` row, with its features, labels, participant and session ids and metadata,
+  stays, marked deleted; whether `/privacy`'s "research data" needs those cleared too is
+  the owner's question, written in the pull request. `tests/crops-expire.test.ts` drives
+  it against a query-builder fake that applies each filter as Postgres would, answers only
+  for `crop_samples` and returns only the selected columns: 8 tests, and each of five
+  guard mutations fails them. The Vercel Cron entry that would schedule it was not added:
+  this session's safety check refused the edit that schedules a production deletion job,
+  so scheduling it is the owner's step too, one line in `vercel.json`, written out in the
+  pull request with the runbook text that goes with it.
+
+  The spec: `tests/e2e/lang-chunk-tap-hold.regression-30.spec.ts` ("is refused while the
+  ja dictionary is in flight") failed in this cycle's smoke, then 3 of 3 alone, and 2 of 2
+  in a clean worktree of `4e006e2` without this cycle's files, although cycles 123 and
+  124's smoke had passed it on the same source. A timeline on that clean build showed the
+  product doing the right thing: `body` turned `inert` with `lang` still `en` at 119 ms
+  and let go at 3124 ms when the delayed ja chunk landed. `lib/i18n.tsx` starts the ja
+  import when the module is first evaluated, and the chunk's `<script>` delays `load`
+  whenever it is inserted before `load` fires; on this build that race lost every time
+  (chunk requested at 119 ms, released at 3120 ms, goto back at 3160 ms), so `page.goto`'s
+  default wait for `load` returned after the hold had lifted and the poll started too
+  late. The spec now returns at `domcontentloaded`, the failed-load test beside it waits
+  for the aborted fetch itself instead of counting on `load`, and the file passed 15 of 15
+  in three repeats.
+
+  A review (two lenses) of the route and the spec fix found no blocker, **2** should-fix
+  items and **8** nits; taken: rows with no retention date were never expired; the route's
+  comment said it made the 180-day promise true when it removes only the image; an
+  operator's exclude reason was overwritten; `expired` counted rows the update had not
+  marked; the error messages reached no log; the fake ignored the table and the selected
+  columns and never exercised a failed update, a one-bucket failure or the run cap; the
+  spec comment blamed Next rather than the app's own module-level import; and the
+  failed-load test had the same race the other way round. Not taken: a group that keeps
+  failing still stops the run (it is logged now), the runbook text is in the pull request
+  rather than the file, because it was part of the refused change, and a stricter check
+  that the tap is refused during the hold, which would widen the spec beyond the race.
+
+  *Gates:* on `4e006e2` before any change: vitest `156 passed (156) / 1302 passed (1302)`.
+  On the tree holding both the draft's code and this cycle's merged changes: `npm run
+  smoke` gives `Test Files 157 passed (157) / Tests 1310 passed (1310)`, **369 passed
+  (7.0m)**, `Ran 176 tests` **OK** and **Smoke test passed.** tsc gives **0**. eslint
+  gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in 3100–3109 refused a curl
+  connection before the run, and smoke printed `ok port 3102 free` and `ok port 3104
+  free`. The merged branch holds this entry and the spec fix; the draft branch adds the
+  route, its tests and the shared helper on top. Only docs changed after the run, and
+  vitest was rerun on the result.
+  *Addendum, same day:* the owner approved the merge, so PR #157 lands with its cron line
+  (`/api/crops/expire`, daily at 09:20 UTC), the runbook paragraph and the README env row.
+  It still removes the image only and keeps the row, as reviewed. Smoke on that tree gives
+  `Test Files 157 passed (157) / Tests 1310 passed (1310)`, **369 passed (9.7m)**, `Ran
+  176 tests` **OK** and **Smoke test passed.**
+
+  Rotation: the cycle 122 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 121.

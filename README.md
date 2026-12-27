@@ -163,8 +163,8 @@ result when they were already answered`
 1. Entering `/scan`, the user first confirms the camera's purpose and the
    storage/transmission choices.
 2. Face landmarks from the front camera align the T-zone and both cheek ROIs.
-3. Continuous quality ticks grade face size, centering, frontal angle,
-   brightness, steadiness and skin-ROI state.
+3. Continuous quality ticks grade face size, centering, brightness, glare,
+   steadiness and skin-ROI state. Head angle and the direction of the light are not checked.
 4. Auto-capture starts its countdown only after two consecutive passing ticks
    and cancels if conditions drift.
 5. Right after capture the frame is re-validated at original resolution, and
@@ -210,8 +210,9 @@ offline evaluation`
 - `/pilot`, `/ops` and `/eval` return 404 in production by default.
 - Pilot scope requires an exact match of both participant and session.
 - There is no fallback that treats ordinary user consent as pilot consent.
-- Model promotion is never automated; a human reviews the defined data and
-  fairness gates.
+- Promotion of a model to the published levels is never automated; a human reviews
+  the defined data and fairness gates. (The comparison model in `lib/scan-model` is
+  replaced by its own loop when a better one wins.)
 
 ### 4. Reminder journey
 
@@ -343,8 +344,8 @@ visible".
 1. `getUserMedia` requests the 1080×1440 front camera first, retrying with a
    720×960 profile on failure.
 2. MediaPipe FaceLandmarker runs in VIDEO mode on a 650ms cycle.
-3. Face size, centering and frontal angle are computed together with the
-   T-zone and both cheek ROIs.
+3. Face size and centering are computed together with the T-zone and both
+   cheek ROIs.
 4. Exposure that is too dark or too bright, glare, shake, ROI occlusion and
    the count of valid samples are checked.
 5. Auto-capture requires two consecutive passing ticks before entering the
@@ -364,6 +365,30 @@ visible".
     confidence. The user-facing confidence label reports how far the three
     readings sit from their cut points; capture quality is shown separately, as a
     per-signal checklist.
+
+### Compared with your usual
+
+Under the result, "평소와 비교" says whether today's skin differs from that person's own
+earlier photos: more, less, the same, or cannot tell. It is the only place ARU's own scan
+model speaks, and it is on trial.
+
+- `lib/scan-model/` boils a photo down to 53 numbers and reads oil, redness and texture from
+  them as one weighted sum, in plain TypeScript on the device, with no download beyond its
+  weights file. Networks with hidden layers were taught on the same faces and did no better.
+- It was taught on rendered faces whose skin is known, because ARU owns no labelled photos.
+  It therefore does **not** replace the published levels: those stay on the formula in
+  `lib/skin.ts` until the gate in `public/models/visible-attributes/manifest.json` is met.
+- `lib/scan-memory.ts` keeps those 53 numbers for up to 200 scans in this browser, never a photo.
+  It learns how much one person's own photos vary and only reports a change larger than
+  that. A photo in light unlike every earlier one is not compared, and the card says so.
+- `npm run scan-model:improve` is one round of the model improving itself: draw new faces,
+  teach a challenger, judge both on people neither has met, keep the better one, and add a
+  line to `ml/scan-model/history.jsonl`. More faces of the same kind do not help, so a round
+  tests something new: an input, a kind of face or light, or answers from real people.
+
+What was measured, and what was not, is in [docs/scan-model.md](docs/scan-model.md).
+
+### Who does what
 
 Camera orchestration is split so no single page owns every responsibility:
 
@@ -419,6 +444,7 @@ background/resume behaviour.
 |---|---|---|---|---|
 | Current scan/survey state | Browser session/local | Restore the recommendation flow | User can delete everything | No transmission by default. Picks and their reasons are computed in the browser |
 | Recent results, usage starts, check-ins | `localStorage` | Return visits and routine tracking | Removed via the registered device-data deletion path | No transmission by default |
+| Scan-model readings (numbers, no photo) | `localStorage` | "평소와 비교" on the next scan | Last 200 scans, removed with the person's result or with full deletion | Never sent. A label saved with research consent holds its own copy (`scanInputs`), which leaves the device only in the JSONL file an operator exports |
 | Anonymous funnel events | `localStorage` | Product funnel diagnostics | Max 1,000 entries, included in full deletion | No transmission by default. When synced or flushed, readable on `/ops` as per-source aggregate counts only — the read never selects `visitor_id` |
 | Training skin crops | Local and private Storage | Consented pilot calibration | 180-day default; deleted/excluded on expiry or withdrawal | `learning_crop` consent + exact pilot scope |
 | Skin crops for AI analysis | Processing memory and the chosen provider | Optional cross-checking | Never stored permanently by ARU | `ai_analysis` consent |
@@ -675,6 +701,7 @@ lib/
 ├─ server/                    request guards, input validation, internal access, unsubscribe tokens, cron auth
 ├─ i18n/                      Korean-canonical ids + EN/JA/ZH/AR translations
 ├─ consent/crops/device-data  consent, retention and device-data contracts
+├─ scan-model/ scan-memory    ARU's own scan model and its on-device memory
 ├─ texture-type/texture-copy  the eight types and their words
 ├─ share-type/skin-log        the shared shelf and the weekly log
 └─ recommend/commerce/funnel  recommendation, retailer and funnel domain logic
@@ -739,6 +766,7 @@ delivery activate only when their server environment variables exist.
 | `npm run lint` | ESLint |
 | `npm run build` | Next.js production build |
 | `npm run smoke` | lint, unit, mobile browser, build, ML compile and core route/auth checks in one run |
+| `npm run scan-model:improve` | One round of the scan model improving itself (`-- --dry-run` changes no file) |
 | `npm run supabase:check` | Production Supabase privilege and Storage audit |
 | `npm run android:check` | TWA package/origin/API/permission/version/toolchain/secret audit |
 | `npm run assets:mediapipe` | Copy MediaPipe same-origin assets |
@@ -1199,6 +1227,7 @@ Confirm the model/WASM/JS under `public/vendor/mediapipe/` return same-origin
 - [ML camera upgrade plan](docs/ml-camera-upgrade-plan.md)
 - [ML inference architecture](docs/ml-inference-architecture.md)
 - [Pilot ML loop](docs/pilot-ml-loop.md) — consented pilot collection and evaluation
+- [Scan model](docs/scan-model.md) — ARU's own model: what it is for, what was measured, how it improves itself
 - [Golden set](docs/golden-set.md) — camera-reading regression protocol
 - [iPhone Safari camera QA](docs/qa/2026-07-20-ios-safari-camera.md) — WebKit lifecycle regressions and the remaining physical gate
 - [Worker offload](docs/worker-offload.md) — browser worker separation plan

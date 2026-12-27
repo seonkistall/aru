@@ -58,7 +58,7 @@ export default function Home() {
 
         <section style={section}>
           <h2 className="d2">{t("카메라 촬영은 선택이에요")}</h2>
-          <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 맞추면 조명과 각도를 확인한 뒤 촬영해요. 유분, 붉은기, 결을 기기 안에서 읽고, 나중에 다시 찍어 비교할 수 있어요.")}</p>
+          <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 맞추면 밝기와 얼굴 위치를 확인한 뒤 촬영해요. 유분, 붉은기, 결을 기기 안에서 읽고, 나중에 다시 찍어 비교할 수 있어요.")}</p>
           <p className="small" style={{ marginTop: 8 }}>{t("사진은 기기에서 확인하고, 동의 없이 저장하지 않아요.")}</p>
           <Link href="/scan" className="btn btn-line" style={{ marginTop: 18 }}>{t("카메라로 피부 보기")}</Link>
         </section>

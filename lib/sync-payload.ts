@@ -1,7 +1,7 @@
 import { getConsentEvents, type ConsentEvent } from "./consent";
 import { getCropSamples, type CropSample } from "./crops";
 import { getFunnelEvents, type FunnelEvent } from "./funnel";
-import { getLabels, type LabeledSample } from "./labels";
+import { getLabels, type LabeledSample, type SampleMeta } from "./labels";
 import { getPilotNotes, type PilotNote } from "./pilot";
 
 export type SyncLabel = LabeledSample & { id: string };
@@ -52,9 +52,14 @@ export type SyncResult = {
   errors: string[];
 };
 
+/** The numbers read from a face stay on the device (/privacy, "기본 촬영"). They leave it only
+ *  in the JSONL file an operator exports. The server deletes no label, so what goes there stays. */
+const withoutFaceNumbers = <T extends { meta?: SampleMeta }>(sample: T): T =>
+  sample.meta?.scanInputs ? { ...sample, meta: { ...sample.meta, scanInputs: undefined } } : sample;
+
 export function buildLocalSyncPayload(): GyeolSyncPayload {
   const labels = getLabels().map((sample, index) => ({
-    ...sample,
+    ...withoutFaceNumbers(sample),
     id: sample.id ?? `legacy-label-${sample.ts}-${index}`,
   }));
 
@@ -63,7 +68,7 @@ export function buildLocalSyncPayload(): GyeolSyncPayload {
     clientGeneratedAt: Date.now(),
     source: "ops-local",
     labels,
-    cropSamples: getCropSamples(),
+    cropSamples: getCropSamples().map(withoutFaceNumbers),
     pilotNotes: getPilotNotes(),
     consentEvents: getConsentEvents(),
     funnelEvents: getFunnelEvents(),
