@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import robots from "../app/robots";
 import sitemap from "../app/sitemap";
+import { allTypePages, typeAlternates } from "@/lib/type-pages";
+import { typePath } from "@/lib/share-type";
 import { SEO_ROUTES, SITE_URL, absoluteUrl, seoMetadata, seoRoute } from "../lib/seo";
 import { EN } from "../lib/i18n/en";
 import { efficacyClean } from "../lib/recommend";
@@ -18,7 +20,7 @@ import { efficacyClean } from "../lib/recommend";
  */
 
 const INDEXABLE = ["/", "/scan", "/survey", "/privacy", "/guide/serum-for-combination-skin", "/guide/toner-for-oily-skin"];
-const NOINDEX = ["/report", "/care", "/checkin", "/studio", "/unsubscribe", "/ops", "/pilot", "/eval"];
+const NOINDEX = ["/report", "/care", "/log", "/checkin", "/studio", "/unsubscribe", "/ops", "/pilot", "/eval"];
 
 /**
  * `efficacyClean`'s list is Korean, and every string in `SEO_ROUTES` is English,
@@ -166,14 +168,27 @@ describe("robots.txt", () => {
 describe("sitemap.xml", () => {
   const entries = sitemap();
 
-  it("lists exactly the indexable routes, as absolute URLs on the shipped origin", () => {
-    expect(entries.map((e) => e.url)).toEqual(INDEXABLE.map(absoluteUrl));
+  it("lists exactly the indexable routes and the forty type pages, as absolute URLs on the shipped origin", () => {
+    const types = allTypePages().map(({ lang, key }) => absoluteUrl(typePath(lang, key)));
+    expect(types).toHaveLength(40);
+    expect(entries.map((e) => e.url)).toEqual([...INDEXABLE.map(absoluteUrl), ...types]);
     for (const e of entries) expect(e.url.startsWith("https://")).toBe(true);
   });
 
   it("lists nothing that carries a noindex tag", () => {
     const urls = new Set(entries.map((e) => e.url));
     for (const path of NOINDEX) expect(urls.has(absoluteUrl(path))).toBe(false);
+  });
+
+  // A search engine drops a language set whose pages do not all name each other.
+  it("gives every type page the same full set of languages as its siblings", () => {
+    for (const { lang, key } of allTypePages()) {
+      const entry = entries.find((e) => e.url === absoluteUrl(typePath(lang, key)));
+      const languages = entry?.alternates?.languages as Record<string, string>;
+      expect(Object.keys(languages).sort()).toEqual(["ar", "en", "ja", "ko", "x-default", "zh-Hans"]);
+      expect(Object.values(languages)).toContain(entry?.url);
+      for (const [tag, path] of Object.entries(typeAlternates(key))) expect(languages[tag]).toBe(absoluteUrl(path));
+    }
   });
 
   /** A stamp nothing in the repository knows is a fabricated number. */
@@ -206,7 +221,7 @@ describe("per-route metadata", () => {
     for (const route of SEO_ROUTES) {
       const meta = seoMetadata(route.path);
       expect(meta.openGraph?.images).toEqual([
-        { url: "/og.png", width: 1200, height: 630, alt: "ARU: Find skincare that fits you, in just 30 seconds." },
+        { url: "/og.png", width: 1200, height: 630, alt: "ARU: What texture is your skin?" },
       ]);
       expect(meta.twitter?.images).toEqual(["/og.png"]);
       expect(meta.openGraph?.title).toBe(route.title);
@@ -214,15 +229,14 @@ describe("per-route metadata", () => {
   });
 
   /**
-   * The image's text alternative named a skin report, and og.png is the wordmark over
-   * the home hero line with no report on it; platforms that pass og:image:alt on read
-   * that to a screen-reader user for every shared link. The alt is pinned to the same
-   * hero strings the home page renders, so the two cannot drift apart unnoticed.
-   * Found by the cycle 117 bug hunt.
+   * The image's text alternative once named a skin report that og.png did not show;
+   * platforms that pass og:image:alt on read that to a screen-reader user for every
+   * shared link. The alt is pinned to the heading the home page renders and
+   * scripts/brand/render.mjs draws, so they cannot drift apart unnoticed.
    */
   it("describes the preview image with the words the image shows", () => {
     const [image] = (seoMetadata("/").openGraph?.images ?? []) as { alt?: string }[];
-    expect(image.alt).toBe(`ARU: ${EN["나에게 맞는 화장품 찾기,"]} ${EN["30초면 충분해요."]}`);
+    expect(image.alt).toBe(`ARU: ${EN["내 피부는 어떤 제형일까?"]}`);
     expect(image.alt).not.toMatch(/report/i);
   });
 

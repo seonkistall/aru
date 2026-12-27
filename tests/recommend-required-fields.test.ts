@@ -12,7 +12,7 @@ import type { Avoid, Category, Concern, SkinType } from "@/lib/skus";
  *   budget    changes `recommend().picks` in 120 of 320 combinations
  *   skin type changes them in 184 of 320
  *   category  changes them in 200 of 200
- * (`concerns`, which is optional, changes them in 206 of 400 — measured for scale.)
+ * (`concerns`, which is optional, changes them in 231 of 400 — measured for scale.)
  *
  * The counts are asserted exactly, not as "greater than zero", because that is the claim
  * the decision rests on: if a catalogue change made budget inert, the count moves and this
@@ -61,20 +61,20 @@ function sweep(vary: "budget" | "type" | "category" | "concerns"): { moved: numb
 }
 
 describe("every required survey field moves the picks", () => {
-  it("budget changes the picks in 120 of 320 combinations", () => {
-    expect(sweep("budget")).toEqual({ moved: 120, total: 320 });
+  it("budget changes the picks in 112 of 320 combinations", () => {
+    expect(sweep("budget")).toEqual({ moved: 112, total: 320 });
   });
 
-  it("skin type changes the picks in 184 of 320 combinations", () => {
-    expect(sweep("type")).toEqual({ moved: 184, total: 320 });
+  it("skin type changes the picks in 188 of 320 combinations", () => {
+    expect(sweep("type")).toEqual({ moved: 188, total: 320 });
   });
 
   it("category changes the picks in 200 of 200 combinations", () => {
     expect(sweep("category")).toEqual({ moved: 200, total: 200 });
   });
 
-  it("the optional concerns field changes them in 206 of 400, for scale", () => {
-    expect(sweep("concerns")).toEqual({ moved: 206, total: 400 });
+  it("the optional concerns field changes them in 231 of 400, for scale", () => {
+    expect(sweep("concerns")).toEqual({ moved: 231, total: 400 });
   });
 
   it("none of the three required fields is inert", () => {

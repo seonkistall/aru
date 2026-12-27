@@ -6,24 +6,28 @@ const recoveryCopy = {
     title: "카메라가 잠시 멈췄어요.",
     description: "계속하려면 카메라를 다시 켜주세요.",
     restart: "카메라 다시 켜기",
+    withoutCamera: "카메라 없이 질문 5개로 시작하기",
   },
   en: {
     start: "Check my skin with the camera",
     title: "The camera paused for a moment.",
     description: "Turn it back on when you're ready to continue.",
     restart: "Turn camera back on",
+    withoutCamera: "Answer 5 questions instead",
   },
   ja: {
     start: "カメラで肌をチェックする",
     title: "カメラが一時停止しました。",
     description: "続けるには、もう一度カメラをオンにしてください。",
     restart: "カメラをもう一度オンにする",
+    withoutCamera: "カメラなしで、5つの質問から始める",
   },
   zh: {
-    start: "用相机查看肌肤",
-    title: "摄像头暂时停用了。",
-    description: "想继续的话，请重新打开摄像头。",
-    restart: "重新打开摄像头",
+    start: "打开相机看看皮肤",
+    title: "相机暂停了。",
+    description: "想继续的话，请重新打开相机。",
+    restart: "重新打开相机",
+    withoutCamera: "不用相机，从5个问题开始",
   },
 } as const;
 
@@ -126,15 +130,7 @@ for (const [lang, copy] of Object.entries(recoveryCopy)) {
     const restart = page.getByRole("button", { name: copy.restart });
     await expect(restart).toBeVisible();
     const restartBox = await restart.boundingBox();
-    const fallbackBox = await page.getByRole("link", {
-      name: lang === "ko"
-        ? "카메라 없이 설문으로 시작하기"
-        : lang === "en"
-          ? "Start with the questionnaire"
-          : lang === "ja"
-            ? "カメラを使わず、質問から始める"
-            : "不用相机，从问卷开始",
-    }).boundingBox();
+    const fallbackBox = await page.getByRole("link", { name: copy.withoutCamera }).boundingBox();
     expect(restartBox?.height).toBeGreaterThanOrEqual(44);
     expect(fallbackBox?.y).toBeGreaterThanOrEqual((restartBox?.y ?? 0) + (restartBox?.height ?? 0) + 8);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(

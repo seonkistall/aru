@@ -102,8 +102,8 @@ replace this run with desktop emulation or the synthetic-camera evidence above.
 
 - Confirm the result screen appears after capture.
 - Confirm debug signals are hidden for normal users and visible with `/scan?staff=1`.
-- Confirm `추천 받기` saves scan confidence/source/retake data and opens `/survey`.
-- Confirm low-confidence scans show `설문으로 이어가기` and keep recommendation weight on survey answers.
+- Confirm the result button saves scan confidence/source/retake data and opens `/survey`.
+- Confirm low-confidence scans show `질문 5개에 답하고 결과 보기` and keep recommendation weight on survey answers.
 - Confirm result copy says reference/cosmetic guidance, not diagnosis.
 - Open `/scan?debug=1` and record requested camera profile, actual video size,
   track settings, and AI/learning/model crop sizes. If actual video size is
@@ -185,24 +185,13 @@ replace this run with desktop emulation or the synthetic-camera evidence above.
   (regression check for the dead-black-camera fix).
 - Toggling auto-capture off stops the countdown and never fires automatically.
 
-## v0.3 xiaohei skin (real-device checks)
+## December 2026 redesign (real-device checks)
 
-- Home: hand-drawn CTA border wobbles (SVG filter) and Nanum Pen headings render on
-  both iOS Safari and Android Chrome (filter url(#sketch) support).
-- Countdown numerals are legible over bright and dark camera scenes.
-- Quality chips show green checks (not red) when passing; guide oval color steps
-  red -> orange -> green as conditions improve.
-- Report/care pages: 小黑 accents do not overlap text at 360px-width devices.
-- Fonts: body text renders as Pretendard (self-hosted); no FOUT flash longer than ~1s
-  on first load over 4G.
-# Production release device matrix
+None of these has been checked on a physical phone yet.
 
-Automated camera lifecycle tests do not replace real-device evidence. Do not mark a row passed without recording the physical device, OS/browser version, date, and `/scan?debug=1` output.
-
-| Device class | Required browser | Status | Evidence |
-|---|---|---|---|
-| iPhone current | Safari | PENDING DEVICE VERIFICATION | WebKit 26.5 lifecycle automation PASS; still needs device, iOS/Safari, permission UI, video/track/crop sizes, lens capture result |
-| iPhone previous major | Safari | PENDING DEVICE VERIFICATION | WebKit 26.5 lifecycle automation PASS; still needs previous-major physical Safari permission, rotation, background/resume and capture result |
-| Samsung Galaxy current | Chrome | BASELINE PASS — ROI RETEST REQUIRED | Galaxy S25 Edge; Android 16; One UI 8.5; permission, front camera, mirroring, prior quality gate, capture, and retake passed on 2026-07-16. New skin-ROI gate still requires post-deploy physical verification. |
-| Low/mid Android | Chrome | PENDING DEVICE VERIFICATION | Device, Android, gate latency, capture result |
-| Desktop webcam | Chrome or Edge | PENDING DEVICE VERIFICATION | Camera, OS/browser, fallback/capture result |
+- The capture button stays reachable above the browser bars on iOS Safari and Android
+  Chrome, and the frame, status line and six checks fit above it on a small phone.
+- Zone labels, countdown numerals and the status chip read clearly over bright and dark scenes.
+- Checks that pass show a mark as well as a colour.
+- `/studio`: sharing and saving the image on an iPhone keeps the texture in the picture.
+- The tab bar and sticky buttons clear the home indicator.

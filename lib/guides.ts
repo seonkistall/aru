@@ -229,7 +229,7 @@ const SEEDS: GuideSeed[] = [
     h1: "Serums for combination skin",
     lede: (rows) => [
       "Combination skin is shiny in some zones and tight in others on the same day, so one serum is being asked to sit comfortably on both.",
-      `ARU's catalogue lists ${spelled(rows.length)} serums for combination skin. This page says what each one is listed for and which ingredient roles it carries, so you can see why a pick is a pick before you take a photo of anything.`,
+      `ARU's catalogue lists ${spelled(rows.length)} serums for combination skin. This page says what each one is listed for and which ingredient roles it carries, so you can see why a pick is a pick before you answer a single question.`,
     ],
     otherSlug: "toner-for-oily-skin",
     otherLabel: "Toners for oily skin",
@@ -292,7 +292,7 @@ function buildGuide(seed: GuideSeed): Guide {
       freeOf: sku.freeOf.map(enText),
     })),
     priceNote: `Prices are the catalogue's own seed values for budget sorting, not live merchant prices, and ${category.toLowerCase()} pricing moves. Check the merchant before you buy anything.`,
-    handoff: `Which of these suits you depends on what your skin is doing today, and that is the part a list cannot know. Two ways to narrow it down, both on your own device:`,
+    handoff: `Which of these suits you depends on what your skin is doing today, and that is the part a list cannot know. Five questions narrow it down, without an account or a photo. The camera is there if you want it:`,
     provenance: `Drawn from the ${SKUS.length} products in ARU's catalogue, of which these ${spelled(skus.length)} are the ones listed for both ${category.toLowerCase()} and ${skinType.toLowerCase()} skin. What is described here is cosmetic fit, and nothing more than that.`,
     otherGuide: { path: guidePath(seed.otherSlug), label: seed.otherLabel },
   };

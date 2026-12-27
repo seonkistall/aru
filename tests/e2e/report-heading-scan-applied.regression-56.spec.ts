@@ -1,4 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
+import { buildReportTrust } from "@/lib/report-trust";
+import type { SkinReads } from "@/lib/skin";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
+import { openReportTab } from "./support/quiz";
 
 /**
  * /report's heading spoke for a reading the report had set aside.
@@ -9,11 +14,25 @@ import { expect, test } from "@playwright/test";
  * routine is the plain survey one, while the heading still read "오늘은 진정 루틴이
  * 먼저예요" over a routine with no calming step. The heading and the line under it now
  * follow the same flag the trust card does. Found by the cycle 119 bug hunt.
+ *
+ * 2026-12 redesign: the h1 is the visitor's texture type, and a usable reading moves the
+ * type instead of writing the heading. These answers alone are 이슬; the same answers and
+ * this reading (T-zone matte, cheeks clearly red) are 거품. So the heading still says
+ * whether the reading was used, and the note under the axes, the camera section, the basis
+ * sentence and the routine have to say the same.
  */
 
 const SURVEY = { type: "지성", concerns: [], budget: 30000, avoid: [], category: "토너" };
+const TYPE_FROM_ANSWERS = tIn("ko", TEXTURE_COPY.dew.name);
+const TYPE_WITH_READING = tIn("ko", TEXTURE_COPY.foam.name);
 
-function reads(retakeRecommended: boolean) {
+const CAMERA_NOTE = tIn("ko", "윤기와 반응에는 카메라에서 본 내용도 조금 반영했어요.");
+const CAMERA_BASIS = tIn("ko", "카메라에서 확인한 {signals}도 함께 참고했어요.", { signals: tIn("ko", "볼 붉은기") });
+const CALM_WASH = tIn("ko", "미지근한 물로 부드럽게 씻기");
+
+type Capture = { confidence: number; retakeRecommended: boolean };
+
+function reads({ confidence, retakeRecommended }: Capture): SkinReads {
   return {
     oil: { value: "유분 적정", level: 0, calm: true },
     pores: { value: "결 매끈", level: 0, calm: true },
@@ -21,20 +40,16 @@ function reads(retakeRecommended: boolean) {
     overall: { value: "진정 관리 필요", level: 2, calm: false },
     headline: "오늘은 진정 루틴이 먼저예요",
     narrative: "볼의 붉은기가 눈에 띄어요.",
-    confidence: retakeRecommended ? 0.55 : 0.82,
-    confidenceLabel: retakeRecommended ? "낮음" : "보통",
+    confidence,
+    confidenceLabel: confidence < 0.6 ? "낮음" : "보통",
     retakeRecommended,
     retakeReasons: [],
     signals: [{ label: "조명", ok: !retakeRecommended, detail: "조명" }],
     source: "roi-calibrated",
-  };
+  } as unknown as SkinReads;
 }
 
-function scan(retakeRecommended: boolean) {
-  return { oil: 0, redness: 2, pores: 0, confidence: retakeRecommended ? 0.55 : 0.82, retakeRecommended, source: "roi-calibrated" };
-}
-
-async function open(page: import("@playwright/test").Page, retakeRecommended: boolean) {
+async function open(page: Page, capture: Capture) {
   await page.addInitScript(
     ({ survey, reads, scan }) => {
       localStorage.setItem("aru.lang", "ko");
@@ -42,21 +57,44 @@ async function open(page: import("@playwright/test").Page, retakeRecommended: bo
       sessionStorage.setItem("gyeol_reads", JSON.stringify(reads));
       sessionStorage.setItem("gyeol_scan", JSON.stringify(scan));
     },
-    { survey: SURVEY, reads: reads(retakeRecommended), scan: scan(retakeRecommended) }
+    { survey: SURVEY, reads: reads(capture), scan: { oil: 0, redness: 2, pores: 0, ...capture, source: "roi-calibrated" } },
   );
   await page.goto("/report");
 }
 
-test("a set-aside reading does not head the report", async ({ page }) => {
-  await open(page, true);
-  await expect(page.getByRole("heading", { level: 1, name: "지성 피부를 위한 리포트" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "오늘은 진정 루틴이 먼저예요" })).toHaveCount(0);
-  await expect(page.getByText("설문 답변을 바탕으로 나에게 맞는 스킨케어를 정리했어요.")).toBeVisible();
-  await expect(page.getByText("카메라에서 확인한 피부 특징을 설문 답변과 함께 정리했어요.")).toHaveCount(0);
-});
+const heading = (page: Page) => page.getByTestId("type-reveal").getByRole("heading", { level: 1 });
 
-test("a reading the picks used still heads the report", async ({ page }) => {
-  await open(page, false);
-  await expect(page.getByRole("heading", { level: 1, name: "오늘은 진정 루틴이 먼저예요" })).toBeVisible();
-  await expect(page.getByText("카메라에서 확인한 피부 특징을 설문 답변과 함께 정리했어요.")).toBeVisible();
+for (const [why, capture] of [
+  ["a retake was recommended", { confidence: 0.55, retakeRecommended: true }],
+  ["its confidence was too low", { confidence: 0.5, retakeRecommended: false }],
+] as const) {
+  test(`a reading set aside because ${why} changes nothing the report says`, async ({ page }) => {
+    await open(page, capture);
+    await expect(heading(page)).toHaveText(TYPE_FROM_ANSWERS);
+    // The reading is on the screen, under the sentence that says it was not used.
+    await expect(page.getByTestId("camera-reading")).toContainText(buildReportTrust(reads(capture), false).body);
+    await expect(page.getByText(CAMERA_NOTE)).toHaveCount(0);
+
+    await openReportTab(page, 1);
+    await expect(page.getByTestId("product-card").first()).toBeVisible();
+    await expect(page.getByText(CAMERA_BASIS)).toHaveCount(0);
+
+    await openReportTab(page, 2);
+    await expect(page.locator("main ol li").first()).toBeVisible();
+    await expect(page.getByText(CALM_WASH)).toHaveCount(0);
+  });
+}
+
+test("a reading the picks used moves the type, and every part of the report says so", async ({ page }) => {
+  const capture = { confidence: 0.82, retakeRecommended: false };
+  await open(page, capture);
+  await expect(heading(page)).toHaveText(TYPE_WITH_READING);
+  await expect(page.getByTestId("camera-reading")).toContainText(buildReportTrust(reads(capture), true).body);
+  await expect(page.getByText(CAMERA_NOTE)).toBeVisible();
+
+  await openReportTab(page, 1);
+  await expect(page.getByText(CAMERA_BASIS)).toBeVisible();
+
+  await openReportTab(page, 2);
+  await expect(page.getByText(CALM_WASH)).toBeVisible();
 });

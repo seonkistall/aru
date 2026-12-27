@@ -111,6 +111,22 @@ export async function getProductUses(): Promise<ProductUse[]> {
     .reverse();
 }
 
+/** Takes a product off the shelf: every start recorded for it, not only the latest. */
+export function removeProductUse(skuId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    localStorage.setItem(PRODUCT_USES_KEY, JSON.stringify(lsGet<ProductUse>(PRODUCT_USES_KEY).filter((record) => record?.sku_id !== skuId)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Products on the shelf, counted once each however often they were started. */
+export function productUseCount(): number {
+  return new Set(lsGet<ProductUse>(PRODUCT_USES_KEY).filter((record) => record?.confirmedUse === true).map((record) => record.sku_id)).size;
+}
+
 // Returns null when the write was refused, the same as recordProductUse. The earlier
 // version threw lsPush's boolean away and handed back a fully-populated Checkin, so a
 // caller could not tell a stored answer from a dropped one — and /checkin's card then

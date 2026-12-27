@@ -4,13 +4,12 @@ import type { ReactElement } from "react";
 import type { SkinReads } from "@/lib/skin";
 
 /**
- * The /scan receipt re-dated itself.
+ * The /scan reading re-dated itself.
  *
- * ResultCard read `new Date()` in its render body for the receipt's date, time and its
- * ARU·SKIN·YYYYMMDD id. /scan re-renders it on unrelated state changes (a share tap
- * sets and later clears a "copied" flag), so a reading taken at 23:59 and shared at
- * 00:00 showed the next day's date and id under the same reading. The moment is now
- * taken once, when the card first renders. Found by the cycle 118 bug hunt.
+ * ResultCard read `new Date()` in its render body for the date and time above the
+ * reading. /scan re-renders it on unrelated state changes, so a reading taken at 23:59
+ * and still on screen at 00:00 showed the next day's date. The moment is now taken once,
+ * when the card first renders. Found by the cycle 118 bug hunt.
  *
  * A slot-based stand-in for useState keeps state across the two renders, as React does
  * for a card that stays mounted.
@@ -58,22 +57,22 @@ afterEach(() => {
   runtime.slots = [];
 });
 
-describe("the /scan receipt's date", () => {
+describe("the /scan reading's date", () => {
   it("stays the scan's date when the card re-renders after midnight", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 9, 15, 23, 59, 40));
     const atScan = render();
-    expect(atScan).toContain("ARU·SKIN·20261015");
+    expect(atScan).toContain("2026. 10. 15.");
 
     vi.setSystemTime(new Date(2026, 9, 16, 0, 0, 5));
-    const afterShareTap = render();
-    expect(afterShareTap).toContain("ARU·SKIN·20261015");
-    expect(afterShareTap).toBe(atScan);
+    const afterMidnight = render();
+    expect(afterMidnight).toContain("2026. 10. 15.");
+    expect(afterMidnight).toBe(atScan);
   });
 
   it("takes the moment of a new card's first render", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 9, 16, 9, 0, 0));
-    expect(render()).toContain("ARU·SKIN·20261016");
+    expect(render()).toContain("2026. 10. 16.");
   });
 });

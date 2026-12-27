@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 /**
  * `/care` is the product's second commerce surface — it is reachable from the nav on
@@ -17,6 +18,13 @@ import { expect, test, type Page } from "@playwright/test";
  * The rest of the file is the layout coverage `/care` never had. It found nothing on
  * the day it was written (overflow 0 and no control under 44px in any locale), which is
  * worth having as a guard rather than as a note.
+ *
+ * REDESIGN, 2026-12. The toggle now sits under one shop button per product, and the panel it
+ * names holds the shops grouped by kind, each group under its own disclosure sentence: the
+ * web search pays nobody, and the marketplaces may one day pay ARU, so one sentence cannot
+ * stand for both. Which group comes first depends on the language (lib/shop-link.ts). The
+ * relationship, the growth and the 44px sweep are held as before, the sweep now with every
+ * panel open as well as shut, because the other shops only exist open.
  */
 
 const survey = { type: "복합성", concerns: ["모공", "유분"], budget: 25000, avoid: [], category: "토너" };
@@ -26,8 +34,17 @@ async function openCare(page: Page, lang: string) {
   await page.addInitScript(([l, s]) => {
     localStorage.setItem("aru.lang", l as string);
     sessionStorage.setItem("gyeol_survey", s as string);
+    // The shop buttons call window.open. Record the argument instead, so no shop is reached.
+    const opened: string[] = [];
+    (window as unknown as { __aruOpened: string[] }).__aruOpened = opened;
+    window.open = ((url?: string | URL) => {
+      opened.push(String(url));
+      return null;
+    }) as typeof window.open;
   }, [lang, JSON.stringify(survey)] as const);
   await page.goto("/care");
+  // The ja, zh and ar dictionaries arrive over the network and the first paint is English.
+  await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
   // Structural rather than by label: the toggle's copy is translated, and this
   // helper is used by the locale sweep below.
   //
@@ -94,25 +111,61 @@ test("the merchant disclosure does not name a panel that contains it", async ({ 
   }
 });
 
-test("expanding the disclosure changes the panel it names, and nothing else", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await openCare(page, "ko");
+const SHOP_SENTENCES = [
+  "판매처로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요.",
+  "판매처로 이동하는 제휴 링크예요. 구매가 이뤄지면 ARU가 수수료를 받아요. 가격은 달라지지 않아요.",
+];
+const SEARCH_SENTENCE = "웹 검색 결과로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요.";
 
-  const toggle = page.getByRole("button", { name: "다른 판매처 보기" }).first();
-  const panelId = await toggle.getAttribute("aria-controls");
-  await toggle.click();
+for (const { lang, order } of [
+  { lang: "ko", order: [["oliveyoung", "naver-shopping", "coupang"], ["global-search"]] },
+  { lang: "en", order: [["global-search"], ["oliveyoung", "naver-shopping", "coupang"]] },
+] as const) {
+  test(`expanding the disclosure changes the panel it names, and nothing else, in ${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openCare(page, lang);
 
-  await expect(page.getByRole("button", { name: "다른 판매처 닫기" }).first()).toHaveAttribute("aria-expanded", "true");
-  const count = await page.evaluate((id) => document.getElementById(id!)!.querySelectorAll("button").length, panelId);
-  // Four merchants ship in lib/commerce.ts; the assertion is that the panel grew, and
-  // that the toggle is still not one of the buttons inside it.
-  expect(count, "expanding did not add merchants to the controlled panel").toBeGreaterThan(1);
-  const containsToggle = await page.evaluate((id) => {
-    const panel = document.getElementById(id!)!;
-    return Boolean(panel.querySelector("button[aria-controls]"));
-  }, panelId);
-  expect(containsToggle, "the expanded panel swallowed its own toggle").toBe(false);
-});
+    // By relationship and not by label: these are the only toggles on the page.
+    const shut = page.locator('main button[aria-controls][aria-expanded="false"]');
+    const products = await shut.count();
+    const panelId = await shut.first().getAttribute("aria-controls");
+    const shutLabel = await shut.first().textContent();
+    await shut.first().click();
+
+    const open = page.locator('main button[aria-controls][aria-expanded="true"]');
+    await expect(open).toHaveCount(1);
+    await expect(open).toHaveAttribute("aria-controls", panelId!);
+    expect(await open.textContent(), "the open toggle still offers to open").not.toBe(shutLabel);
+    // The other products stay shut.
+    await expect(shut).toHaveCount(products - 1);
+
+    const panel = page.locator(`#${panelId}`);
+    await expect(panel.getByRole("button"), "expanding did not add the other shops to the controlled panel").toHaveCount(4);
+    await expect(panel.locator("button[aria-controls]"), "the expanded panel swallowed its own toggle").toHaveCount(0);
+
+    // Every group of shops under its own sentence, and under no other: one sentence, first in
+    // the group, true of every shop in it.
+    const groups = panel.locator(":scope > div");
+    await expect(groups).toHaveCount(order.length);
+    for (const [i, merchants] of order.entries()) {
+      const group = groups.nth(i);
+      const sentence = group.locator(":scope > p");
+      await expect(sentence).toHaveCount(1);
+      expect(await group.evaluate((el) => el.firstElementChild?.tagName), `${lang}: group ${i + 1} opens with its sentence`).toBe("P");
+      const allowed = (merchants as readonly string[]).includes("global-search") ? [SEARCH_SENTENCE] : SHOP_SENTENCES;
+      expect(allowed.map((key) => tIn(lang, key)), `${lang}: the sentence over ${merchants.join(", ")}`).toContain(await sentence.textContent());
+
+      await page.evaluate(() => { (window as unknown as { __aruOpened: string[] }).__aruOpened.length = 0; });
+      for (const button of await group.getByRole("button").all()) await button.click();
+      const opened = await page.evaluate(() => (window as unknown as { __aruOpened: string[] }).__aruOpened);
+      expect(opened.map((href) => new URL(href, "http://aru.test").searchParams.get("merchant")), `${lang}: the shops under that sentence`).toEqual([...merchants]);
+    }
+
+    await open.click();
+    await expect(shut).toHaveCount(products);
+    await expect(panel.getByRole("button")).toHaveCount(1);
+  });
+}
 
 test("/care fits 360px and keeps every control tappable in all five locales", async ({ browser }) => {
   test.setTimeout(180_000);
@@ -121,7 +174,7 @@ test("/care fits 360px and keeps every control tappable in all five locales", as
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
     await openCare(page, lang);
-    const found = await page.evaluate((locale) => {
+    const measure = (state: string) => page.evaluate((locale) => {
       const problems: string[] = [];
       const doc = document.documentElement;
       const overflow = Math.max(0, doc.scrollWidth - doc.clientWidth);
@@ -135,8 +188,11 @@ test("/care fits 360px and keeps every control tappable in all five locales", as
         }
       });
       return problems;
-    }, lang);
-    failures.push(...found);
+    }, `${lang} ${state}`);
+    failures.push(...(await measure("shut")));
+    for (const toggle of await page.locator('main button[aria-controls][aria-expanded="false"]').all().then((all) => all.reverse())) await toggle.click();
+    await expect(page.locator('main button[aria-controls][aria-expanded="false"]')).toHaveCount(0);
+    failures.push(...(await measure("open")));
     await context.close();
   }
   expect(failures, "controls under the 44px tap contract, or clipped, on /care").toEqual([]);

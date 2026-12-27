@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
 /**
  * Regression: the third RTL pass. Cycle 34 swept `/report`, `/care` and
@@ -49,6 +50,15 @@ import { expect, test } from "@playwright/test";
  * `justify-content: space-between`). Also untouched: everything drawn over the
  * camera image in `app/scan/guide.tsx`, which is a physical overlay on a
  * mirrored photo of a face.
+ *
+ * 2026-12 redesign: the info sheet's list is the same list, now with its bullets, so
+ * (1) is unchanged. The tips list (2) and the mascot (4) left /care with the block they
+ * were in, and the product card (3) no longer has a price at the end of a row. What took
+ * their place is measured instead: on /care, the rows that lead to a shop or a clinic
+ * (words at the reading start, arrow at the end) and the toggle that unfolds them; on the
+ * product card, the picture beside the name and the ingredient rows with the reason at the
+ * reading end. tests/e2e/rtl-logical-inset.regression-19.spec.ts compares both screens
+ * with their mirror image; this file says which side is right.
  */
 
 const VIEWPORT = { width: 360, height: 800 };
@@ -175,103 +185,95 @@ for (const lang of ["en", "ar"] as const) {
     await context.close();
   });
 
-  test(`/care's foreign-visitor tips keep their 18px indent at the reading start under ${lang}`, async ({
-    browser,
-  }) => {
-    const { context, page } = await open(browser, lang, "/care", { survey: true, reads: true });
-    const list = page.locator("ul").last();
-    await expect(list).toBeVisible();
-
-    const m = await list.evaluate((el, src) => (eval(src) as (n: Element) => unknown)(el), LIST_INDENT);
-    const indent = m as { paddingInlineStart: string; ulStart: number; siblingStart: number; itemStarts: number[] };
-
-    expect(indent.paddingInlineStart).toBe("18px");
-    expect(indent.itemStarts.length, "the tips list should still carry its three points").toBe(3);
-    for (const start of indent.itemStarts) {
-      expect((start - indent.ulStart) * sign, "a tip line did not start 18px in from the list box").toBe(18);
-      expect((start - indent.siblingStart) * sign, "the tips list lost its indent against the line above it").toBe(18);
-    }
-    await context.close();
-  });
-
-  test(`the product card's price sits at the row's reading end under ${lang}`, async ({ browser }) => {
+  test(`the product card puts its picture first and an ingredient's reason last under ${lang}`, async ({ browser }) => {
     const { context, page } = await open(browser, lang, "/report", { survey: true, reads: true });
-    await page.getByRole("tab").nth(1).click();
-    // The picks step renders its cards after the recommender runs, so wait for the
-    // price spans themselves rather than for the first button on the step.
-    await page.waitForFunction(
-      () =>
-        Array.from(document.querySelectorAll("div")).filter(
-          (d) =>
-            (d as HTMLElement).style?.display === "flex" &&
-            (d as HTMLElement).style?.flexWrap === "wrap" &&
-            getComputedStyle(d.lastElementChild as Element).fontWeight === "800",
-        ).length === 3,
-      undefined,
-      { timeout: 20_000 },
-    );
+    await openReportTab(page, 1);
+    const cards = page.getByTestId("product-card");
+    await expect(cards).toHaveCount(3);
+    await cards.locator("summary").evaluateAll((summaries) => summaries.forEach((summary) => (summary as HTMLElement).click()));
+    await expect(cards.first().locator("ul > li").first()).toBeVisible();
 
-    const rows = await page.evaluate(() => {
-      const candidates = Array.from(document.querySelectorAll("div")).filter(
-        (d) =>
-          d.style?.display === "flex" &&
-          d.style?.flexWrap === "wrap" &&
-          // The price is the only 800-weight span in a wrapping meta row; the
-          // highlight chips beside it are 400.
-          getComputedStyle(d.lastElementChild as Element).fontWeight === "800",
-      );
-      return candidates.map((row) => {
-        const price = row.lastElementChild as HTMLElement;
-        const rtl = getComputedStyle(row).direction === "rtl";
-        const rr = row.getBoundingClientRect();
-        const pr = price.getBoundingClientRect();
+    const rows = await cards.evaluateAll((articles, rtl) => {
+      const width = document.documentElement.clientWidth;
+      const text = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
+        return { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)) };
+      };
+      const fromStart = (e: { left: number; right: number }) => Math.round(rtl ? width - e.right : e.left);
+      const fromEnd = (e: { left: number; right: number }) => Math.round(rtl ? e.left : width - e.right);
+      return articles.map((card) => {
+        const image = (card.querySelector("img") as HTMLElement).getBoundingClientRect();
         return {
-          marginInlineEnd: getComputedStyle(price).marginInlineEnd,
-          gapAtStart: Math.round(rtl ? rr.right - pr.right : pr.left - rr.left),
-          gapAtEnd: Math.round(rtl ? pr.left - rr.left : rr.right - pr.right),
+          imageStart: fromStart(image),
+          imageWidth: Math.round(image.width),
+          nameStart: fromStart(text(card.querySelector("h2") as Element)),
+          ingredients: Array.from(card.querySelectorAll("ul > li")).map((li) => ({ name: fromStart(text(li.children[0])), reason: fromEnd(text(li.children[1])) })),
         };
       });
-    });
+    }, sign === -1);
 
-    expect(rows.length, "the picks step should still render its three product cards").toBe(3);
     for (const row of rows) {
-      // The auto margin has to absorb the slack BEFORE the price, never after it.
-      expect(row.gapAtEnd, "the price span was not flush with the row's reading end").toBe(0);
-      expect(row.gapAtStart, "the auto margin did not absorb the row's slack").toBeGreaterThan(0);
-      expect(row.marginInlineEnd, "the auto margin resolved on the end side").toBe("0px");
+      expect(row.imageStart, "the product picture left the reading start of its row").toBe(20);
+      // The picture's 104px and the 16px beside it, on the side the text is on.
+      expect(row.nameStart - row.imageStart - row.imageWidth, "the space between the picture and the name moved to the wrong side").toBe(16);
+      expect(row.ingredients.length, "a card should list its ingredients").toBeGreaterThan(0);
+      for (const { name, reason } of row.ingredients) {
+        expect(name, "an ingredient left the reading start of its row").toBe(20);
+        expect(reason, "an ingredient's reason was not flush with the reading end").toBe(20);
+      }
     }
     await context.close();
   });
 
-  test(`/care's commerce mascot keeps its negative gutter on the paragraph side under ${lang}`, async ({
-    browser,
-  }) => {
+  test(`/care's rows start with their words and end with their mark under ${lang}`, async ({ browser }) => {
     const { context, page } = await open(browser, lang, "/care", { survey: true, reads: true });
-    const mascot = page.locator('span[style*="margin-inline-start"]').first();
-    await expect(mascot).toBeVisible();
+    const product = page.getByTestId("care-product").first();
+    const toggle = product.locator("button[aria-expanded]");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
-    const gutters = await mascot.evaluate((span) => {
-      const row = span.parentElement as HTMLElement;
-      const paragraph = row.firstElementChild as HTMLElement;
-      const rtl = getComputedStyle(row).direction === "rtl";
-      const m = span.getBoundingClientRect();
-      const p = paragraph.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      return {
-        // Negative: the mascot deliberately overlaps the paragraph's box by 6px.
-        paragraphToMascot: Math.round(rtl ? p.left - m.right : m.left - p.right),
-        // Zero: the mascot ends exactly at the row's inline end, never past it.
-        mascotToRowEnd: Math.round(rtl ? m.left - r.left : r.right - m.right),
+    // Every full-width row: the other shops, the toggle and the clinics. The one filled
+    // button per product is centred and has no side.
+    const rows = await page.locator("main button").evaluateAll((buttons, rtl) => {
+      const width = document.documentElement.clientWidth;
+      const extent = (el: Element | ChildNode) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        if (el.nodeType === Node.TEXT_NODE) range.selectNode(el);
+        const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0);
+        return { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)) };
       };
-    });
+      return buttons
+        .filter((button) => getComputedStyle(button).justifyContent === "space-between")
+        .map((button) => {
+          const words = extent(button.firstChild as ChildNode);
+          const mark = (button.lastElementChild as Element).getBoundingClientRect();
+          return {
+            label: button.textContent,
+            words: Math.round(rtl ? width - words.right : words.left),
+            mark: Math.round(rtl ? mark.left : width - mark.right),
+            apart: Math.round(rtl ? words.left - mark.right : mark.left - words.right),
+          };
+        });
+    }, sign === -1);
 
-    expect(gutters.paragraphToMascot, "the mascot's negative gutter landed on the wrong side").toBe(-6);
-    expect(gutters.mascotToRowEnd, "the mascot hung outside the card's inline end").toBe(0);
+    // At least the unfolded shops of one product, three toggles and the clinics.
+    expect(rows.length, "the shop and clinic rows should be on the page").toBeGreaterThanOrEqual(6);
+    for (const row of rows) {
+      expect(row.words, `"${row.label}" does not begin at the reading start`).toBe(20);
+      expect(row.mark, `the mark of "${row.label}" is not at the reading end`).toBe(20);
+      expect(row.apart, `"${row.label}" runs into its mark`).toBeGreaterThanOrEqual(8);
+    }
     await context.close();
   });
 }
 
-test("the /scan capture button stays above the 800px fold in every locale", async ({ browser }) => {
+// 2026-12 redesign: the camera picture shrinks with the screen and the button is pinned to the
+// bottom edge (`position: sticky`), so it is measured on a 568px-high phone as well, where the
+// picture is as small as it gets and only the pinning keeps the button in reach.
+test("the /scan capture button stays above the fold in every locale", async ({ browser }) => {
   test.setTimeout(180_000);
   for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
     const context = await browser.newContext({ viewport: VIEWPORT });
@@ -287,13 +289,10 @@ test("the /scan capture button stays above the 800px fold in every locale", asyn
     await expect(page.locator("html")).toHaveAttribute("lang", lang === "zh" ? "zh-CN" : lang);
     await reachReadyPhase(page);
 
-    const measured = await page.evaluate(() => {
-      const buttons = Array.from(document.querySelectorAll("main button"));
-      const capture = buttons[buttons.length - 1] as HTMLElement;
-      const rect = capture.getBoundingClientRect();
+    const measured = await page.getByTestId("scan-capture").evaluate((capture) => {
       const text = document.body.innerText;
       return {
-        bottom: rect.bottom,
+        bottom: capture.getBoundingClientRect().bottom,
         label: capture.textContent?.trim() ?? "",
         scrollWidth: document.documentElement.scrollWidth,
         clientWidth: document.documentElement.clientWidth,
@@ -304,6 +303,15 @@ test("the /scan capture button stays above the 800px fold in every locale", asyn
 
     expect(measured.label, `the capture button lost its label in ${lang}`).not.toBe("");
     expect(measured.bottom, `the capture button fell below the fold in ${lang}`).toBeLessThanOrEqual(800);
+    await page.setViewportSize({ width: 360, height: 568 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const reach = await page.getByTestId("scan-capture").evaluate((capture) => {
+      const box = capture.getBoundingClientRect();
+      const top = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      return { bottom: box.bottom, onTop: top === capture || capture.contains(top) };
+    });
+    expect(reach.bottom, `the capture button fell below the fold of a short phone in ${lang}`).toBeLessThanOrEqual(568);
+    expect(reach.onTop, `something covers the capture button in ${lang}`).toBe(true);
     expect(measured.scrollWidth, `${lang} scrolled sideways at 360px`).toBe(measured.clientWidth);
     expect(measured.placeholders, `an un-interpolated placeholder rendered in ${lang}`).toEqual([]);
     if (lang !== "ko") {

@@ -1,30 +1,77 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+/**
+ * The parts of the phone layout that source can hold cheaply. The measured half (44px
+ * boxes, no sideways scroll, nothing clipped, in five languages) is in tests/e2e/.
+ */
 const root = resolve(import.meta.dirname, "..");
+const source = (path: string) => readFileSync(resolve(root, path), "utf8");
+const css = source("app/globals.css");
 
-function source(path: string) {
-  return readFileSync(resolve(root, path), "utf8");
+/** The declarations of the rule whose selector is exactly `selector`. */
+function rule(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const body = new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`).exec(css)?.[1];
+  expect(body, `${selector} is not in app/globals.css`).toBeTruthy();
+  return body!;
+}
+
+const minHeight = (selector: string): number => {
+  const value = /min-height: ([^;]+);/.exec(rule(selector))?.[1] ?? "";
+  return value === "var(--tap-min)" ? 44 : Number.parseFloat(value);
+};
+
+function consumerScreens(dir = resolve(root, "app")): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (["ops", "pilot", "eval", "api"].includes(entry.name)) return [];
+    const path = resolve(dir, entry.name);
+    if (entry.isDirectory()) return consumerScreens(path);
+    return entry.name.endsWith(".tsx") ? [path] : [];
+  });
 }
 
 describe("mobile journey layout contract", () => {
-  it("puts the primary home action before the process-card list", () => {
+  it("offers the test before the page explains itself", () => {
     const home = source("app/page.tsx");
-    const primaryAction = home.indexOf('data-primary-action="scan"');
-    const processCards = home.indexOf("<HowCard");
-    expect(primaryAction).toBeGreaterThan(-1);
-    expect(processCards).toBeGreaterThan(-1);
-    expect(primaryAction).toBeLessThan(processCards);
-    expect(home).toContain('clamp(34px, 10vw, 48px)');
-    expect(home).toContain("locale-display");
+    const hero = home.indexOf("<Hero ");
+    const firstSection = home.indexOf("<section style={section}>");
+    expect(hero).toBeGreaterThan(-1);
+    expect(firstSection).toBeGreaterThan(hero);
+    expect(home.slice(home.indexOf("function Hero("))).toContain('data-primary-action="quiz"');
   });
 
-  it("keeps the report commerce action in flow instead of obscuring content", () => {
-    const report = source("app/report/page.tsx");
-    expect(report).not.toContain('position: "fixed"');
-    expect(report).toContain("reportCommerceAction");
-    expect(report).toContain('"report_summary"');
+  it("marks one primary action per state of the landing page", () => {
+    // The first visit, and the two states of the returning panel.
+    expect(source("app/page.tsx").match(/data-primary-action=/g)).toHaveLength(1);
+    expect(source("app/components/return-panel.tsx").match(/data-primary-action=/g)).toHaveLength(2);
+  });
+
+  it("defines the 44px minimum and builds every shared control on it", () => {
+    expect(css).toContain("--tap-min: 44px");
+    for (const selector of [".btn", ".btn-sm", ".link", ".choice", ".chip", ".field", ".wordmark", ".lang-button", ".lang-list button", ".tabs button"]) {
+      expect(minHeight(selector), selector).toBeGreaterThanOrEqual(44);
+    }
+    // Single-glyph labels (zh 好, ar لا) are narrow as well as short.
+    for (const selector of [".chip", ".wordmark", ".tabs button"]) expect(rule(selector), selector).toContain("min-width: var(--tap-min)");
+    expect(css).toContain("--tabbar-h: 58px");
+    expect(rule(".tabbar a")).toContain("height: var(--tabbar-h)");
+  });
+
+  it("leaves room under the tab bar on every screen that has one, safe area included", () => {
+    expect(rule(".with-tabbar")).toContain("var(--tabbar-h) + env(safe-area-inset-bottom)");
+    expect(rule(".tabbar")).toContain("env(safe-area-inset-bottom)");
+    const tabbed = /const TABBED = \[([^\]]+)\]/.exec(source("app/components/app-chrome.tsx"))?.[1].match(/\/[a-z]+/g) ?? [];
+    expect(tabbed.length).toBeGreaterThan(0);
+    for (const path of tabbed) expect(source(`app${path}/page.tsx`), path).toContain("with-tabbar");
+  });
+
+  // A second bar over the content is how the old report hid the product it was selling.
+  it("fixes nothing over the content except the tab bar and the research language picker", () => {
+    const pinned = consumerScreens().filter((path) => /position: "fixed"/.test(readFileSync(path, "utf8")));
+    const allowed = [resolve(root, "app/components/app-chrome.tsx"), resolve(root, "app/scan/info-sheet.tsx")];
+    expect(pinned.filter((path) => !allowed.includes(path))).toEqual([]);
   });
 
   it("collapses alternate care merchants behind an accessible toggle", () => {
@@ -34,111 +81,17 @@ describe("mobile journey layout contract", () => {
     expect(care).toContain("다른 판매처 보기");
   });
 
-  it("defines and uses a 44px minimum tap target", () => {
-    expect(source("app/globals.css")).toContain("--tap-min: 44px");
-    for (const path of ["app/page.tsx", "app/report/page.tsx", "app/care/page.tsx"]) {
-      expect(source(path), path).toContain("var(--tap-min)");
-    }
-    expect(source("app/components/language-switcher.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/components/flow-steps.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/components/flow-steps.tsx")).toContain('minWidth: "var(--tap-min)"');
-    expect(source("app/components/product-card.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/components/return-banner.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/report/page.tsx")).toContain('<summary style={{ minHeight: "var(--tap-min)"');
-    expect(source("app/survey/page.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/scan/page.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/unsubscribe/unsubscribe-form.tsx")).toContain('minWidth: "var(--tap-min)"');
-    // /checkin was the one consumer page absent from this list, and that is how its seven
-    // answer pills shipped at 35.5px. Both dimensions, because the single-glyph answers
-    // (zh 好, ar لا) were narrow as well as short. The pixel measurement is in
-    // tests/e2e/checkin-touch-target.regression-1.spec.ts; this is the cheap half.
-    expect(source("app/checkin/page.tsx")).toContain('minHeight: "var(--tap-min)"');
-    expect(source("app/checkin/page.tsx")).toContain('minWidth: "var(--tap-min)"');
-  });
-
-  it("keeps the camera fallback action at least 44px high", () => {
-    const scanStyles = source("app/scan/scan-styles.ts");
-    expect(scanStyles).toMatch(
-      /export const ghostLink:[\s\S]*?display: "inline-flex"[\s\S]*?minHeight: "var\(--tap-min\)"/,
-    );
-    // `infoLinkBtn` sits two exports below `ghostLink` and never got the same
-    // treatment: 290.0x26.8px in chromium at 360px, measured 2026-09-21 by the first
-    // test that ever reached the live-camera screen. It opens the sheet explaining what
-    // happens to the user's photo, from the panel where they consent to it.
-    // Bounded to the object literal with [^}]*, not [\s\S]*?. The first version of
-    // this line used the lazy any-character form and passed against a REVERTED
-    // infoLinkBtn, because it ran past the end of the declaration and matched
-    // ghostLink's own minHeight fifty lines further down. A guard that cannot fail is
-    // worse than no guard, so it is pinned to the literal it claims to read.
-    expect(scanStyles).toMatch(
-      /export const infoLinkBtn: CSSProperties = \{[^}]*minHeight: "var\(--tap-min\)"/,
-    );
-  });
-
-  it("keeps every reminder opt-in control at least 44px high", () => {
-    const reengage = source("app/components/reengage-optin.tsx");
-    expect(reengage.match(/minHeight: "var\(--tap-min\)"/g)).toHaveLength(3);
-  });
-
-  it("lets studio editor rows shrink without clipping accessible controls", () => {
-    const studio = source("app/studio/page.tsx");
-    expect(studio).toContain('style={{ ...inputStyle, flex: 1, minWidth: 0 }}');
-    expect(studio).toMatch(
-      /const presetBtn:[\s\S]*?minHeight: "var\(--tap-min\)"/,
-    );
-    expect(studio).toMatch(
-      /const inputStyle:[\s\S]*?minHeight: "var\(--tap-min\)"/,
-    );
-    expect(studio).toMatch(
-      /function toggleBtn[\s\S]*?minWidth: "var\(--tap-min\)"[\s\S]*?minHeight: "var\(--tap-min\)"/,
-    );
-  });
-
-  it("bounds the localized hero callout and allows authored wrapping", () => {
-    const home = source("app/page.tsx");
-    expect(home).toContain('width: "min(240px, calc(100vw - 48px))"');
-    expect(home).toContain('whiteSpace: "normal"');
-    expect(home).not.toContain('whiteSpace: "nowrap"');
-  });
-
   it("lets the camera quality checklist wrap instead of clipping its localized labels", () => {
     const guide = source("app/scan/guide.tsx");
     // One track per check is what broke it: six cells in the 320px content box of a
-    // 360px phone is 47px each, and every label longer than that was cut in half.
-    // Measured in chromium at 360px on 2026-09-20 — 20 of 30 label cells clipped,
-    // every locale — and re-measured after this change at 0 of 30. The write-up with
-    // both tables is docs/scan-quality-checklist-layout.md.
-    expect(guide).not.toContain("gridTemplateColumns: `repeat(${checks.length}, 1fr)`");
-    expect(guide).toContain('gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))"');
-    // And the cell must not clip. `overflow: hidden` is the other half of the defect:
-    // it zeroes a grid item's automatic minimum size, so the 1fr tracks were free to
-    // shrink below min-content instead of widening the grid.
-    //
-    // Sliced to the ONE line that carries the cell's style, not to the function, and
-    // not to the file. Both spellings appear elsewhere in app/scan/guide.tsx — on the
-    // zone badge at line 223, and inside the comment that explains this very fix — so
-    // a check over any wider slice passes or fails on prose instead of on code. That
-    // is the cycle-20 failure mode: a guard that reads a docstring is a false negative
-    // and looks exactly like coverage.
-    const cellStyle = guide
-      .split("\n")
-      .find((line) => line.includes("{checks.map") === false && line.includes('borderRadius: 8, padding: "7px 2px"'));
-    expect(cellStyle, "the checklist cell's style line moved; this case checks nothing").toBeTruthy();
-    expect(cellStyle!).not.toContain('whiteSpace: "nowrap"');
-    expect(cellStyle!).not.toContain('overflow: "hidden"');
-    expect(cellStyle!, "still the checklist cell and not some other 8px-radius box").toContain("fontSize: 11");
-    // The floor has to clear the widest label actually rendered. `✓ Capture area` is
-    // 80.59px at fontSize 11 in the app's own stack; 96px is the smallest round figure
-    // above it that still fits three columns in 320px.
-    const floor = /minmax\((\d+)px, 1fr\)/.exec(guide);
-    expect(floor, "the checklist no longer declares a track floor").not.toBeNull();
-    expect(Number(floor![1]), "too narrow for the widest label measured (80.59px)").toBeGreaterThanOrEqual(84);
-  });
-
-  it("uses a metric-adjusted Korean fallback to avoid display-font layout shifts", () => {
-    const css = source("app/globals.css");
-    expect(css).toContain('font-family: "ARU Display Fallback"');
-    expect(css).toContain("size-adjust: 78%");
-    expect(css).toContain('"Nanum Pen Script", "ARU Display Fallback"');
+    // 360px phone are 47px each, and every longer label was cut in half (20 of 30 cells
+    // over five languages). docs/scan-quality-checklist-layout.md has both tables.
+    expect(guide).not.toContain("repeat(${checks.length}, 1fr)");
+    const list = /<ul data-quality-checklist[\s\S]*?<\/ul>/.exec(guide)?.[0] ?? "";
+    expect(list, "the checklist moved; this case checks nothing").not.toBe("");
+    const floor = /minmax\((\d+)px, 1fr\)/.exec(list);
+    expect(Number(floor?.[1]), "too narrow for the widest label measured (80.59px)").toBeGreaterThanOrEqual(84);
+    expect(list).not.toContain('whiteSpace: "nowrap"');
+    expect(list).not.toContain('overflow: "hidden"');
   });
 });

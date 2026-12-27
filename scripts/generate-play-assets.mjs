@@ -1,54 +1,86 @@
+#!/usr/bin/env node
+/**
+ * Writes the Google Play listing images: the app icon, the feature graphic, and four phone
+ * screenshots per listing language taken from the running app, so they cannot show a screen
+ * the app does not have.
+ *
+ *   npm run build && npm run start -- -p 3131
+ *   node scripts/generate-play-assets.mjs http://127.0.0.1:3131
+ *
+ * Korean goes to docs/play-store/assets, English to docs/play-store/assets/en. Needs
+ * Chromium (ARU_CHROMIUM, else the preinstalled one). Look at the images before uploading.
+ */
 import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { chromium } from "playwright";
 import sharp from "sharp";
+import { EN } from "../lib/i18n/en.ts";
+import { fontFaces } from "./brand/font-face.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const output = resolve(root, "docs", "play-store", "assets");
-const iconSource = resolve(root, "public", "icon-512.png");
+const output = resolve(root, "docs/play-store/assets");
+const base = process.argv[2] ?? "http://127.0.0.1:3131";
 
-await mkdir(output, { recursive: true });
-await copyFile(iconSource, resolve(output, "app-icon-512.png"));
+await mkdir(resolve(output, "en"), { recursive: true });
+// The full-bleed icon: Play rounds the corners itself.
+await copyFile(resolve(root, "public/icon-maskable-512.png"), resolve(output, "app-icon-512.png"));
 
-const feature = Buffer.from(`
-  <svg width="1024" height="500" viewBox="0 0 1024 500" xmlns="http://www.w3.org/2000/svg">
-    <rect width="1024" height="500" fill="#fff"/>
-    <rect x="0" y="0" width="22" height="500" fill="#e0382c"/>
-    <circle cx="260" cy="250" r="176" fill="#fbe6e4"/>
-    <g transform="translate(4 -10)">
-      <path d="M256 96C190 96 150 150 155 230C150 330 190 416 256 416C322 416 362 330 357 230C362 150 322 96 256 96Z" fill="#1a1716"/>
-      <circle cx="222" cy="240" r="21" fill="#fff"/>
-      <circle cx="290" cy="240" r="21" fill="#fff"/>
-      <circle cx="189" cy="278" r="15" fill="#b86f68"/>
-      <circle cx="323" cy="278" r="15" fill="#b86f68"/>
-      <path d="M231 285Q256 306 281 285" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none"/>
-      <path d="M132 194C101 184 83 165 77 137M380 194C411 184 429 165 435 137" stroke="#f37348" stroke-width="12" stroke-linecap="round" fill="none"/>
-      <path d="M350 151L365 181L399 186L374 210L380 244L350 228L319 244L325 210L300 186L335 181Z" fill="#f37348"/>
-    </g>
-    <path d="M720 70h234v18H720zM720 412h234v18H720z" fill="#f37348"/>
-    <text x="490" y="206" font-family="Arial, sans-serif" font-size="108" font-weight="800" letter-spacing="-4" fill="#1a1a1a">ARU</text>
-    <text x="496" y="272" font-family="Arial, sans-serif" font-size="31" font-weight="700" fill="#e0382c">K-BEAUTY, MADE PERSONAL</text>
-    <text x="496" y="326" font-family="Arial, sans-serif" font-size="25" fill="#3d3d3d">Optional camera check + simple survey</text>
-  </svg>
-`);
+const browser = await chromium.launch({ executablePath: process.env.ARU_CHROMIUM ?? "/opt/pw-browsers/chromium" });
 
-await sharp(feature)
-  .flatten({ background: "#ffffff" })
-  .removeAlpha()
-  .png({ compressionLevel: 9 })
-  .toFile(resolve(output, "feature-graphic-1024x500.png"));
+// ── Feature graphic ─────────────────────────────────────────────────────────
+const css = await readFile(resolve(root, "app/globals.css"), "utf8");
+const colour = (name) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(css)[1];
+const wordmark = /viewBox="0 0 80 32"[\s\S]*?aria-hidden>([\s\S]*?)<\/svg>/.exec(await readFile(resolve(root, "app/components/brand.tsx"), "utf8"))[1];
+const texture = `data:image/webp;base64,${(await readFile(resolve(root, "public/textures/dew.webp"))).toString("base64")}`;
+const title = EN["내 피부는 어떤 제형일까?"].replace(" is ", " is<br>");
+const line = EN["질문 5개면 알 수 있어요. 가입도, 사진도 필요 없어요."];
+const pretendard = resolve(root, "node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css");
 
-for (const name of [
-  "phone-01-home.png",
-  "phone-02-scan.png",
-  "phone-03-report.png",
-  "phone-04-routine.png",
-]) {
-  const path = resolve(output, name);
-  const screenshot = await readFile(path);
-  await sharp(screenshot)
-    .resize(1080, 2160, { fit: "fill", kernel: sharp.kernel.lanczos3 })
-    .png({ compressionLevel: 9 })
-    .toFile(path);
+const page = await browser.newPage({ viewport: { width: 1024, height: 500 } });
+await page.setContent(`<!doctype html><style>
+  ${fontFaces(pretendard, "Card", title + line)}
+  * { margin: 0; box-sizing: border-box; }
+  main { position: relative; width: 1024px; height: 500px; overflow: hidden; background: ${colour("tex-dew")}; color: ${colour("ink")}; font-family: Card; }
+  img { position: absolute; width: 760px; left: 470px; top: -120px; }
+  svg { position: absolute; left: 64px; top: 56px; }
+  div { position: absolute; left: 64px; bottom: 56px; }
+  h1 { font-size: 78px; font-weight: 800; line-height: 1.02; letter-spacing: -0.045em; }
+  p { margin-top: 20px; font-size: 27px; font-weight: 500; }
+</style><main><img src="${texture}"><svg viewBox="0 0 80 32" height="46" fill="none" stroke="${colour("ink")}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${wordmark}</svg>
+<div><h1>${title}</h1><p>${line}</p></div></main>`);
+await page.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map((img) => img.decode())]));
+await sharp(await page.screenshot()).removeAlpha().png({ compressionLevel: 9 }).toFile(resolve(output, "feature-graphic-1024x500.png"));
+await page.close();
+
+// ── Phone screenshots, 1080 x 2160 ──────────────────────────────────────────
+const survey = { type: "복합성", concerns: ["모공", "건조"], category: "세럼", budget: 999999, avoid: ["향료"], feel: { bare: 1, noon: 2, react: 1 } };
+const SCREENS = [
+  { name: "phone-01-home", path: "/" },
+  { name: "phone-02-scan", path: "/scan" },
+  { name: "phone-03-report", path: "/report", step: "0" },
+  { name: "phone-04-routine", path: "/report", step: "2" },
+];
+for (const lang of ["ko", "en"]) {
+  for (const { name, path, step } of SCREENS) {
+    const context = await browser.newContext({ viewport: { width: 360, height: 720 }, deviceScaleFactor: 3, serviceWorkers: "block" });
+    // The wording comes from ARU's own templates, never from an AI provider.
+    await context.addInitScript(
+      ([lang, step, survey]) => {
+        localStorage.setItem("aru.lang", lang);
+        if (step === undefined) return;
+        sessionStorage.setItem("gyeol_survey", survey);
+        sessionStorage.setItem("aru_report_step_v1", step);
+      },
+      [lang, step, JSON.stringify(survey)],
+    );
+    const tab = await context.newPage();
+    await tab.goto(base + path, { waitUntil: "networkidle" });
+    await tab.evaluate(() => document.fonts.ready.then(() => true));
+    await tab.waitForTimeout(600);
+    const file = resolve(output, lang === "en" ? "en" : "", `${name}.png`);
+    await sharp(await tab.screenshot()).removeAlpha().png({ palette: true, colours: 256, effort: 10 }).toFile(file);
+    await context.close();
+  }
 }
-
-console.log(`Generated Play assets in ${output}`);
+await browser.close();
+console.log(`Wrote the Play images to ${output}`);

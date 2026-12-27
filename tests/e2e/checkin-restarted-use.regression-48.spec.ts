@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -11,7 +12,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * pressed 이 제품 사용 시작하기 on it again (the button is re-enabled on every /report
  * mount), reached the new use's week 2 to find "남겨주신 피드백을 저장했어요." and no
  * 기록하기 — the round could never be answered. Found by the cycle 114 bug hunt.
+ *
+ * 2026-12 redesign: same rule, same screen; the texts are read from the dictionary now.
  */
+
+const ROUND_2 = tIn("ko", "{round}주차", { round: 2 });
+const SAVED = tIn("ko", "남겨주신 피드백을 저장했어요.");
+const LOG_IT = tIn("ko", "기록하기");
 
 type Seed = { firstUseAgo: number; secondUseAgo: number; checkinAgo: number };
 
@@ -45,16 +52,16 @@ test("the previous use's week-2 answer does not close the restarted use's week 2
   await seed(page, { firstUseAgo: 40, secondUseAgo: 15, checkinAgo: 25 });
   await page.goto("/checkin");
 
-  await expect(page.getByText("2주차")).toBeVisible();
-  await expect(page.getByRole("button", { name: "기록하기" })).toBeVisible();
-  await expect(page.getByText("남겨주신 피드백을 저장했어요.")).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(ROUND_2, { exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: LOG_IT, exact: true })).toBeVisible();
+  await expect(page.getByText(SAVED)).toHaveCount(0);
 });
 
 test("a week-2 answer recorded during the current use still closes its round", async ({ page }) => {
   await seed(page, { firstUseAgo: 40, secondUseAgo: 15, checkinAgo: 1 });
   await page.goto("/checkin");
 
-  await expect(page.getByText("2주차")).toBeVisible();
-  await expect(page.getByText("남겨주신 피드백을 저장했어요.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "기록하기" })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(ROUND_2, { exact: true })).toBeVisible();
+  await expect(page.getByText(SAVED)).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: LOG_IT, exact: true })).toHaveCount(0);
 });

@@ -47,11 +47,11 @@ function sessionHoldsReading(): boolean {
 // every mount and applies a draft over the submitted survey as "the newer of the two", so
 // a look at /survey in this tab before /report resumed would wipe the resumed concerns and
 // avoid list (an empty list is a real answer) and let a scan hint press its concerns
-// again. A look leaves every answer field empty, with hintFor null, or "" when the scan in
-// this tab flags nothing; or, when it flags something, with concerns equal to exactly the
-// hint's list, which the page pressed by itself. A draft that holds any other answer is
-// left alone. One the visitor emptied again by hand looks the same as a look and is
-// treated as one, which drops nothing it held.
+// again. A look leaves every answer field empty. One that reached the concerns question
+// without a press also leaves hintFor "" when the scan in this tab flags nothing, or, when
+// it flags something, concerns equal to exactly the hint's list, which the page pressed. A
+// draft that holds any other answer is left alone. One the visitor emptied again by hand
+// looks the same as a look and is treated as one, which drops nothing it held.
 function sessionDraftIsUntouched(): boolean {
   try {
     const raw = sessionGet(DEVICE_DATA_KEY.surveyDraft);
@@ -60,7 +60,7 @@ function sessionDraftIsUntouched(): boolean {
     if (!draft || typeof draft !== "object") return false;
     const empty = (value: unknown) =>
       value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
-    if (!["type", "category", "budget", "avoid"].every((key) => empty(draft[key]))) return false;
+    if (!["type", "category", "budget", "avoid", "bare", "noon", "react"].every((key) => empty(draft[key]))) return false;
     if (empty(draft.hintFor)) return empty(draft.concerns);
     const hinted = typeof draft.hintFor === "string" ? draft.hintFor.split(",") : null;
     const concerns = draft.concerns;
@@ -73,6 +73,19 @@ function sessionDraftIsUntouched(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A draft left before the concerns question holds no concerns, so /survey will take the
+ * resumed ones, which this reading's hint was already added to. Without the mark it would
+ * press again a concern the visitor had turned off.
+ */
+function absorbHint(hintFor: string): void {
+  try {
+    const draft = JSON.parse(sessionGet(DEVICE_DATA_KEY.surveyDraft) ?? "null") as Record<string, unknown> | null;
+    if (!draft || typeof draft !== "object" || draft.concerns !== undefined || draft.hintFor) return;
+    sessionSet(DEVICE_DATA_KEY.surveyDraft, JSON.stringify({ ...draft, hintFor }));
+  } catch {}
 }
 
 /** False when there is no saved result to resume; the session is then left as it was. */
@@ -91,6 +104,8 @@ export function resumeLastResult(): boolean {
     sessionSet(DEVICE_DATA_KEY.surveyDraft, JSON.stringify({ hintFor }));
   } else if (untouched) {
     sessionRemove(DEVICE_DATA_KEY.surveyDraft);
+  } else if (hintFor) {
+    absorbHint(hintFor);
   }
   return true;
 }

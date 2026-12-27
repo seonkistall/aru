@@ -1,5 +1,11 @@
 # What should a shared /studio card link back to?
 
+**2026-12-27: settled by the redesign the owner ordered.** `/studio` no longer holds edited
+copy. It draws the visitor's texture type, so `app/studio/page.tsx` passes that type's page
+(`typeShareUrl`, `/t/<lang>/<type>?via=friend`) as `shareUrl`, and the image itself prints the
+question and the site's address for the apps that drop the link beside a file. What follows
+is the September analysis of the old card, kept as it was written.
+
 Cycle 26, 2026-09-21. **A decision for the owner. Nothing in this cycle implemented any of
 it, deliberately.**
 

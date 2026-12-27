@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { t } from "@/lib/i18n/core";
 import { recordConsentEvent } from "@/lib/consent";
@@ -10,8 +10,11 @@ import { getCurrentPilotSession } from "@/lib/pilot";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { shouldShowFeedback } from "@/lib/ml-collection";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
-
-import { moodShareUrl } from "@/lib/share-link";
+import { DEVICE_DATA_KEY } from "@/lib/device-data";
+import { sessionGet } from "@/lib/session-store";
+import { hasLastResult } from "@/lib/last-result";
+import { isSurvey } from "@/lib/recommend";
+import { ArrowIcon, CameraIcon, SunIcon } from "@/app/components/brand";
 import type { LandmarkerWorker } from "./landmarker-client";
 import { useLandmarker } from "./use-landmarker";
 import { useQualityLoop } from "./use-quality-loop";
@@ -26,31 +29,30 @@ import {
   CAPTURE_PROFILES,
   type CaptureMode,
 } from "./types";
-import { CameraGuide, QualityPanel, ScanModePicker } from "./guide";
+import { CameraGuide, GuideOval, QualityPanel, ScanModePicker } from "./guide";
 import { ResultCard } from "./result-card";
 import { Feedback } from "./feedback";
-import { Scanning } from "./scanning";
+import { ScanSweep, Scanning } from "./scanning";
 import { ScanControls } from "./scan-controls";
-import { Center } from "./ui";
-import { FlowSteps } from "@/app/components/flow-steps";
-import { Xiaohei } from "@/app/components/sketch";
+import { DeviceIcon } from "./icons";
 import { InfoSheet } from "./info-sheet";
-import {
-  cameraFrame,
-  debugStyle,
-  eyebrow,
-  fallbackText,
-  ghostLink,
-  leadStyle,
-  outlineBtn,
-  primaryBtn,
-  titleStyle,
-  videoStyle,
-} from "./scan-styles";
+import { cameraFrame, debugStyle, frameNote, frameNoteText, liveColumn, videoStyle } from "./scan-styles";
 
 type Phase = "init" | "ready" | "analyzing" | "result" | "noface" | "denied" | "unsupported" | "interrupted";
 
 const CONSENT_STORAGE_ERROR = "동의 기록을 저장하지 못했어요. 브라우저 저장공간을 확인한 뒤 다시 시도해 주세요.";
+
+/** Whether /report has answers to show this photo with. The same order as loadInitialView
+ *  there: this tab's survey, then the saved result. Without either it opens /survey. */
+function hasAnswers(): boolean {
+  const raw = sessionGet(DEVICE_DATA_KEY.survey);
+  if (!raw) return hasLastResult();
+  try {
+    return isSurvey(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
 
 export default function Scan() {
   // scan_started fires at the shutter, so everything /scan lost before that —
@@ -81,8 +83,7 @@ export default function Scan() {
   const [interruptReason, setInterruptReason] = useState<CameraInterruptionReason | "backgrounded">("backgrounded");
   const [reads, setReads] = useState<SkinReads | null>(null);
   const [err, setErr] = useState("");
-  const [shareCopied, setShareCopied] = useState(false);
-  const [shareErr, setShareErr] = useState("");
+  const [answered, setAnswered] = useState(false);
   const [consent, setConsent] = useState(false);
   const [datasetConsent, setDatasetConsent] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("balanced");
@@ -92,6 +93,12 @@ export default function Scan() {
   const [infoOpen, setInfoOpen] = useState(false);
   useEffect(() => {
     phaseRef.current = phase;
+    if (phase !== "analyzing") return;
+    // Read while the photo is analysed, so the result opens with its buttons settled.
+    /* eslint-disable-next-line react-hooks/set-state-in-effect */
+    setAnswered(hasAnswers());
+    // The options sit below the shutter, and auto capture can fire while they are on screen.
+    window.scrollTo({ top: 0 });
   }, [phase]);
   const {
     delegate: landmarkerDelegate,
@@ -322,26 +329,9 @@ export default function Scan() {
     }
   }, [phase]);
 
- function reset() {
+  function reset() {
     setReads(null);
-    setShareErr("");
     void startCamera();
-  }
-
-  // One-tap viral loop: copy the mood invite link to the clipboard — no file
-  // pickers or share sheets, so passing it into any chat is frictionless.
-  async function shareResultCard() {
-    if (!reads) return;
-    setShareErr("");
-    const url = moodShareUrl({ oil: reads.oil.level, redness: reads.redness.level, pores: reads.pores.level });
-    try {
-      await navigator.clipboard.writeText(url);
-      recordFunnelEvent("share_clicked", { surface: "scan_result", mode: "clipboard" });
-      setShareCopied(true);
-      window.setTimeout(() => setShareCopied(false), 2400);
-    } catch {
-      setShareErr(t("공유에 실패했어요. 잠시 후 다시 시도해 주세요."));
-    }
   }
 
   function toggleAiConsent(next: boolean) {
@@ -394,223 +384,216 @@ export default function Scan() {
   else if (phase === "unsupported") announcement = t("이 브라우저에서는 카메라를 사용할 수 없어요.");
 
   return (
-    <main className="px-5 py-9" style={{ background: "var(--paper)", minHeight: "100dvh" }}>
-      <div className="mx-auto" style={{ maxWidth: 420 }}>
-        <p style={eyebrow}>{t("30초 피부 체크")}</p>
-        <FlowSteps current="scan" />
-        <h1 style={titleStyle}>{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>
-        <p style={leadStyle}>{t("얼굴을 가이드에 맞추면 빛과 각도를 확인한 뒤 자동으로 촬영해요.")}</p>
-        <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+    <main className="page page-top" style={{ minHeight: "min(calc(100svh - var(--header-h)), 760px)", display: "flex", flexDirection: "column", paddingBottom: 24 }}>
+      <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
 
-        {phase !== "result" && (
-          <div style={cameraFrame}>
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
-              style={videoStyle(phase === "ready" || phase === "analyzing")}
-            />
-            {phase === "ready" && guideState === "ready" && <CameraGuide quality={quality} mode={captureMode} zones={zones} />}
-            {phase === "ready" && guideState === "loading" && (
-              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, background: "rgba(255,255,255,.78)" }}>
-                <Xiaohei size={64} pose="magnify" bob />
-                <p style={{ fontFamily: "var(--font-display)", fontSize: 20, color: "var(--ink)" }}>{t("얼굴 가이드 불러오는 중…")}</p>
-              </div>
-            )}
-            {phase === "ready" && guideState === "failed" && (
-              <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10, padding: 24, textAlign: "center", background: "rgba(255,255,255,.92)" }}>
-                <p style={fallbackText}>{t("얼굴 가이드를 불러오지 못했어요.")}<br />{t("네트워크를 확인하고 다시 시도해 주세요.")}</p>
-                <button onClick={retryGuide} style={primaryBtn}>{t("다시 시도")}</button>
-                <a href="/survey" style={ghostLink}>{t("카메라 없이 설문으로 시작하기")}</a>
-              </div>
-            )}
-            {phase === "init" && (
-              <Center>
-                <div style={{ maxWidth: 320, background: "rgba(0,0,0,.58)", borderRadius: 14, padding: "20px 18px" }}>
-                  <p style={{ fontFamily: "var(--font-display)", fontSize: 25, color: "#fff", marginBottom: 12 }}>{t("30초 피부 체크, 시작해볼까요?")}</p>
-                  <div style={{ display: "grid", gap: 9, marginBottom: 16, textAlign: "start" }}>
-                    {[
-                      ["📷", "얼굴을 가이드에 맞추면 빛과 각도를 확인한 뒤 자동으로 촬영해요."],
-                      ["🔒", "기본 스캔은 기기 안에서만 처리 — 사진은 전송·저장되지 않아요."],
-                      ["✨", "T존·양볼의 유분·붉은기·결을 여러 프레임으로 읽어요."],
-                    ].map(([icon, text]) => (
-                      <div key={text} style={{ display: "flex", gap: 9, alignItems: "flex-start", color: "rgba(255,255,255,.94)", fontSize: 13, lineHeight: 1.45 }}>
-                        <span aria-hidden style={{ flexShrink: 0 }}>{icon}</span>
-                        <span>{t(text)}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <button data-testid="scan-start" onClick={startCamera} style={{ ...primaryBtn, width: "100%" }}>{t("카메라로 살펴보기")}</button>
-                  <a href="/survey" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "100%", minHeight: "var(--tap-min)", textAlign: "center", marginTop: 11, fontSize: 13, color: "rgba(255,255,255,.85)", textDecoration: "underline" }}>
-                    {t("카메라 없이 설문으로 시작하기")}
-                  </a>
-                </div>
-              </Center>
-            )}
-            {phase === "analyzing" && <Scanning step={analysisStep} />}
-            {debugMode && debugInfo && (
-              <div style={{ position: "absolute", top: 6, left: 6, right: 6, background: "rgba(0,0,0,.72)", color: "#fff", fontSize: 10.5, fontFamily: "ui-monospace, Consolas, monospace", lineHeight: 1.5, padding: "6px 8px", borderRadius: 6, pointerEvents: "none", zIndex: 20 }}>
-                {Object.entries(debugInfo).map(([k, v]) => (
-                  <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8, color: typeof v === "boolean" ? (v ? "#7de89a" : "#ff8c7d") : "#fff" }}>
-                    <span style={{ opacity: 0.8 }}>{k}</span>
-                    <span>{String(v)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {phase === "ready" && countdown !== null && (
-              <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, pointerEvents: "none" }}>
-                <span style={{ fontFamily: "var(--font-display)", fontSize: 96, lineHeight: 1, color: "#fff", textShadow: "0 2px 18px rgba(0,0,0,.5)" }}>{countdown}</span>
-                <span style={{ fontFamily: "var(--font-display)", fontSize: 21, color: "#fff", textShadow: "0 1px 10px rgba(0,0,0,.55)" }}>{t("좋아요. 잠시 그대로 있어주세요.")}</span>
-              </div>
-            )}
-            {phase === "denied" && (
-              <Center>
-                <p style={fallbackText}>
-                  {deniedReason === "busy"
-                    ? t("카메라를 다른 앱이 사용 중이에요. 다른 앱을 닫고 다시 시도해 주세요.")
-                    : deniedReason === "notfound"
-                      ? t("연결된 카메라를 찾지 못했어요.")
-                      : deniedReason === "attach"
-                        ? t("카메라는 켜졌는데 화면에 연결하지 못했어요. 다시 시도해 주세요.")
-                        : t("카메라 권한이 필요해요.")}
-                </p>
-                <button onClick={() => void startCamera()} style={primaryBtn}>{t("다시 시도")}</button>
-                <a href="/survey" style={ghostLink}>{t("카메라 없이 설문으로 시작하기")}</a>
-              </Center>
-            )}
-            {phase === "interrupted" && (
-              <Center>
-                <div style={{ maxWidth: 300, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
-                  <p style={{ ...fallbackText, color: "var(--ink)", fontWeight: 700, marginBottom: 6 }}>
-                    {t("카메라가 잠시 멈췄어요.")}
-                  </p>
-                  <p style={{ ...fallbackText, marginBottom: 12 }}>
-                    {interruptReason === "backgrounded"
-                      ? t("계속하려면 카메라를 다시 켜주세요.")
-                      : t("다른 앱이 카메라를 쓰고 있을 수 있어요. 그 앱을 닫고 다시 켜주세요.")}
-                  </p>
-                  <button onClick={() => void startCamera()} style={primaryBtn}>{t("카메라 다시 켜기")}</button>
-                  <a href="/survey" style={ghostLink}>{t("카메라 없이 설문으로 시작하기")}</a>
-                </div>
-              </Center>
-            )}
-            {phase === "noface" && (
-              <Center>
-                <p style={fallbackText}>{t("피부가 선명하게 보이지 않았어요. 가이드라인에 맞춰서 밝은 곳에서 정면으로 다시 촬영해 주세요.")}</p>
-                <button onClick={() => setPhase("ready")} style={primaryBtn}>{t("다시 시도")}</button>
-                <a href="/survey" style={ghostLink}>{t("카메라 없이 설문으로 시작하기")}</a>
-              </Center>
-            )}
-            {phase === "unsupported" && (
-              <Center>
-                <p style={fallbackText}>{t("이 브라우저에서는 카메라를 사용할 수 없어요.")}</p>
-                <a href="/survey" style={ghostLink}>{t("카메라 없이 설문으로 시작하기")}</a>
-              </Center>
-            )}
-          </div>
-        )}
+      {phase === "init" && (
+        <>
+          <h1 className="d2">{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 가이드에 맞추면 빛과 각도를 확인한 뒤 자동으로 촬영해요.")}</p>
+          <ul style={{ listStyle: "none", margin: "30px 0 0", padding: "0 0 32px", display: "grid", gap: 20 }}>
+            <li style={factRow}>
+              <CameraIcon />
+              <span>{t("이마와 양볼에서 유분, 붉은기, 결을 봐요.")}</span>
+            </li>
+            <li style={factRow}>
+              <SunIcon />
+              <span>{t("창가처럼 빛이 부드러운 곳이 좋아요.")}</span>
+            </li>
+            <li style={factRow}>
+              <DeviceIcon />
+              <span>{t("사진은 이 기기에서 확인해요. 동의 없이 보내거나 저장하지 않아요.")}</span>
+            </li>
+          </ul>
+          <button type="button" data-testid="scan-start" className="btn btn-ink" style={{ marginTop: "auto" }} onClick={startCamera}>{t("카메라로 살펴보기")}</button>
+          <p className="small" style={{ marginTop: 10, textAlign: "center" }}>{t("누르면 브라우저가 카메라를 써도 되는지 물어봐요.")}</p>
+          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+        </>
+      )}
 
-        {phase === "ready" && (
-          <>
-            {staffMode && <ScanModePicker mode={captureMode} onChange={setCaptureMode} />}
-            <div role="status" aria-live="polite" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: quality.face ? "var(--success)" : "var(--text-muted)", fontWeight: 600 }}>
-              <span aria-hidden style={{ width: 8, height: 8, borderRadius: 999, background: quality.face ? "var(--success)" : "var(--muted)", animation: quality.face ? "gyeol-bob 1.1s ease-in-out infinite" : undefined, flexShrink: 0 }} />
-              <span>{quality.face ? t("얼굴 인식됨 · 피부 신호를 읽고 있어요") : t("얼굴을 화면 안에 맞춰주세요")}</span>
+      {(phase === "ready" || phase === "analyzing") && <h1 className="sr-only">{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>}
+
+      {phase !== "result" && (
+        <div style={cameraFrame(phase === "ready" || phase === "analyzing")}>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
+            style={videoStyle}
+          />
+          {phase === "ready" && guideState === "ready" && <CameraGuide quality={quality} zones={zones} />}
+          {phase === "ready" && guideState === "loading" && (
+            <>
+              <GuideOval />
+              <div style={frameNote}>
+                <p style={frameNoteText}>{t("얼굴 가이드 불러오는 중…")}</p>
+              </div>
+            </>
+          )}
+          {phase === "ready" && guideState === "failed" && (
+            <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "center", padding: 24, background: "var(--surface-tint)" }}>
+              <p className="d3">{t("얼굴 가이드를 불러오지 못했어요.")}</p>
+              <p className="body" style={{ marginTop: 6 }}>{t("네트워크를 확인하고 다시 시도해 주세요.")}</p>
+              <button type="button" className="btn btn-ink btn-sm" style={{ marginTop: 18 }} onClick={retryGuide}>{t("다시 시도")}</button>
+              <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
             </div>
-            <QualityPanel quality={quality} requireSteady={captureProfile.requiresSteady} zonesReady={zonesReady} />
-            <ScanControls
-              aiConsent={consent}
-              datasetConsent={datasetConsent}
-              autoCapture={autoCapture}
-              onAiConsentChange={toggleAiConsent}
-              onDatasetConsentChange={toggleDatasetConsent}
-              onAutoCaptureChange={toggleAutoCapture}
-              onInfoOpen={() => setInfoOpen(true)}
-            />
-          </>
-        )}
+          )}
+          {phase === "analyzing" && <ScanSweep />}
+          {debugMode && debugInfo && (
+            <div style={{ position: "absolute", top: 6, left: 6, right: 6, background: "rgb(20 23 26 / 0.8)", color: "#fff", fontSize: 10.5, fontFamily: "var(--font-mono)", lineHeight: 1.5, padding: "6px 8px", borderRadius: 6, pointerEvents: "none", zIndex: 20 }}>
+              {Object.entries(debugInfo).map(([k, v]) => (
+                <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8, color: typeof v === "boolean" ? (v ? "#7de89a" : "#ff8c7d") : "#fff" }}>
+                  <span style={{ opacity: 0.8 }}>{k}</span>
+                  <span>{String(v)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {phase === "ready" && countdown !== null && (
+            <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
+              <span className="tnum" style={{ display: "grid", placeItems: "center", width: 112, height: 112, borderRadius: 56, background: "rgb(20 23 26 / 0.74)", color: "var(--paper)", fontSize: 60, fontWeight: 700, lineHeight: 1 }}>{countdown}</span>
+              <div style={frameNote}>
+                <p style={frameNoteText}>{t("좋아요. 잠시 그대로 있어주세요.")}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
-        {(phase === "ready" || phase === "analyzing") && (
-          <div style={{ position: "sticky", bottom: 0, zIndex: 5, background: "var(--paper)", padding: "10px 0 calc(8px + env(safe-area-inset-bottom))", marginTop: 6 }}>
-            <button
-              data-testid="scan-capture"
-              onClick={capture}
-              disabled={phase === "analyzing" || !canCapture || guideState !== "ready"}
-              style={{
-                ...primaryBtn,
-                width: "100%",
-                opacity: phase === "analyzing" || !canCapture || guideState !== "ready" ? 0.58 : 1,
-                cursor: phase === "analyzing" || !canCapture || guideState !== "ready" ? "default" : "pointer",
-              }}
-            >
-              {t(scanCaptureButtonLabel({ phase, countdown, guideReady: guideState === "ready", canCapture, zonesReady }))}
-            </button>
+      {phase === "ready" && (
+        <div style={liveColumn}>
+          <p role="status" aria-live="polite" style={{ display: "flex", alignItems: "center", gap: 8, margin: "12px 0 0", fontSize: 15, lineHeight: 1.4, fontWeight: 600, color: "var(--ink)" }}>
+            <span aria-hidden style={{ width: 9, height: 9, borderRadius: 5, background: quality.face ? "var(--success)" : "var(--muted)", flexShrink: 0 }} />
+            <span>{quality.face ? t("얼굴 인식됨 · 피부 신호를 읽고 있어요") : t("얼굴을 화면 안에 맞춰주세요")}</span>
+          </p>
+          <QualityPanel quality={quality} requireSteady={captureProfile.requiresSteady} zonesReady={zonesReady} />
+        </div>
+      )}
+      {phase === "analyzing" && (
+        <div style={liveColumn}>
+          <Scanning step={analysisStep} />
+        </div>
+      )}
+
+      {(phase === "ready" || phase === "analyzing") && (
+        <div style={{ ...liveColumn, position: phase === "ready" ? "sticky" : "static", bottom: 0, zIndex: 5, background: "var(--paper)", padding: "12px 0 calc(10px + env(safe-area-inset-bottom))" }}>
+          {err && <p role="alert" style={{ margin: "0 0 10px", fontSize: 14.5, lineHeight: 1.5, color: "var(--alert)" }}>{err}</p>}
+          <button type="button" data-testid="scan-capture" className="btn btn-ink" onClick={capture} disabled={phase === "analyzing" || !canCapture || guideState !== "ready"}>
+            {t(scanCaptureButtonLabel({ phase, countdown, guideReady: guideState === "ready", canCapture, zonesReady }))}
+          </button>
+        </div>
+      )}
+
+      {phase === "ready" && (
+        <div style={liveColumn}>
+          {staffMode && <ScanModePicker mode={captureMode} onChange={setCaptureMode} />}
+          <ScanControls
+            aiConsent={consent}
+            datasetConsent={datasetConsent}
+            autoCapture={autoCapture}
+            onAiConsentChange={toggleAiConsent}
+            onDatasetConsentChange={toggleDatasetConsent}
+            onAutoCaptureChange={toggleAutoCapture}
+            onInfoOpen={() => setInfoOpen(true)}
+          />
+        </div>
+      )}
+
+      {phase === "denied" && (
+        <>
+          <h1 className="d2">{t("카메라 화면을 열지 못했어요")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>
+            {deniedReason === "busy"
+              ? t("카메라를 다른 앱이 사용 중이에요. 다른 앱을 닫고 다시 시도해 주세요.")
+              : deniedReason === "notfound"
+                ? t("연결된 카메라를 찾지 못했어요.")
+                : deniedReason === "attach"
+                  ? t("카메라는 켜졌는데 화면에 연결하지 못했어요. 다시 시도해 주세요.")
+                  : t("카메라 권한이 필요해요.")}
+            {deniedReason === "permission" && (
+              <span style={{ display: "block", marginTop: 4 }}>{t("주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.")}</span>
+            )}
+          </p>
+          <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
+          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+        </>
+      )}
+      {phase === "interrupted" && (
+        <>
+          <h1 className="d2">{t("카메라가 잠시 멈췄어요.")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>
+            {interruptReason === "backgrounded"
+              ? t("계속하려면 카메라를 다시 켜주세요.")
+              : t("다른 앱이 카메라를 쓰고 있을 수 있어요. 그 앱을 닫고 다시 켜주세요.")}
+          </p>
+          <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("카메라 다시 켜기")}</button>
+          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+        </>
+      )}
+      {phase === "noface" && (
+        <>
+          <h1 className="d2">{t("한 번만 더 찍어 볼까요?")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>{t("피부가 선명하게 보이지 않았어요. 가이드라인에 맞춰서 밝은 곳에서 정면으로 다시 촬영해 주세요.")}</p>
+          <button type="button" className="btn btn-ink" style={recover} onClick={() => setPhase("ready")}>{t("다시 시도")}</button>
+          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+        </>
+      )}
+      {phase === "unsupported" && (
+        <>
+          <h1 className="d2">{t("이 브라우저에서는 카메라를 사용할 수 없어요.")}</h1>
+          <p className="body" style={{ marginTop: 10 }}>{t("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.")}</p>
+          <Link href="/survey" className="btn btn-ink" style={recover}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+        </>
+      )}
+
+      {infoOpen && <InfoSheet staffMode={staffMode} onClose={() => setInfoOpen(false)} />}
+
+      {/* 다시 찍기 clears the reading at once; the camera takes a moment to open. */}
+      {phase === "result" && !reads && <h1 className="d2">{t("카메라를 켜는 중이에요")}</h1>}
+      {phase === "result" && reads && (
+        <>
+          <ResultCard reads={reads} />
+          {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
+              only in lib/session-store.ts's in-memory Map, which a full page load empties
+              before the next screen can read it. A new reading already reset the report to
+              its first step (use-capture-analysis.ts). */}
+          <div className="stack" style={{ marginTop: 20, gap: 8 }}>
+            {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
+            {answered ? (
+              <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
+                {reads.retakeRecommended ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
+              </Link>
+            ) : (
+              <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
+                {t("질문 5개에 답하고 결과 보기")} <ArrowIcon size={20} />
+              </Link>
+            )}
+            {!reads.retakeRecommended && <button type="button" className="btn btn-line" onClick={reset}>{t("다시 찍기")}</button>}
           </div>
-        )}
-
-        {err && <p role="alert" style={{ color: "var(--plum-press)", fontSize: 13, marginTop: 10 }}>{err}</p>}
-
-        {infoOpen && <InfoSheet staffMode={staffMode} onClose={() => setInfoOpen(false)} />}
-
-        {phase === "result" && reads && (
-          <>
-            <ResultCard reads={reads} />
-            <p style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", margin: "14px 0 4px" }}>
-              {t("* 조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요.")}
-            </p>
-            {staffMode && getCurrentPilotSession() && (
-              <details style={{ marginTop: 6, fontSize: 12, color: "var(--muted)" }}>
-                <summary style={{ cursor: "pointer", textAlign: "center" }}>{t("디버그 신호 보기")}</summary>
-                <pre style={debugStyle}>
+          <p className="small" style={{ marginTop: 16 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
+          {staffMode && getCurrentPilotSession() && (
+            <details style={{ marginTop: 12, fontSize: 14, color: "var(--text-muted)" }}>
+              <summary style={{ minHeight: "var(--tap-min)", display: "flex", alignItems: "center" }}>{t("디버그 신호 보기")}</summary>
+              <pre style={debugStyle}>
 {`shine = ${reads.raw.shine.toFixed(3)} -> ${reads.oil.value}
 relRedness = ${reads.raw.relRedness.toFixed(4)} -> ${reads.redness.value}
 texture = ${reads.raw.cov.toFixed(3)} -> ${reads.pores.value}
 tzoneL / cheekL = ${reads.raw.tzoneL.toFixed(0)} / ${reads.raw.cheekL.toFixed(0)}`}
-                </pre>
-              </details>
-            )}
-            <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
-              <button onClick={reset} style={{ ...(reads.retakeRecommended ? primaryBtn : outlineBtn), flex: 1 }}>{t("다시 찍기")}</button>
-              {/* <Link>, not <a>: in a browser that refuses site storage the reading is
-                  held only in lib/session-store.ts's in-memory Map, which a full page
-                  load empties before /survey can read it. */}
-              <Link
-                href="/survey"
-                style={{ ...(reads.retakeRecommended ? outlineBtn : primaryBtn), flex: 1, textAlign: "center", textDecoration: "none" }}
-              >
-                {t("설문으로 이어가기")}
-              </Link>
-            </div>
-            <button
-              type="button"
-              onClick={shareResultCard}
-              style={{
-                ...outlineBtn,
-                width: "100%",
-                marginTop: 10,
-                ...(shareCopied ? { borderColor: "var(--success)", color: "var(--success)" } : null),
-              }}
-            >
-              {shareCopied ? t("공유 링크를 복사했어요.") : t("오늘의 피부 리포트 공유하기")}
-            </button>
-            <p role="status" aria-live="polite" style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center", marginTop: 6 }}>
-              {t("친구도 링크에서 30초 만에 자신의 피부를 살펴볼 수 있어요.")}
-            </p>
-            {shareErr && <p role="alert" style={{ fontSize: 12.5, color: "var(--plum-press)", textAlign: "center", marginTop: 8 }}>{shareErr}</p>}
-            <a href="/studio" style={{ display: "block", textAlign: "center", marginTop: 12, fontSize: 13, color: "var(--text-muted)", textDecoration: "underline" }}>
-              {t("공유할 문구 다듬기")}
-            </a>
-            {shouldShowFeedback({ hasReads: Boolean(reads), staffMode, datasetConsent }) && (
-              <Feedback reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} />
-            )}
-          </>
-        )}
-      </div>
+              </pre>
+            </details>
+          )}
+          {shouldShowFeedback({ hasReads: Boolean(reads), staffMode, datasetConsent }) && (
+            <Feedback reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} />
+          )}
+        </>
+      )}
     </main>
   );
 }
 
-// Presentational styles live in ./scan-styles.
+const factRow: CSSProperties = { display: "flex", gap: 14, fontSize: 16, lineHeight: 1.5, color: "var(--ink)", textWrap: "pretty" };
+/** The way back to the camera, under the sentence that says what stopped it. */
+const recover: CSSProperties = { marginTop: 28 };
+const wayOut: CSSProperties = { justifyContent: "center", marginTop: 8 };

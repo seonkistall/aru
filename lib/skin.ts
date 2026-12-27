@@ -522,7 +522,7 @@ function buildSignals(raw: SkinRawFeatures) {
       // both read off this patch, so this is the signal that guards them.
       label: "노출 여유",
       ok: raw.cheekClipped < CHEEK_CLIP_LIMIT,
-      detail: raw.cheekClipped >= CHEEK_CLIP_LIMIT ? "볼이 너무 밝아 색이 날아갔어요" : "볼 색에 여유가 남아 있어요",
+      detail: raw.cheekClipped >= CHEEK_CLIP_LIMIT ? "볼이 너무 밝아 색이 날아갔어요" : "볼 색이 잘 보여요",
     },
     {
       label: "피부 영역",
@@ -654,7 +654,7 @@ export function confidenceLabel(confidence: number): SkinReads["confidenceLabel"
  * 붉은기 뚜렷.
  */
 export function headlineFor(oil: Bucket, redness: Bucket, pores: Bucket) {
-  if (redness.level >= 2) return "오늘은 진정 루틴이 먼저예요";
+  if (redness.level >= 2) return "오늘은 순한 루틴부터 볼게요";
   if (oil.level >= 2 && pores.level >= 1) return "T존 유분과 피부결을 함께 볼게요";
   if (oil.level >= 2) return "T존 유분이 도드라져 보여요";
   if (pores.level >= 2) return "볼 쪽 피부결이 또렷하게 보여요";
@@ -684,12 +684,24 @@ export function overallFor(oil: Bucket, redness: Bucket, pores: Bucket, confiden
 
 // Render-time translation of the narrative: the stored narrative is one
 // assembled Korean sentence (not a dictionary key), so rebuild it from the
-// persisted bucket levels in the active language. In Korean, prefer the
-// stored narrative (it may carry vision-API nuance beyond the template).
+// persisted bucket levels in the active language, joined the way that language joins
+// three short clauses. In Korean, prefer the stored narrative (it may carry vision-API
+// nuance beyond the template).
 export function localizedNarrative(reads: Pick<SkinReads, "oil" | "redness" | "pores"> & { narrative?: string }): string {
   if (getLang() === "ko" && reads.narrative && /[가-힣]/.test(reads.narrative)) return reads.narrative;
-  const parts = narrativeParts(reads.oil, reads.redness, reads.pores).map((part) => t(part));
-  return `${parts[0]}, ${parts[1]}. ${parts[2]}.`;
+  const [oil, redness, pores] = narrativeParts(reads.oil, reads.redness, reads.pores).map((part) => t(part));
+  switch (getLang()) {
+    case "en":
+      return `${oil[0].toUpperCase()}${oil.slice(1)}, ${redness}, and ${pores}.`;
+    case "ja":
+      return `${oil}、${redness}、${pores}。`;
+    case "zh":
+      return `${oil}，${redness}，${pores}。`;
+    case "ar":
+      return `${oil}، و${redness}، و${pores}.`;
+    default:
+      return `${oil}, ${redness}. ${pores}.`;
+  }
 }
 
 export const ATTR_THRESHOLDS: Record<SkinAttr, [number, number]> = {

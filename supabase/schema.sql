@@ -81,7 +81,8 @@ create table if not exists funnel_events (
                                -- home_viewed | share_landed | scan_opened | camera_blocked |
                                -- camera_interrupted |
                                -- scan_started | scan_completed | survey_viewed | survey_completed |
-                               -- reco_viewed | care_viewed | checkin_opened | share_clicked | commerce_clicked
+                               -- reco_viewed | care_viewed | checkin_opened | log_viewed | log_saved |
+                               -- share_clicked | commerce_clicked
   visitor_id text not null,   -- device-generated and, on a public-funnel row, unverifiable
   session_id text not null,
   props jsonb,

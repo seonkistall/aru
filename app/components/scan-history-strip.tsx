@@ -5,9 +5,7 @@
 // mount; renders nothing until there are at least 2 scans to compare.
 import { useEffect, useState } from "react";
 import { getScanHistory, type ScanHistoryEntry } from "@/lib/scan-history";
-import { t } from "@/lib/i18n/core";
-
-const LEVEL_COLOR = ["var(--success)", "var(--bronze)", "var(--plum)"];
+import { getLang, t } from "@/lib/i18n/core";
 
 export function ScanHistoryStrip() {
   const [history, setHistory] = useState<ScanHistoryEntry[]>([]);
@@ -28,32 +26,31 @@ export function ScanHistoryStrip() {
     const day = new Date(ts);
     day.setHours(0, 0, 0, 0);
     const days = Math.round((startOfToday.getTime() - day.getTime()) / 86400000);
-    return days <= 0 ? t("오늘") : t("{days}일 전", { days });
+    return days <= 0 ? t("오늘") : new Intl.RelativeTimeFormat(getLang(), { numeric: "auto", style: "narrow" }).format(-days, "day");
   };
 
   return (
     <section style={wrap}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
-        <p style={label}>{t("내 기록")}</p>
-        <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{t("최근 {n}회 스캔", { n: recent.length })}</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 14 }}>
+        <h2 className="d3">{t("촬영 기록")}</h2>
+        <span style={{ fontSize: 14, color: "var(--text-muted)" }}>{t("최근 {n}회 촬영", { n: recent.length })}</span>
       </div>
-      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", height: 44 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", height: 62 }}>
         {recent.map((entry) => {
           const overall = Math.max(entry.oil, entry.redness, entry.pores); // 0-2
           const h = 14 + overall * 13;
           const level = [t("잔잔"), t("보통"), t("뚜렷")][overall];
           return (
             <div key={entry.ts} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-              <div role="img" aria-label={t("{day}, 신호 {level}", { day: dayLabel(entry.ts), level })} style={{ width: "100%", maxWidth: 26, height: h, borderRadius: 5, background: LEVEL_COLOR[overall] }} />
-              <span style={{ fontSize: 10, color: "var(--faint)" }}>{dayLabel(entry.ts)}</span>
+              <div role="img" aria-label={t("{day}, 신호 {level}", { day: dayLabel(entry.ts), level })} style={{ width: "100%", maxWidth: 26, height: h, borderRadius: 5, background: "var(--ink)" }} />
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{dayLabel(entry.ts)}</span>
             </div>
           );
         })}
       </div>
-      <p style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 8 }}>{t("막대가 낮을수록 신호가 잔잔해요 · 참고용 흐름이에요")}</p>
+      <p style={{ fontSize: 14, color: "var(--text-muted)", marginTop: 10 }}>{t("막대가 낮을수록 신호가 잔잔해요 · 참고용 흐름이에요")}</p>
     </section>
   );
 }
 
-const wrap: React.CSSProperties = { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: "16px 18px", marginBottom: 20 };
-const label: React.CSSProperties = { fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--bronze)", fontWeight: 700 };
+const wrap: React.CSSProperties = { marginTop: 40 };

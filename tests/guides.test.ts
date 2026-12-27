@@ -31,7 +31,7 @@ function guideText(entry: Guide): string[] {
     ...entry.lede,
     entry.lookForHeading,
     entry.lookForIntro,
-    ...entry.lookFor.flatMap((look) => [`${look.role} — ${look.concernLine}`, look.ingredientLine]),
+    ...entry.lookFor.flatMap((look) => [`${look.role}: ${look.concernLine}`, look.ingredientLine]),
     entry.rowsHeading,
     entry.rowsIntro,
     ...entry.rows.flatMap((row) => [
@@ -47,8 +47,10 @@ function guideText(entry: Guide): string[] {
     entry.priceNote,
     "Which one is yours",
     entry.handoff,
-    "Take the 30-second scan →",
-    "Or answer three questions instead",
+    enText("판매처로 이동하는 링크예요. ARU는 이 링크로 수수료를 받지 않아요."),
+    enText("파는 곳 찾아보기"),
+    enText("내 제형 찾기"),
+    enText("카메라로 피부 보기"),
     entry.provenance,
     `Another guide: ${entry.otherGuide.label}`,
   ].filter((text) => text.length > 0);

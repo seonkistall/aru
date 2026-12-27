@@ -1,6 +1,7 @@
 import { CONCERN_ROLES, SKUS, type Avoid, type Category, type Concern, type SkinType, type Sku } from "./skus";
 import { INGREDIENTS } from "./ingredients";
-import { t } from "./i18n/core";
+import type { FeelAnswers } from "./texture-type";
+import { getLang, t } from "./i18n/core";
 
 export type Survey = {
   type: SkinType;
@@ -8,6 +9,8 @@ export type Survey = {
   budget: number;
   avoid: Avoid[];
   category: Category;
+  /** The three feel answers behind `type`. Absent on a survey saved before the quiz asked them. */
+  feel?: FeelAnswers;
 };
 
 /**
@@ -213,37 +216,81 @@ function ingredientTagsFor(sku: Sku, concerns: Concern[]): IngredientTag[] {
 // Survey stores each chip's band ceiling (19000/29000/39000/49000/999999 for
 // 1/2/3/4만원·5만원 이상) — rounding won values mislabels every bucket, so
 // floor back to the chip label.
+/** The quiz sets no price limit; one appears when the visitor picks it on the products
+ *  screen. A sentence about a budget nobody gave would be false, so none is written. */
+export const NO_BUDGET_LIMIT = 999999;
+
 export function budgetLabel(won: number): string {
+  if (won >= NO_BUDGET_LIMIT) return t("가격 상관없음");
   if (won >= 50000) return t("5만원 이상");
-  return t("{n}만원", { n: Math.max(1, Math.floor(won / 10000)) });
+  return t("{n}만원대", { n: Math.max(1, Math.floor(won / 10000)) });
 }
 
-function reasonFor(sku: Sku, survey: Survey, concerns: Concern[], scanApplied: boolean, avoidedClear: boolean, budgetRelaxed: boolean): string {
-  const matched = concerns.filter((concern) => sku.concerns.includes(concern)).slice(0, 2);
-  const budgetText = budgetLabel(survey.budget);
-  const head = matched.length
-    ? t("{concerns} 고민", { concerns: matched.map((concern) => t(concern)).join(", ") })
-    : t("{type} 피부", { type: t(survey.type) });
-  // When the budget was relaxed to fill the category, the pick is over budget —
-  // don't claim it fits the budget; describe it as the closest candidate.
-  let reason = budgetRelaxed
-    ? scanApplied
-      ? t("카메라에서 확인한 피부 특징과 설문 답변을 함께 살펴봤어요. {budget} 예산에 가장 가까운 {category} 제품 후보예요. {head}도 참고했어요.", { head, budget: budgetText, category: t(sku.category) })
-      : t("설문 답변을 살펴보고 {budget} 예산에 가장 가까운 {category} 제품 후보로 정리했어요. {head}도 참고했어요.", { head, budget: budgetText, category: t(sku.category) })
-    : scanApplied
-      ? t("카메라에서 확인한 피부 특징과 {head}, {budget} 예산을 함께 고려한 {category} 제품 후보예요.", { head, budget: budgetText, category: t(sku.category) })
-      : t("{head}, {budget} 예산을 함께 고려한 {category} 제품 후보예요.", { head, budget: budgetText, category: t(sku.category) });
-  if (avoidedClear && survey.avoid.length) reason += ` ${t("요청한 제외 성분 조건도 반영했어요.")}`;
-  if (!efficacyClean(reason).ok) reason = t("{type} 피부와 {budget} 예산을 함께 고려한 {category} 제품 후보예요.", { type: t(survey.type), budget: budgetText, category: t(sku.category) });
-  return reason;
+// English writes these words in lower case inside a sentence; the other languages have none.
+export const inline = (key: string) => (getLang() === "en" ? t(key).toLowerCase() : t(key));
+
+const BETWEEN = { ko: ", ", en: " and ", ja: "、", zh: "、", ar: " و" } as const;
+/** At most two, joined the way a sentence in this language joins them. */
+const pair = (words: string[]) => words.slice(0, 2).join(BETWEEN[getLang()]);
+
+const COMMA = { ko: ", ", en: ", ", ja: "、", zh: "、", ar: "، " } as const;
+/** Any number of words as a list inside a sentence. */
+export const listed = (words: string[]) => words.join(COMMA[getLang()]);
+
+/** At most two ingredients, as that sentence names them. English lowers the first letter
+ *  only, and not of an acronym: "salicylic acid (BHA)", "LHA". */
+const ingredientPair = (names: string[]) =>
+  pair(names.map((name) => t(name)).map((word) => (getLang() === "en" && !/^[A-Z0-9]{2}/.test(word) ? word[0].toLowerCase() + word.slice(1) : word)));
+
+/** Sentences one after another. Japanese and Chinese put no space between them. */
+export const paragraph = (sentences: string[]) => sentences.join(getLang() === "ja" || getLang() === "zh" ? "" : " ");
+
+/** Whether the catalogue lists this product for the visitor's skin type, or for a concern
+ *  they named or the camera saw. */
+function fits(sku: Sku, survey: Survey, concerns: Concern[]): boolean {
+  return sku.forTypes.includes(survey.type) || concerns.some((concern) => sku.concerns.includes(concern));
 }
 
-function toRec(sku: Sku, survey: Survey, concerns: Concern[], scanApplied: boolean, budgetRelaxed: boolean): Recommendation {
+/**
+ * Why this product is on the list, in sentences that are each true of this product: what it
+ * was matched on, what is in it, and how it stands against the limits the visitor set. The
+ * camera is named only for a concern that came from the camera, and a product that matched
+ * nothing says so.
+ */
+function reasonFor(sku: Sku, survey: Survey, concerns: Concern[], avoidedClear: boolean, budgetRelaxed: boolean): string {
+  const list = (items: Concern[]) => pair(items.map(inline));
+  const said = survey.concerns.filter((concern) => sku.concerns.includes(concern));
+  const seen = concerns.filter((concern) => sku.concerns.includes(concern) && !said.includes(concern));
+
+  const base = sku.forTypes.includes(survey.type)
+    ? t("{type} 피부에 맞춰 골랐어요.", { type: inline(survey.type) })
+    : t("같은 종류에서 함께 비교해 볼 제품이에요. 내 피부 타입에 맞춘 제품은 아니에요.");
+  const parts: string[] = [];
+  if (said.length) parts.push(t("{concerns} 고민에 맞춰 골랐어요.", { concerns: list(said) }));
+  if (seen.length) {
+    parts.push(
+      said.length
+        ? t("카메라에서 본 {concerns}도 함께 살펴봤어요.", { concerns: list(seen) })
+        : t("카메라에서 본 {concerns}에 맞춰 골랐어요.", { concerns: list(seen) })
+    );
+  }
+  if (!parts.length) parts.push(base);
+
+  const ingredients = ingredientPair(sku.keyIngredients);
+  if (ingredients) parts.push(t("{ingredients} 성분이 담겨 있어요.", { ingredients }));
+  if (survey.budget < NO_BUDGET_LIMIT) parts.push(budgetRelaxed ? t("고른 가격대보다는 비싼 제품이에요.") : t("고른 가격대에도 맞아요."));
+  if (avoidedClear && survey.avoid.length) parts.push(t("제품 정보에 피하고 싶은 성분이 없다고 나와 있어요."));
+
+  const reason = paragraph(parts);
+  return efficacyClean(reason).ok ? reason : base;
+}
+
+function toRec(sku: Sku, survey: Survey, concerns: Concern[], budgetRelaxed: boolean): Recommendation {
   const avoidedClear = survey.avoid.every((avoid) => sku.freeOf.includes(avoid));
   return {
     sku,
     toneLabel: TONE_LABEL[sku.tone],
-    reason: reasonFor(sku, survey, concerns, scanApplied, avoidedClear, budgetRelaxed),
+    reason: reasonFor(sku, survey, concerns, avoidedClear, budgetRelaxed),
     matchedIngredients: sku.keyIngredients.slice(0, 2),
     matchedConcerns: concerns.filter((concern) => sku.concerns.includes(concern)),
     ingredientTags: ingredientTagsFor(sku, concerns),
@@ -285,12 +332,16 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
   const hasPores = scanPores || survey.concerns.includes("모공");
   const dry = survey.concerns.includes("건조") || survey.type === "건성";
   const budgetText = budgetLabel(survey.budget);
+  const matchedTo =
+    survey.budget >= NO_BUDGET_LIMIT
+      ? t("답변이 {type} 피부에 가까워서 고른 단계예요.", { type: inline(survey.type) })
+      : t("{budget} 예산과 {type} 피부에 가까운 답변을 함께 보고 고른 단계예요.", { budget: budgetText, type: inline(survey.type) });
 
   const am: RoutineStep[] = [
     {
       id: "am-cleanse",
       category: "클렌저",
-      title: hasRedness ? t("미지근한 물로 부드럽게 씻기") : hasOil ? t("가볍게 씻고 번들거림 줄이기") : t("피부가 당기지 않게 씻기"),
+      title: hasRedness ? t("미지근한 물로 부드럽게 씻기") : hasOil ? t("가볍고 산뜻하게 씻기") : t("피부가 당기지 않게 씻기"),
       body: hasRedness
         ? t("문지르는 시간을 줄이고, 미지근한 물로 짧게 세안하는 편이 좋아요.")
         : hasOil
@@ -299,12 +350,12 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
       why: scanRedness
         ? t("오늘 카메라에서 볼 쪽 붉은기가 보여 아침은 자극이 덜한 순서로 정리했어요.")
         : saidRedness
-          ? t("설문에서 답해주신 붉은기·민감 고민에 맞춰 아침 세안을 부드럽게 잡았어요.")
+          ? t("붉은기가 고민이라고 답해서 아침 세안을 부드럽게 잡았어요.")
           : scanOil
             ? t("오늘 카메라에서 T존 번들거림이 보여 가벼운 세안부터 시작해요.")
             : saidOil
-              ? t("설문에서 답해주신 유분 고민에 맞춰 아침을 산뜻하게 시작해요.")
-              : t("{type} 피부라고 답해주셔서 당김 없는 세안부터 순서를 잡았어요.", { type: t(survey.type) }),
+              ? t("유분이 고민이라고 답해서 아침을 산뜻하게 시작해요.")
+              : t("답변이 {type} 피부에 가까워서 순한 세안부터 순서를 잡았어요.", { type: inline(survey.type) }),
     },
     {
       id: "am-hydrate",
@@ -320,15 +371,14 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
         : scanOil
           ? t("카메라에서 확인한 T존 유분을 참고해 아침 제형은 가볍게 정리했어요.")
           : saidRedness
-            ? t("민감·붉은기 답변에 맞춰 순한 수분 제품을 가운데 뒀어요.")
+            ? t("붉은기가 고민이라고 답해서 순한 수분 제품을 가운데 뒀어요.")
             : saidOil
               ? t("유분 고민 답변에 맞춰 아침에는 가벼운 제형을 골랐어요.")
-              : budgetRelaxed
+              : survey.budget >= NO_BUDGET_LIMIT || budgetRelaxed
                 // The picks are over budget when it was relaxed to fill the category, and
                 // attach() puts picks[0] on this step, so "within your budget" would be
-                // false here, the claim reasonFor() already refuses to make. The pm-hydrate
-                // sentence says what is true instead.
-                ? t("{budget} 예산과 {type} 피부 답변을 함께 보고 고른 단계예요.", { budget: budgetText, type: t(survey.type) })
+                // false here, the claim reasonFor() already refuses to make.
+                ? matchedTo
                 : t("{budget} 예산 안에서 매일 쓰기 부담 없는 제품으로 맞췄어요.", { budget: budgetText }),
     },
     {
@@ -372,7 +422,7 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
             : scanRedness
               ? t("붉은기 신호가 있어서 저녁에도 부드러운 세안을 권해요.")
               : saidRedness
-                ? t("민감 고민 답변에 맞춰 저녁 세안도 순하게 잡았어요.")
+                ? t("붉은기가 고민이라고 답해서 저녁 세안도 순하게 잡았어요.")
                 : t("하루 마무리 세안은 피부 타입과 상관없이 기본이 되는 단계예요."),
     },
     ...(hasPores
@@ -400,7 +450,7 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
         : t("세안 직후 물기가 마르기 전에 수분 단계를 이어주는 흐름이 좋아요."),
       why: survey.avoid.length && picks.some((pick) => pick.avoidedClear)
         ? t("피하고 싶다고 답한 성분이 없는 제품을 우선 살펴봤어요.")
-        : t("{budget} 예산과 {type} 피부 답변을 함께 보고 고른 단계예요.", { budget: budgetText, type: t(survey.type) }),
+        : matchedTo,
     },
     {
       id: "pm-seal",
@@ -409,7 +459,7 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
       body: hasOil
         ? t("번들거림이 고민이면 크림 대신 가벼운 젤 제형을 얇게 발라도 좋아요.")
         : dry
-          ? t("수분 단계가 마르기 전에 크림을 얇게 덮어 밤사이 당김을 줄여보세요.")
+          ? t("수분 단계가 마르기 전에 크림을 얇게 발라 주세요.")
           : t("저녁 마지막 단계는 크림을 얇게 발라 수분을 잠그는 흐름이에요."),
       why: survey.concerns.includes("건조")
         ? t("건조 고민을 답해주셔서 밤 마무리 단계를 챙겼어요.")
@@ -417,7 +467,7 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
           ? t("카메라에서 확인한 유분을 참고해 밤 마무리도 가벼운 제형으로 정리했어요.")
           : saidOil
             ? t("유분 고민 답변에 맞춰 밤 마무리도 가볍게 잡았어요.")
-            : t("{type} 피부 답변에 맞춰 밤 마무리 단계를 잡았어요.", { type: t(survey.type) }),
+            : t("{type} 피부에 가까운 답변에 맞춰 밤 마무리 단계를 잡았어요.", { type: inline(survey.type) }),
     },
   ];
 
@@ -440,8 +490,8 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
       seen.add(hero.id);
       // Tie the step to the hero product's actual ingredients (from the catalog),
       // so the routine reads product-specific rather than a template.
-      const ings = hero.keyIngredients.slice(0, 2);
-      const rawNote = ings.length ? t("{ingredients} 성분이 담겨 있어요.", { ingredients: ings.map((ing) => t(ing)).join("·") }) : undefined;
+      const ingredients = ingredientPair(hero.keyIngredients);
+      const rawNote = ingredients ? t("{ingredients} 성분이 담겨 있어요.", { ingredients }) : undefined;
       // Runtime compliance guard (like reasonFor): drop the note if a future
       // ingredient name ever trips efficacyClean, so nothing leaks to the UI.
       const heroNote = rawNote && efficacyClean(rawNote).ok ? rawNote : undefined;
@@ -495,12 +545,16 @@ export function recommend(survey: Survey, scan: ScanReads = null): RecoResult {
   }
 
   const budgetRelaxed = relaxed === "budget" || relaxed === "both";
-  const picks = diversify(rank(pool)).map((sku) => toRec(sku, survey, concerns, scanApplied, budgetRelaxed));
+  // A category holds two to four products, so without this every type was shown the same
+  // ones. One that is listed for neither the type nor a concern stays only when nothing
+  // else is left, and its reason then says it is not a match.
+  const matching = pool.filter((sku) => fits(sku, survey, concerns));
+  const picks = diversify(rank(matching.length ? matching : pool)).map((sku) => toRec(sku, survey, concerns, budgetRelaxed));
   // Compose the note from every applicable signal — a low-confidence scan must
   // NOT suppress the budget/avoid relaxation disclosure (they can co-occur).
   const noteParts: string[] = [];
   if (!scanApplied && scan) {
-    noteParts.push(t("촬영 조건이 충족되지 않아 사진은 참고만 하고, 설문 답변을 중심으로 정리했어요."));
+    noteParts.push(t("사진이 충분히 선명하지 않아서 내 답변을 중심으로 골랐어요."));
   }
   if (relaxed === "budget" || relaxed === "both") {
     noteParts.push(t("예산 안에서 조건을 모두 만족하는 제품이 적어, 가장 가까운 선택까지 함께 봤어요."));
@@ -508,7 +562,7 @@ export function recommend(survey: Survey, scan: ScanReads = null): RecoResult {
   if (relaxed === "avoid" || relaxed === "both") {
     noteParts.push(t("선택한 제외 성분을 모두 피한 제품이 적어 기준을 조금 넓혔어요. 구매 전 전성분을 확인해 주세요."));
   }
-  const note = noteParts.length ? noteParts.join(" ") : undefined;
+  const note = noteParts.length ? paragraph(noteParts) : undefined;
 
   return { picks, routine: routineFor(survey, concerns, picks, scan, scanApplied, budgetRelaxed), relaxed, scanApplied, note };
 }

@@ -6,10 +6,10 @@
 // then because the page carried no build-dependent content — this cycle edits it, so it
 // does now). Renaming the cache is what cycle 45 rejected for MEDIAPIPE_CACHE, and for a
 // reason that does not apply here: that one holds 15234257 bytes a warm visitor would
-// re-download, this one holds one 3066-byte file. Changing this constant is itself a
+// re-download, this one holds one 3490-byte file. Changing this constant is itself a
 // change to the worker's bytes, so it re-runs `install`, and `activate` already deletes
 // every cache not in ACTIVE_CACHES, which drops the old one.
-const SHELL_CACHE = "aru-shell-2adcc808";
+const SHELL_CACHE = "aru-shell-015f6a41";
 const MEDIAPIPE_CACHE = "aru-mediapipe-v1";
 const ACTIVE_CACHES = new Set([SHELL_CACHE, MEDIAPIPE_CACHE]);
 

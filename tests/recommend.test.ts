@@ -11,10 +11,10 @@ const baseSurvey: Survey = {
 
 describe("budgetLabel", () => {
   it("maps chip won values back to their bucket label", () => {
-    expect(budgetLabel(15000)).toBe("1만원");
-    expect(budgetLabel(25000)).toBe("2만원");
-    expect(budgetLabel(35000)).toBe("3만원");
-    expect(budgetLabel(49000)).toBe("4만원");
+    expect(budgetLabel(15000)).toBe("1만원대");
+    expect(budgetLabel(25000)).toBe("2만원대");
+    expect(budgetLabel(35000)).toBe("3만원대");
+    expect(budgetLabel(49000)).toBe("4만원대");
   });
 
   it("collapses everything at/above 50k into the top bucket", () => {
@@ -105,7 +105,7 @@ describe("recommend()", () => {
     const result = recommend({ type: "복합성", concerns: [], budget: 19000, avoid: [], category: "토너" }, null);
     expect(result.relaxed).not.toBe("budget");
     expect(result.relaxed).not.toBe("both");
-    expect(budgetLabel(19000)).toBe("1만원");
+    expect(budgetLabel(19000)).toBe("1만원대");
   });
 
   it("keeps the budget-relaxation note even alongside a low-confidence scan", () => {
@@ -116,7 +116,7 @@ describe("recommend()", () => {
       { oil: 1, redness: 0, pores: 0, confidence: 0.4, retakeRecommended: true }
     );
     expect(result.relaxed).toBe("budget");
-    expect(result.note).toContain("촬영 조건"); // low-confidence camera line present
+    expect(result.note).toContain("사진이 충분히 선명하지 않아서"); // low-confidence camera line present
     expect(result.note).toContain("예산"); // budget relaxation NOT suppressed
   });
 
@@ -139,8 +139,8 @@ describe("recommend()", () => {
     expect(result.relaxed).toBe("budget");
     for (const pick of result.picks) {
       // over-budget picks must not assert they were chosen to fit the budget
-      expect(pick.reason).not.toContain("예산을 함께 보고 고른");
-      expect(pick.reason).toContain("가장 가까운");
+      expect(pick.reason).not.toContain("고른 가격대에도 맞아요");
+      expect(pick.reason).toContain("고른 가격대보다는 비싼");
       expect(efficacyClean(pick.reason).ok, `reason: ${pick.reason}`).toBe(true);
     }
   });
@@ -153,7 +153,7 @@ describe("recommend()", () => {
     const amHydrate = result.routine.am.find((s) => s.id === "am-hydrate");
     expect(amHydrate?.heroSku?.price).toBeGreaterThan(19000);
     expect(amHydrate?.why).not.toContain("예산 안에서");
-    expect(amHydrate?.why).toContain("예산과 건성 피부 답변을 함께 보고 고른");
+    expect(amHydrate?.why).toContain("예산과 건성 피부에 가까운 답변을 함께 보고 고른");
   });
 
   it("still says within budget when nothing was relaxed", () => {

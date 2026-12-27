@@ -11,9 +11,9 @@ import { DEVICE_DATA_KEY } from "./device-data";
 // product success, or a prevented failure.
 
 export type FunnelEventKind =
-  // A visitor opened a link someone shared (#m=NNN). Recorded on the landing
-  // page, client-side, from the hash that was already being read there — no new
-  // network call and nothing extra leaves the device.
+  // A visitor opened a link someone shared: a type page (/t/{lang}/{type}?via=friend) or
+  // an older mood link (#m=NNN on the landing page). Read client-side from the address
+  // that is already open — no new network call and nothing extra leaves the device.
   | "share_landed"
   // The landing page itself. Nothing was recorded here at all, so "arrived at ARU"
   // had no count and every ratio below started somewhere further down the page.
@@ -45,6 +45,10 @@ export type FunnelEventKind =
   // /checkin mount — the landing page for every re-engagement email, and the only
   // measure of whether those emails bring anyone back.
   | "checkin_opened"
+  // The weekly log. `log_saved` carries how many weeks this device has on record, which
+  // is the only measure of whether anyone comes back in week 2 and week 4.
+  | "log_viewed"
+  | "log_saved"
   | "share_clicked"
   | "commerce_clicked";
 
@@ -322,6 +326,8 @@ export const FUNNEL_ORDER: FunnelEventKind[] = [
   "reco_viewed",
   "care_viewed",
   "checkin_opened",
+  "log_viewed",
+  "log_saved",
   "share_clicked",
   "commerce_clicked",
 ];

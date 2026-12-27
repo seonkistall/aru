@@ -63,7 +63,7 @@ describe("per-locale dictionary loading", () => {
     const core = await freshCore();
     const expected: Record<string, string> = {
       ja: "カメラをもう一度オンにする",
-      zh: "重新打开摄像头",
+      zh: "重新打开相机",
       ar: "إعادة تشغيل الكاميرا",
     };
     await core.loadDict(lang);

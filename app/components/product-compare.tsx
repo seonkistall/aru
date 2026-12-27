@@ -4,10 +4,9 @@
 // screens; live price, option, and ingredient changes are verified at merchant.
 import type { Recommendation } from "@/lib/recommend";
 import { budgetBand } from "@/lib/skus";
-import { ProductVisual } from "./product-visual";
 import { t } from "@/lib/i18n/core";
 
-export function ProductCompare({ picks }: { picks: Recommendation[] }) {
+export function ProductCompare({ picks, avoiding }: { picks: Recommendation[]; avoiding: boolean }) {
   if (picks.length < 2) return null;
 
   const rows: { label: string; render: (p: Recommendation) => React.ReactNode }[] = [
@@ -23,37 +22,39 @@ export function ProductCompare({ picks }: { picks: Recommendation[] }) {
     {
       label: t("핵심 성분"),
       render: (p) => (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div style={{ display: "grid", gap: 2 }}>
           {p.ingredientTags.slice(0, 3).map((tag) => (
             <span key={tag.name} style={miniTag}>{t(tag.name)}</span>
           ))}
         </div>
       ),
     },
-    {
-      label: t("제외 성분 반영"),
+  ];
+  // With nothing to avoid, every product would pass a test nobody set.
+  if (avoiding) {
+    rows.push({
+      label: t("피하고 싶은 성분"),
       render: (p) =>
         p.avoidedClear ? (
-          <span style={{ color: "var(--success)", fontWeight: 700 }} aria-label={t("반영됨")}>{t("✓ 반영")}</span>
+          <span style={{ color: "var(--success)", fontWeight: 700 }}>{t("✓ 없음")}</span>
         ) : (
-          <span style={{ color: "var(--text-muted)" }} aria-label={t("미반영")}>{t("— 확인 필요")}</span>
+          <span style={{ color: "var(--text-muted)" }}>{t("전성분 확인 필요")}</span>
         ),
-    },
-  ];
+    });
+  }
 
   return (
     <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-      <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 340, fontSize: 12.5 }}>
+      <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 340, fontSize: 14 }}>
         <thead>
           <tr>
             <th scope="col" style={{ ...cell, ...stickyCol, textAlign: "start" }} />
-            {picks.map((p, i) => (
+            {picks.map((p) => (
               <th scope="col" key={p.sku.id} style={{ ...cell, textAlign: "center", verticalAlign: "top" }}>
-                <div style={{ width: 40, height: 40, margin: "0 auto 6px" }}>
-                  <ProductVisual category={p.sku.category} brand={p.sku.brand} />
-                </div>
-                <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>{t("{rank}순위", { rank: i + 1 })} · {t(p.sku.brand)}</div>
-                <div style={{ fontSize: 12, color: "var(--ink)", lineHeight: 1.25, marginTop: 2 }}>{t(p.sku.name)}</div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.sku.image} alt="" width={52} height={52} loading="lazy" style={{ width: 52, height: 52, borderRadius: 8, margin: "0 auto 8px", objectFit: "cover" }} />
+                <div style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 600 }}>{t(p.sku.brand)}</div>
+                <div style={{ fontSize: 13.5, color: "var(--ink)", lineHeight: 1.35, marginTop: 2 }}>{t(p.sku.name)}</div>
               </th>
             ))}
           </tr>
@@ -69,7 +70,7 @@ export function ProductCompare({ picks }: { picks: Recommendation[] }) {
           ))}
         </tbody>
       </table>
-      <p style={{ fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.45, margin: "10px 8px 0" }}>
+      <p style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5, margin: "10px 0 0" }}>
         {t("현재 가격, 옵션, 전성분은 판매처에서 다시 확인해 주세요.")}
       </p>
     </div>
@@ -81,4 +82,4 @@ const cell: React.CSSProperties = { padding: "9px 8px", borderBottom: "1px solid
 // runs the other way, so a column pinned to the physical left unpins and slides
 // off the viewport instead of holding the row labels in place.
 const stickyCol: React.CSSProperties = { position: "sticky", insetInlineStart: 0, background: "var(--surface)", zIndex: 1, whiteSpace: "nowrap" };
-const miniTag: React.CSSProperties = { fontSize: 10.5, color: "var(--ink-soft)", background: "var(--paper)", border: "1px solid var(--line)", borderRadius: 5, padding: "2px 5px" };
+const miniTag: React.CSSProperties = { fontSize: 13, color: "var(--ink-soft)" };

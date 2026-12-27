@@ -15,6 +15,11 @@ export type ScanHistoryEntry = {
 const KEY = DEVICE_DATA_KEY.scanHistory;
 const MAX = 30;
 
+const isEntry = (value: unknown): value is ScanHistoryEntry =>
+  typeof value === "object" &&
+  value !== null &&
+  (["oil", "redness", "pores", "ts"] as const).every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
+
 /**
  * Guarded with `Array.isArray`, because the two corruption modes were reaching very
  * different places. A TRUNCATED value throws in `JSON.parse` and the catch returns
@@ -33,7 +38,7 @@ export function getScanHistory(): ScanHistoryEntry[] {
   if (typeof window === "undefined") return [];
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(KEY) || "[]");
-    return Array.isArray(parsed) ? (parsed as ScanHistoryEntry[]) : [];
+    return Array.isArray(parsed) ? parsed.filter(isEntry) : [];
   } catch {
     return [];
   }

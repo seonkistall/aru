@@ -47,15 +47,15 @@ export function ReengageOptIn() {
   if (state === "done") {
     return (
       <div style={box}>
-        <p role="status" style={{ fontSize: 13.5, color: "var(--success)", margin: 0 }}>{t("알림을 신청했어요. 2주 뒤에 잊지 않도록 알려드릴게요.")}</p>
+        <p role="status" style={{ fontSize: 15, color: "var(--success)", margin: 0 }}>{t("알림을 신청했어요. 2주 뒤에 잊지 않도록 알려드릴게요.")}</p>
       </div>
     );
   }
 
   return (
     <div style={box}>
-      <p style={{ fontSize: 13.5, color: "var(--ink)", fontWeight: 700, margin: "0 0 4px" }}>{t("2주 뒤, 루틴은 잘 맞는지 같이 확인해 볼까요?")}</p>
-      <p style={{ fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5, margin: "0 0 10px" }}>
+      <h2 className="d3">{t("2주 뒤, 루틴은 잘 맞는지 같이 확인해 볼까요?")}</h2>
+      <p className="body" style={{ marginTop: 8 }}>
         {t("2주와 4주 뒤에 한 번씩 이메일로 가볍게 알려드릴게요. 원할 때 언제든 그만 받을 수 있어요.")}
       </p>
       <form
@@ -63,14 +63,8 @@ export function ReengageOptIn() {
           event.preventDefault();
           void submit();
         }}
-        // `flexWrap` and the 200px basis, together, are what keep the field usable at
-        // 360px. The button is `flexShrink: 0` and its label is a translated sentence,
-        // so on a single line it took whatever width its locale needed and the input —
-        // `flex: 1, minWidth: 0` — absorbed the rest. Measured at 360x800 on /report:
-        // the input was 26.3px wide under `ar` and 30.8px under `ja`, against a button
-        // of 209.7px and 205.3px. Wrapping gives the address its own full-width line in
-        // every locale instead of the leftovers of the longest one.
-        style={{ display: "flex", flexWrap: "wrap", gap: 8 }}
+        className="stack"
+        style={{ marginTop: 14, gap: 8 }}
       >
         <input
           type="email"
@@ -85,29 +79,19 @@ export function ReengageOptIn() {
           placeholder={t("이메일 주소")}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          style={{ flex: "1 1 200px", minWidth: 0, minHeight: "var(--tap-min)", fontSize: 14, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8, background: "var(--surface)", color: "var(--ink)" }}
+          className="field"
         />
-        <button
-          type="submit"
-          disabled={!consent || !email.trim() || state === "sending"}
-          style={{ flexShrink: 0, minHeight: "var(--tap-min)", background: "var(--ink)", color: "#fff", border: "none", borderRadius: 8, padding: "10px 16px", fontSize: 14, fontWeight: 700, cursor: "pointer", opacity: !consent || !email.trim() || state === "sending" ? 0.5 : 1 }}
-        >
+        <label style={{ display: "flex", alignItems: "center", minHeight: "var(--tap-min)", gap: 10, fontSize: 14.5, color: "var(--ink-soft)", cursor: "pointer" }}>
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ accentColor: "var(--ink)", width: 20, height: 20, flexShrink: 0 }} />
+          <span>{t("리마인드 발송을 위해 이메일 저장에 동의해요")}</span>
+        </label>
+        <button type="submit" disabled={!consent || !email.trim() || state === "sending"} className="btn btn-ink btn-sm">
           {state === "sending" ? "…" : t("이메일로 알림 받기")}
         </button>
       </form>
-      <label style={{ display: "flex", alignItems: "center", minHeight: "var(--tap-min)", gap: 8, marginTop: 9, fontSize: 12.5, color: "var(--text-muted)", cursor: "pointer" }}>
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ accentColor: "var(--ink)", width: 15, height: 15 }} />
-        <span>{t("리마인드 발송을 위해 이메일 저장에 동의해요")}</span>
-      </label>
-      {state === "error" && <p role="alert" style={{ fontSize: 12, color: "var(--plum-press)", marginTop: 8 }}>{t("지금은 신청이 어려워요. 잠시 후 다시 시도해 주세요.")}</p>}
+      {state === "error" && <p role="alert" style={{ fontSize: 14, color: "var(--alert)", margin: "8px 0 0" }}>{t("지금은 신청이 어려워요. 잠시 후 다시 시도해 주세요.")}</p>}
     </div>
   );
 }
 
-const box: React.CSSProperties = {
-  border: "1px solid var(--line)",
-  borderRadius: 8,
-  padding: "14px 16px",
-  marginTop: 14,
-  background: "var(--surface)",
-};
+const box: React.CSSProperties = { marginTop: 40, paddingTop: 28, borderTop: "1px solid var(--line)" };

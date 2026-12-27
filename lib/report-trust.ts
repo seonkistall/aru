@@ -26,11 +26,19 @@ const SOURCE_LABEL: Record<AnalysisSource, string> = {
   "ml-model": "기기에서 확인",
 };
 
+// What a failed check says. "보류" read as still pending, when the photo had already failed it.
+const FAILED: Record<string, string> = {
+  조명: "조명 부족",
+  반사: "반사 강함",
+  "노출 여유": "사진이 너무 밝음",
+  "피부 영역": "얼굴이 작게 찍힘",
+};
+
 function signalCheck(signal: ConfidenceSignal): string {
-  if (signal.label.includes("빛") || signal.detail.includes("빛")) return signal.ok ? "빛 확인" : "빛 보류";
-  if (signal.label.includes("흔들") || signal.detail.includes("흔들")) return signal.ok ? "흔들림 확인" : "흔들림 보류";
+  if (signal.label.includes("빛") || signal.detail.includes("빛")) return signal.ok ? "빛 확인" : "빛이 너무 강함";
+  if (signal.label.includes("흔들") || signal.detail.includes("흔들")) return signal.ok ? "흔들림 확인" : "흔들림 있음";
   if (signal.label.includes("샘플") || signal.detail.includes("샘플")) return signal.ok ? "피부 샘플 확인" : "피부 샘플 부족";
-  return signal.ok ? `${signal.label} 확인` : `${signal.label} 보류`;
+  return signal.ok ? `${signal.label} 확인` : (FAILED[signal.label] ?? `${signal.label} 확인 필요`);
 }
 
 export function buildReportTrust(reads: ReportTrustInput, scanApplied: boolean): ReportTrust {
@@ -44,7 +52,7 @@ export function buildReportTrust(reads: ReportTrustInput, scanApplied: boolean):
     return {
       tone: "retake",
       title: "사진은 참고만 했어요",
-      body: "촬영 조건이 충족되지 않아 설문 답변을 중심으로 정리했어요. 밝은 곳에서 정면으로 다시 촬영하면 피부 특징을 더 선명하게 확인할 수 있어요.",
+      body: "사진이 충분히 선명하지 않아서 내 답변을 중심으로 정리했어요. 밝은 곳에서 정면으로 다시 촬영하면 피부 특징을 더 선명하게 확인할 수 있어요.",
       sourceLabel: SOURCE_LABEL[reads.source],
       checks,
       reasons,
@@ -53,8 +61,8 @@ export function buildReportTrust(reads: ReportTrustInput, scanApplied: boolean):
   if (!scanApplied) {
     return {
       tone: "survey-led",
-      title: "설문 답변을 중심으로 정리했어요",
-      body: "사진은 참고만 하고, 설문에서 선택한 피부 타입과 고민, 예산을 중심으로 살펴봤어요.",
+      title: "내 답변을 중심으로 정리했어요",
+      body: "사진은 참고만 하고, 내가 답한 피부 타입과 고민, 예산을 중심으로 살펴봤어요.",
       sourceLabel: SOURCE_LABEL[reads.source],
       checks,
       reasons,
@@ -63,7 +71,7 @@ export function buildReportTrust(reads: ReportTrustInput, scanApplied: boolean):
   return {
     tone: "trusted",
     title: "카메라에서 확인한 피부 특징도 참고했어요",
-    body: "사진에서 확인한 특징을 설문 답변과 함께 살펴보고 제품 후보와 루틴을 정리했어요.",
+    body: "사진에서 확인한 특징을 내 답변과 함께 살펴보고 제품과 루틴을 정리했어요.",
     sourceLabel: SOURCE_LABEL[reads.source],
     checks,
     reasons,

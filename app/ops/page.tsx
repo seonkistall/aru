@@ -79,6 +79,8 @@ const emptyFunnel: FunnelSummary = {
     survey_completed: 0,
     reco_viewed: 0,
     care_viewed: 0,
+    log_viewed: 0,
+    log_saved: 0,
     checkin_opened: 0,
     share_clicked: 0,
     commerce_clicked: 0,
@@ -336,6 +338,8 @@ export default function OpsPage() {
             <Row label="Share clicked" value={`${snapshot.funnel.steps.share_clicked}`} />
             <Row label="Share rate" value={`${Math.round(snapshot.funnel.shareRate * 100)}%`} />
             <Row label="Care viewed" value={`${snapshot.funnel.steps.care_viewed}`} />
+            <Row label="Log viewed" value={`${snapshot.funnel.steps.log_viewed}`} />
+            <Row label="Log saved" value={`${snapshot.funnel.steps.log_saved}`} />
             <Row label="Check-in opened" value={`${snapshot.funnel.steps.checkin_opened}`} />
             <Row label="Share landed" value={`${snapshot.funnel.steps.share_landed}`} />
             <Row label="Share activation" value={`${Math.round(snapshot.funnel.viralActivation * 100)}%`} />

@@ -40,7 +40,7 @@ Date: 2026-07-18
 - [x] Register a modern `SUPABASE_SERVICE_ROLE_KEY`; URL, high-entropy sync token, bucket, retention, and allowed origins are set.
 - [x] Set a distinct high-entropy `UNSUBSCRIBE_SECRET` and `CRON_SECRET`.
 - [x] Reject Vercel secret-mask placeholders and weak sync tokens at runtime.
-- [x] Configure a live Vercel Firewall fixed-window limit for `/api/analyze`, `/api/reason`, and `/api/reengage/subscribe` POST: 20 requests per IP per 60 seconds, default 429 action.
+- [x] Configure a live Vercel Firewall fixed-window limit for `/api/analyze`, `/api/reason` (route removed 2026-12-27; the rule can drop it), and `/api/reengage/subscribe` POST: 20 requests per IP per 60 seconds, default 429 action.
 - [ ] Verify AI provider and Resend spending limits/alerts.
 
 ## Physical-device release gate

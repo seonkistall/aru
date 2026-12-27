@@ -123,6 +123,8 @@ grep -rhoP '(?<![A-Za-z])t\(\s*"[^"]+"' app lib --include='*.tsx' --include='*.t
 
 ### `POST /api/reason` — LLM 추천 이유
 
+> 2026-12-27: 이 라우트는 삭제했다. 추천 이유는 `lib/recommend.ts`가 브라우저에서 언어별로 만든다. 아래는 당시 설계다.
+
 ```ts
 // 요청에 lang 추가
 { items: Item[], lang?: "ko" | "en" | "ja" | "zh" }

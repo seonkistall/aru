@@ -3,6 +3,8 @@ import { t } from "@/lib/i18n/core";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { clearSessionFallback } from "@/lib/session-store";
 import type { Survey } from "@/lib/recommend";
+import { TEXTURE_COPY } from "@/lib/texture-copy";
+import { textureType } from "@/lib/texture-type";
 
 /**
  * /report's step navigation dropped keyboard focus to <body>.
@@ -86,9 +88,11 @@ const SURVEY: Survey = { type: "복합성", concerns: ["모공", "붉은기"], b
 
 const NEXT = t("다음");
 const BACK = t("이전");
-// Step 1's heading is the report headline (survey-only here); steps 2 and 3 show their title.
-const ANALYSIS_HEADING = t("{type} 피부를 위한 리포트", { type: t(SURVEY.type) });
-const PICKS_TITLE = t("살펴볼 제품 후보");
+const TYPE_NAME = t(TEXTURE_COPY[textureType(SURVEY).key].name);
+// Step 1's heading is the type; steps 2 and 3 show their title.
+const ANALYSIS_HEADING = TYPE_NAME;
+const PICKS_TITLE = t("{name} 피부에 맞춘 제품", { name: TYPE_NAME });
+const PICKS_TAB = t("제품");
 const ROUTINE_TITLE = t("오늘부터 가볍게 시작할 루틴");
 
 function isElement(value: unknown): value is Element {
@@ -144,6 +148,9 @@ let mounted = new Map<string, FakeNode>();
 let attached = new Set<{ current: unknown }>();
 let focused: FakeNode | null = null;
 let session: ReturnType<typeof memoryStorage>;
+let back: () => void;
+/** How many entries Back has to go through to leave the report. */
+let entryCount: () => number;
 
 function focusable(el: Element) {
   const tag = el.type as string;
@@ -233,7 +240,29 @@ beforeEach(async () => {
   const local = memoryStorage();
   session = memoryStorage();
   session.setItem(DEVICE_DATA_KEY.survey, JSON.stringify(SURVEY));
+  // The browser's history, as far as the page uses it: Back and history.back() move to the
+  // entry before and tell the page. (A browser tells it a moment later; the page has
+  // already changed step by then, so the order does not matter here.)
+  const entries: unknown[] = [null];
+  let at = 0;
+  const popstate = new Set<(event: { state: unknown }) => void>();
+  back = () => {
+    if (at === 0) return;
+    at -= 1;
+    for (const listener of popstate) listener({ state: entries[at] });
+  };
+  entryCount = () => at + 1;
   vi.stubGlobal("window", {
+    history: {
+      get state() {
+        return entries[at];
+      },
+      pushState: (state: unknown) => void entries.splice(++at, entries.length, state),
+      replaceState: (state: unknown) => void (entries[at] = state),
+      back: () => back(),
+    },
+    addEventListener: (type: string, listener: (event: { state: unknown }) => void) => type === "popstate" && popstate.add(listener),
+    removeEventListener: (type: string, listener: (event: { state: unknown }) => void) => type === "popstate" && popstate.delete(listener),
     localStorage: local,
     sessionStorage: session,
     location: { pathname: "/report" },
@@ -243,8 +272,6 @@ beforeEach(async () => {
   });
   vi.stubGlobal("localStorage", local);
   vi.stubGlobal("sessionStorage", session);
-  // The page asks /api/reason for better copy; that request never settles here.
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   focused = null;
   Page = (await import("@/app/report/page")).default as () => unknown;
 });
@@ -306,10 +333,32 @@ describe("/report step navigation focus", () => {
     expect(focused).toMatchObject({ tag: "h1", text: ANALYSIS_HEADING });
   });
 
+  // Back on the products or the routine used to leave the report, for question 1 of the
+  // test, because the steps were one history entry. Found by the 2026-12 redesign review.
+  it("returns to the type on Back, and leaves on the next one", () => {
+    const heading = () => [...mounted.values()].find((node) => node.tag === "h1")?.text;
+    mount();
+    pressNext();
+    pressNext();
+    expect(entryCount()).toBe(2);
+    back();
+    render();
+    expect(heading()).toBe(ANALYSIS_HEADING);
+    expect(session.getItem(DEVICE_DATA_KEY.reportStep)).toBe("0");
+    expect(entryCount()).toBe(1);
+  });
+
+  it("leaves no extra entry behind after going to the products and back by button", () => {
+    mount();
+    pressNext();
+    pressBack();
+    expect(entryCount()).toBe(1);
+  });
+
   it("leaves focus on a step tab that was pressed, as before", () => {
     mount();
-    press(`"2. ${PICKS_TITLE}" tab`, (label) => label === `2. ${PICKS_TITLE}`);
-    expect(focused).toMatchObject({ tag: "button", role: "tab", text: `2. ${PICKS_TITLE}` });
+    press(`"${PICKS_TAB}" tab`, (label) => label === PICKS_TAB);
+    expect(focused).toMatchObject({ tag: "button", role: "tab", text: PICKS_TAB });
     expect([...mounted.values()].find((node) => node.tag === "h1")?.text).toBe(PICKS_TITLE);
   });
 });

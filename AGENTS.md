@@ -8,17 +8,20 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Project Overview
 
-**아루 ARU** is a skin analysis and product recommendation web app combining on-device
-computer vision (MediaPipe), optional cloud vision APIs (Gemini/OpenAI), and a
-research-grade ML training loop. It ships in five languages — English (default),
-Korean, Japanese, Simplified Chinese, and Arabic with right-to-left layout.
+**아루 ARU** is a K-beauty web app: five questions tell a visitor which of eight cosmetic
+textures their skin is closest to, and which products and routine suit it. An on-device
+camera reading (MediaPipe), optional cloud vision (Gemini/OpenAI) and a research-grade ML
+training loop sit behind it. It ships in five languages: Korean, English, Japanese,
+Simplified Chinese, and Arabic with right-to-left layout. The product was rebuilt in
+December 2026; [docs/redesign-2026-12.md](docs/redesign-2026-12.md) says what changed and why.
 
-**Core Loop:**
-1. User scans face with phone camera → MediaPipe extracts skin features (oil, redness, pores)
-2. Optional cloud API enrichment (Gemini-2.0-flash or GPT-4o-mini) for higher confidence
-3. User fills preference survey → AI matches to Korean beauty SKUs (Olive Young, Naver, Coupang)
-4. User opts into consent tracking: "AI analysis" vs "store crop for ML training"
-5. Researchers export labeled crops + consent logs → offline ML pipeline trains MobileNetV3-small on K-beauty selfies
+**Core loop:**
+1. Five questions → a texture type (`lib/texture-type.ts`) plus the skin type and concerns the recommender reads
+2. Up to three Korean beauty SKUs per category (Olive Young, Naver, Coupang, web search) and a routine
+3. The type is shared as `/t/<lang>/<type>`; a friend's result is compared on the way back (`lib/share-type.ts`)
+4. A three-tap weekly log on the device (`lib/skin-log.ts`) shows the weeks before and after a product
+5. Optional: the camera (oil, redness, pores on the device), with cloud enrichment only after consent
+6. Researchers export labeled crops + consent logs → offline ML pipeline trains MobileNetV3-small on K-beauty selfies
 
 **Why This Matters:**
 - On-device ML never fails (phone always computes features); cloud is best-effort enrichment
@@ -80,7 +83,7 @@ Two *independent* consents logged separately in `consent_events` table:
 User can grant 0, 1, or both. **Must record consent BEFORE frame capture.**
 
 ### 5. **Efficacy Term Filtering**
-Output from LLM product reasons must pass `efficacyClean()` check (blocks medical claims):
+Product reasons (written by `reasonFor()` in `lib/recommend.ts`, with no LLM since the 2026-12 redesign) and any LLM output must pass `efficacyClean()` (blocks medical claims):
 ```typescript
 // Banned: "미백", "주름개선", "치료", "효과", "효능", ...
 // Allowed: "이 크림은 피부결 정돈을 돕는 성분이 들어있어요"
@@ -135,7 +138,7 @@ python ml/licensing.py --audit
 ### 🔴 High Risk
 1. **Consent recorded too late** – Must check/record consent BEFORE frame capture, not after
 2. **RLS policies disabled** – Dev mode has no auth enforcement; assumes trusted sync token only
-3. **Efficacy terms not filtered** – New LLM reasons must pass `efficacyClean()` or medical claims slip through
+3. **Efficacy terms not filtered** – Product reasons and LLM output must pass `efficacyClean()` or medical claims slip through
 4. **Session storage auto-clears** – Page refresh wipes survey + scan + reads; context not persistent
 5. **Rate limit on sync** – 12 requests per 60s per origin; batch uploads, don't loop rapid calls
 
@@ -174,18 +177,16 @@ python ml/licensing.py --audit
 
 ```
 USER JOURNEY:
-  Landing (/scan) 
-    ↓ Camera capture (MediaPipe + quality gate)
-  Scan result (/survey)
-    ↓ Optional: Gemini/OpenAI enrichment
-  Recommendation (/report)
-    ↓ sessionStorage caches survey + reads
-  Commerce (/care)
-    ↓ Optional: /api/sync (if sync token + user opts in)
+  / or a shared /t/<lang>/<type>
+    ↓ /survey (five questions)
+  /report (type → products → routine)
+    ↓ share the type, open a shop, start using a product
+  /log (weekly, three taps)   /care (every shop)   /studio (share image)   /checkin (2 and 4 weeks)
+  /scan is an optional step from / or /report: camera + quality gate, then back to the result
+  sessionStorage holds the answers and the reading; the last result is mirrored to localStorage
 
 BACKEND API:
   /api/analyze    → Vision API call (Gemini/OpenAI base64 crop)
-  /api/reason     → LLM-generated product copy (filtered)
   /api/sync       → Batch upload labels/crops/consent to Supabase (sync token)
   /api/funnel     → Public funnel-event ingest. The ONLY unauthenticated write
                     surface: own rate-limit bucket, 32 KiB cap, origin guard,
@@ -195,8 +196,7 @@ BACKEND API:
   /api/reengage/* → Reminder subscribe / unsubscribe / scheduled run
 
 OTHER CONSUMER ROUTES:
-  /studio         → Shareable result card
-  /checkin        → 2-/4-week follow-up
+  /t/<lang>/<type> → 40 server-rendered type pages, one URL per language
   /reco           → Legacy recommendation path, redirects to /report
   /unsubscribe    → Signed reminder opt-out
 
@@ -242,8 +242,11 @@ ML PIPELINE (offline):
 | _(no public Supabase client)_ | Every Supabase call goes through the service-role client below; there is no anon-key client and no RLS surface in this app |
 | [lib/supabase-admin.ts](lib/supabase-admin.ts) | Service-role admin client for /api/sync only |
 | [app/scan/page.tsx](app/scan/page.tsx) | Camera UI, MediaPipe integration, optional Vision API call |
-| [app/survey/page.tsx](app/survey/page.tsx) | Preferences form, sessionStorage persistence |
-| [app/report/page.tsx](app/report/page.tsx) | Results display, LLM reasoning, efficacy filter |
+| [app/survey/page.tsx](app/survey/page.tsx) | The five questions, sessionStorage persistence |
+| [app/report/page.tsx](app/report/page.tsx) | Type, products and routine tabs; reasons come from `lib/recommend.ts` and pass the efficacy filter |
+| [lib/texture-type.ts](lib/texture-type.ts) | Three axes → eight types, and the mapping onto the canonical survey values |
+| [lib/skin-log.ts](lib/skin-log.ts) | The weekly log and the shelf; nothing here leaves the browser |
+| [app/globals.css](app/globals.css) | Design tokens and shared classes (`btn`, `chip`, `row`, `page`) |
 | [app/api/sync/route.ts](app/api/sync/route.ts) | Batch upload endpoint, rate limiting, token validation |
 | [app/api/funnel/route.ts](app/api/funnel/route.ts) | Public funnel ingest — unauthenticated; read its header before editing |
 | [lib/funnel-contract.ts](lib/funnel-contract.ts) | The kind/prop allowlist BOTH the browser flush and the ingest route import. One copy on purpose |

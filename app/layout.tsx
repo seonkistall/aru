@@ -1,15 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource/nanum-pen-script";
 import "./globals.css";
-import { SketchDefs } from "./components/sketch";
 import { LanguageProvider } from "../lib/i18n";
-import { LanguageSwitcher } from "./components/language-switcher";
+import { AppHeader, TabBar } from "./components/app-chrome";
 import { ServiceWorkerRegistration } from "./components/service-worker-registration";
 import { FunnelFlush } from "./components/funnel-flush";
+import { OpenAtTop } from "./components/open-at-top";
 import { PageViewScope } from "./components/page-view-scope";
 import { SITE_URL, seoMetadata } from "../lib/seo";
-
-// Self-hosted Korean display handwriting — used only for short brand moments.
 
 // Metadata follows the product default language (English); the in-app
 // experience localizes itself after load.
@@ -39,10 +36,11 @@ export default function RootLayout({
         <ServiceWorkerRegistration />
         <FunnelFlush />
         <PageViewScope />
-        <SketchDefs />
+        <OpenAtTop />
         <LanguageProvider>
-          <LanguageSwitcher />
+          <AppHeader />
           {children}
+          <TabBar />
         </LanguageProvider>
       </body>
     </html>

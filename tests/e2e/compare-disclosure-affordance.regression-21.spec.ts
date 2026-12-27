@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+import { openReportTab } from "./support/quiz";
 
 /**
  * Regression: the "추천 제품 비교" row on /report's picks step is a `<details>`, and
@@ -18,69 +19,81 @@ import { expect, test } from "@playwright/test";
  * the same affordance /care's merchant expander already carries, and it is vertical,
  * so unlike the forward arrows it needs no RTL mirroring — the flex row puts it at the
  * inline end by itself.
+ *
+ * REDESIGN, 2026-12. The glyph is gone and the marker is drawn: a 10px box with two borders,
+ * turned so that its corner points down when the row is shut and up when it is open, still
+ * driven off `details[open]`. The products step has two kinds of these rows now, the
+ * comparison and the ingredients on every card, and both summaries are flex rows with the
+ * browser's own marker switched off, so both are held here. What is measured is what the
+ * eye gets: two painted sides, and the way their corner points.
  */
 
-const READS = {
-  oil: { value: "유분 많음", level: 2, calm: false },
-  pores: { value: "결 약간 보임", level: 1, calm: false },
-  redness: { value: "붉은기 약간", level: 1, calm: false },
-  overall: { value: "균형 관리 필요", level: 2, calm: false },
-  headline: "T존 유분과 피부결을 함께 볼게요",
-  narrative: "T존 유분감이 비교적 뚜렷하고, 볼에 옅은 붉은기가 보여요. 피부결은 약간 보이는 편이에요.",
-  confidence: 0.72, confidenceLabel: "보통", retakeRecommended: false, retakeReasons: [],
-  signals: [{ label: "조명", ok: true, detail: "빛이 충분해요" }], source: "roi-calibrated", raw: {},
-};
-const SCAN = { oil: 2, redness: 1, pores: 1, confidence: 0.72, retakeRecommended: false, source: "roi-calibrated" };
 const SURVEY = '{"type":"지성","concerns":["모공"],"budget":30000,"avoid":[],"category":"토너"}';
 
+/** What the row looks like to somebody who has not touched it. */
+const rowState = (details: Locator) =>
+  details.evaluate((el) => {
+    const summary = el.querySelector("summary")!;
+    const marker = summary.querySelector(".aru-details-marker");
+    const row = summary.getBoundingClientRect();
+    const rtl = getComputedStyle(document.documentElement).direction === "rtl";
+    const base = { open: (el as HTMLDetailsElement).open, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    if (!marker) return { ...base, painted: false, points: "nowhere", atInlineEnd: false };
+    const box = marker.getBoundingClientRect();
+    const style = getComputedStyle(marker);
+    const side = (name: "Top" | "Right" | "Bottom" | "Left") =>
+      style[`border${name}Style`] === "solid" && parseFloat(style[`border${name}Width`]) >= 1 && style[`border${name}Color`] !== "rgba(0, 0, 0, 0)";
+    // The corner the two drawn sides meet in, before the transform, and where it ends up.
+    const corner = { x: side("Right") ? 1 : side("Left") ? -1 : 0, y: side("Bottom") ? 1 : side("Top") ? -1 : 0 };
+    const m = new DOMMatrix(style.transform);
+    const x = m.a * corner.x + m.c * corner.y;
+    const y = m.b * corner.x + m.d * corner.y;
+    const steep = Math.abs(y) > 10 * Math.abs(x);
+    return {
+      ...base,
+      painted: box.width >= 8 && box.height >= 8 && style.visibility === "visible" && Number(style.opacity) > 0 && corner.x !== 0 && corner.y !== 0,
+      points: !steep ? "sideways" : y > 0 ? "down" : "up",
+      // Where the marker sits in the row, in reading order.
+      atInlineEnd: rtl ? box.left - row.left < 20 : row.right - box.right < 20,
+    };
+  });
+
 for (const lang of ["ko", "en", "ar"] as const) {
-  test(`the compare row shows that it opens, under ${lang}`, async ({ browser }) => {
-    test.setTimeout(120_000);
+  test(`the rows that open on the products step show that they do, under ${lang}`, async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     await context.addInitScript(
-      ([l, r, s, sv]) => {
-        localStorage.setItem("aru.lang", l as string);
-        sessionStorage.setItem("gyeol_reads", r as string);
-        sessionStorage.setItem("gyeol_scan", s as string);
-        sessionStorage.setItem("gyeol_survey", sv as string);
+      ([l, survey]) => {
+        localStorage.setItem("aru.lang", l);
+        sessionStorage.setItem("gyeol_survey", survey);
       },
-      [lang, JSON.stringify(READS), JSON.stringify(SCAN), SURVEY] as const,
+      [lang, SURVEY] as const,
     );
     const page = await context.newPage();
     await page.goto("/report");
-    await page.getByRole("tab").nth(1).click();
-    await expect(page.locator("details summary").first()).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await openReportTab(page, 1);
 
-    const state = () =>
-      page.evaluate(() => {
-        const marker = document.querySelector(".aru-details-marker");
-        const details = document.querySelector("details") as HTMLDetailsElement;
-        const box = marker?.getBoundingClientRect();
-        const summary = (document.querySelector("details summary") as HTMLElement).getBoundingClientRect();
-        return {
-          open: details.open,
-          glyph: marker ? getComputedStyle(marker, "::after").content.replaceAll('"', "") : null,
-          // Where the glyph sits relative to the summary, in reading order.
-          atInlineEnd: !!box && (getComputedStyle(document.documentElement).direction === "rtl"
-            ? box.left - summary.left < 20
-            : summary.right - box.right < 20),
-          pageOverflow: document.documentElement.scrollWidth === document.documentElement.clientWidth,
-        };
-      });
+    const compare = page.locator("details").filter({ has: page.locator("table") });
+    await expect(compare, "one row compares the products").toHaveCount(1);
+    const cards = page.getByTestId("product-card");
+    await expect(cards).toHaveCount(3);
+    const rows: [string, Locator, Locator][] = [
+      ["the comparison", compare, compare.locator("table")],
+      ["a card's ingredients", cards.first().locator("details"), cards.first().locator("details ul")],
+    ];
+    // Nothing else on this step opens, so nothing is left out of the check.
+    await expect(page.locator("main details")).toHaveCount(1 + 3);
 
-    const shut = await state();
-    expect(shut.open).toBe(false);
-    expect(shut.glyph).toBe("↓");
-    expect(shut.atInlineEnd).toBe(true);
-    expect(shut.pageOverflow).toBe(true);
+    for (const [name, details, content] of rows) {
+      await expect(details.locator("summary")).toBeVisible();
+      await expect(content).toBeHidden();
+      expect(await rowState(details), `${name}, shut`).toEqual({ open: false, painted: true, points: "down", atInlineEnd: true, pageOverflow: 0 });
 
-    await page.locator("details summary").first().click();
-    const open = await state();
-    expect(open.open).toBe(true);
-    // The glyph is driven off details[open], so it cannot disagree with the panel.
-    expect(open.glyph).toBe("↑");
-    expect(open.atInlineEnd).toBe(true);
-    expect(open.pageOverflow).toBe(true);
+      await details.locator("summary").click();
+      await expect(content).toBeVisible();
+      // Driven off details[open], so the marker cannot disagree with the panel.
+      expect(await rowState(details), `${name}, open`).toEqual({ open: true, painted: true, points: "up", atInlineEnd: true, pageOverflow: 0 });
+    }
 
     await context.close();
   });

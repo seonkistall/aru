@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { tIn } from "@/lib/i18n/server";
 
 /**
  * Regression: a language switch on `/checkin` threw away the answers on a card.
@@ -26,11 +27,16 @@ import { expect, test } from "@playwright/test";
  * /checkin is where every re-engagement email lands
  * (`app/api/reengage/run/route.ts`), so it is the screen ARU's repeat purchases run
  * through.
+ *
+ * 2026-12 redesign: the three questions and their answers are worded differently
+ * (마음에 들었나요? / 쓰는 동안 트러블이 있었나요? / 재구매할래요?), still eight controls and
+ * the same stored values. The answers are pressed by their dictionary text.
  */
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const DRAFT_KEY = "aru_checkin_draft_v1";
 const USE_ID = "lang-switch-use";
+const SAVED = "남겨주신 피드백을 저장했어요.";
 
 async function switchLanguage(page: import("@playwright/test").Page, label: string, code: string) {
   await page.click('button[aria-label="Language"]');
@@ -45,6 +51,8 @@ async function switchLanguage(page: import("@playwright/test").Page, label: stri
     .toBe(false);
 }
 
+const korean = (page: import("@playwright/test").Page, answer: string) =>
+  page.locator("main").getByRole("button", { name: tIn("ko", answer), exact: true });
 const selected = (page: import("@playwright/test").Page) => page.locator('main button[aria-pressed="true"]');
 
 function seedDueProductUse(page: import("@playwright/test").Page) {
@@ -66,19 +74,20 @@ test("a language switch on /checkin keeps the answers that were not saved yet", 
   await page.goto("/checkin");
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
 
-  // The card's eight controls: 만족도 (3), 트러블 (2), 재구매 (2) and 기록하기. Asserted so
+  // The card's eight controls: liked it (3), breakouts (2), buy again (2) and 기록하기. Asserted so
   // a card that stopped rendering cannot pass this test by emptiness.
   await expect(page.locator("main button")).toHaveCount(8);
-  await page.getByRole("button", { name: "좋음" }).click();
-  await page.getByRole("button", { name: "없었어요" }).click();
+  await korean(page, "좋아요").click();
+  await korean(page, "없었어요").click();
   await expect(selected(page)).toHaveCount(2);
   // Two of three answered, so 기록하기 is still disabled: nothing has been saved and
   // nothing is about to be.
-  await expect(page.getByRole("button", { name: "기록하기" })).toBeDisabled();
+  await expect(korean(page, "기록하기")).toBeDisabled();
   expect(await page.evaluate(() => localStorage.getItem("gyeol_checkins"))).toBeNull();
 
   await switchLanguage(page, "English", "en");
   await expect(selected(page), "en must keep both answers").toHaveCount(2);
+  await expect(selected(page), "and they must be the two that were tapped").toHaveText([tIn("en", "좋아요"), tIn("en", "없었어요")]);
   await expect(page.locator("main button")).toHaveCount(8);
 
   // The draft is session-scoped, holds exactly the two answers under the product use's
@@ -100,18 +109,18 @@ test("saving clears the /checkin draft, so a later visit is not restored from a 
   await page.goto("/checkin");
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
 
-  await page.getByRole("button", { name: "좋음" }).click();
-  await page.getByRole("button", { name: "없었어요" }).click();
-  await page.getByRole("button", { name: "할래요" }).click();
+  await korean(page, "좋아요").click();
+  await korean(page, "없었어요").click();
+  await korean(page, "할래요").click();
   await expect(selected(page)).toHaveCount(3);
   expect(await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY)).not.toBeNull();
 
-  const save = page.getByRole("button", { name: "기록하기" });
+  const save = korean(page, "기록하기");
   await expect(save).toBeEnabled();
   await save.click();
   // The card collapses to its saved state, which is the existing behaviour and the
   // signal that `recordCheckin` resolved.
-  await expect(page.getByRole("status")).toHaveText("남겨주신 피드백을 저장했어요.");
+  await expect(page.getByRole("status")).toHaveText(tIn("ko", SAVED));
 
   // The answers live in the check-in record now, so the draft key is gone entirely
   // rather than left holding an empty object.
@@ -133,6 +142,7 @@ test("saving clears the /checkin draft, so a later visit is not restored from a 
 
   // And the saved card is not re-opened by a language switch out of a stale draft.
   await switchLanguage(page, "English", "en");
+  await expect(page.getByRole("status")).toHaveText(tIn("en", SAVED));
   await expect(selected(page)).toHaveCount(0);
   expect(await page.evaluate((key) => sessionStorage.getItem(key), DRAFT_KEY)).toBeNull();
 });

@@ -1,8 +1,10 @@
 import { useMemo } from "react";
+import { CheckIcon } from "@/app/components/brand";
 import { t } from "@/lib/i18n/core";
 import { coverCropFractions } from "@/lib/scan-geometry";
 import { SAMPLING_LANDMARKS } from "@/lib/skin";
-import { modeButtonStyle, modePanelStyle } from "./scan-styles";
+import { OpenIcon } from "./icons";
+import { frameNote, frameNoteText } from "./scan-styles";
 import {
   CAPTURE_MODES,
   CAPTURE_PROFILES,
@@ -14,46 +16,49 @@ import {
   type ZoneRect,
 } from "./types";
 
+/** Staff only: which capture profile the gate uses. */
 export function ScanModePicker({ mode, onChange }: { mode: CaptureMode; onChange: (mode: CaptureMode) => void }) {
-  const active = CAPTURE_PROFILES[mode];
   return (
-    <div style={modePanelStyle}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
-        {CAPTURE_MODES.map((item) => {
-          const selected = item === mode;
-          return (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => onChange(item)}
-              style={{
-                ...modeButtonStyle,
-                background: selected ? "var(--plum)" : "var(--surface)",
-                color: selected ? "var(--on-plum)" : "var(--ink)",
-                borderColor: selected ? "var(--plum)" : "var(--line)",
-              }}
-            >
-              {t(CAPTURE_PROFILES[item].label)}
-            </button>
-          );
-        })}
+    <div style={{ marginTop: 16 }}>
+      <div className="chip-row">
+        {CAPTURE_MODES.map((item) => (
+          <button key={item} type="button" className="chip" aria-pressed={item === mode} onClick={() => onChange(item)}>
+            {t(CAPTURE_PROFILES[item].label)}
+          </button>
+        ))}
       </div>
-      <p style={{ marginTop: 8, color: "var(--ink-soft)", fontSize: 12.5, lineHeight: 1.45 }}>{t(active.hint)}</p>
+      <p className="small" style={{ marginTop: 8 }}>{t(CAPTURE_PROFILES[mode].hint)}</p>
     </div>
   );
 }
 
-export function CameraGuide({ quality, mode, zones }: { quality: Quality; mode: CaptureMode; zones: GuideZones | null }) {
-  const border = quality.score >= 6 ? "rgba(47,125,79,.95)" : quality.score >= 4 ? "rgba(239,138,31,.92)" : "rgba(224,56,44,.9)";
+// Lines over the video are white, and green once what they frame can be captured. They sit
+// on someone's face, not on the page, so neither colour is a page token.
+const WAITING = "rgb(255 255 255 / 0.92)";
+const LOCKED = "rgb(126 226 164)";
+
+/** Where the face goes. Everything outside the outline is dimmed. */
+export function GuideOval({ ready = false }: { ready?: boolean }) {
+  return (
+    <div
+      aria-hidden
+      style={{
+        position: "absolute",
+        inset: "8% 12% 17%",
+        border: `${ready ? 3 : 2}px solid ${ready ? LOCKED : WAITING}`,
+        borderRadius: "48% 48% 45% 45%",
+        boxShadow: "0 0 0 999px rgb(20 23 26 / 0.3)",
+        pointerEvents: "none",
+      }}
+    />
+  );
+}
+
+export function CameraGuide({ quality, zones }: { quality: Quality; zones: GuideZones | null }) {
   const locked = quality.face && quality.centered && quality.distance && quality.brightness && quality.noGlare && quality.skinReady;
   return (
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-      <div style={{ position: "absolute", inset: "8% 12% 17%", border: `2px solid ${border}`, borderRadius: "48% 48% 45% 45%", boxShadow: "0 0 0 999px rgba(0,0,0,.18)" }} />
-      {!zones && <div style={{ position: "absolute", top: "11%", bottom: "20%", left: "50%", width: 1, background: "rgba(255,255,255,.62)" }} />}
-      <div style={{ position: "absolute", top: 14, right: 14, background: "rgba(255,255,255,.9)", border: "1px solid rgba(0,0,0,.12)", borderRadius: 999, color: "var(--ink)", fontSize: 11, fontWeight: 800, padding: "5px 9px" }}>
-        {t(CAPTURE_PROFILES[mode].label)}
-      </div>
+      <GuideOval ready={locked} />
       {zones ? (
         <>
           {zones.contour.map((point, index) => (
@@ -68,42 +73,44 @@ export function CameraGuide({ quality, mode, zones }: { quality: Quality; mode: 
                 marginLeft: -1,
                 marginTop: -1,
                 borderRadius: 999,
-                background: "rgba(255,255,255,.55)",
+                background: "rgb(255 255 255 / 0.55)",
                 transition: "left .3s ease-out, top .3s ease-out",
               }}
             />
           ))}
-          <TrackedZone label={t("이마·T존")} rect={zones.tzone} locked={locked} />
-          <TrackedZone label={t("왼볼 결")} rect={zones.leftCheek} locked={locked} />
-          <TrackedZone label={t("오른볼 결")} rect={zones.rightCheek} locked={locked} />
+          <TrackedZone label={t("이마")} rect={zones.tzone} locked={locked} />
+          <TrackedZone label={t("왼쪽 볼")} rect={zones.leftCheek} locked={locked} />
+          <TrackedZone label={t("오른쪽 볼")} rect={zones.rightCheek} locked={locked} />
         </>
       ) : (
         <>
-          <GuideZone label={t("이마/T존")} style={{ top: "18%", left: "36%", width: "28%", height: "12%" }} />
-          <GuideZone label={t("왼볼 결")} style={{ top: "45%", left: "21%", width: "22%", height: "15%" }} />
-          <GuideZone label={t("오른볼 결")} style={{ top: "45%", right: "21%", width: "22%", height: "15%" }} />
+          <GuideZone label={t("이마")} style={{ top: "18%", left: "34%", width: "32%", height: "11%" }} />
+          <GuideZone label={t("왼쪽 볼")} style={{ top: "45%", left: "19%", width: "25%", height: "13%" }} />
+          <GuideZone label={t("오른쪽 볼")} style={{ top: "45%", right: "19%", width: "25%", height: "13%" }} />
         </>
       )}
-      <div style={{ position: "absolute", left: 18, right: 18, bottom: 18, display: "flex", justifyContent: "center" }}>
-        <span style={{ background: "rgba(255,255,255,.9)", color: "var(--ink)", border: "1px solid rgba(0,0,0,.12)", borderRadius: 8, padding: "8px 12px", fontSize: 13, lineHeight: 1.35, textAlign: "center" }}>
-          {t(quality.message)}
-        </span>
+      <div style={frameNote}>
+        <p style={frameNoteText}>{t(quality.message)}</p>
       </div>
     </div>
   );
 }
 
+const zoneLabel: React.CSSProperties = {
+  position: "absolute",
+  left: "50%",
+  whiteSpace: "nowrap",
+  color: "#fff",
+  fontSize: 12,
+  fontWeight: 700,
+  lineHeight: 1.2,
+  textShadow: "0 0 5px rgb(20 23 26 / 0.75)",
+};
+
 function TrackedZone({ label, rect, locked }: { label: string; rect: ZoneRect; locked: boolean }) {
-  // Camera-focus style corner brackets read as precise measurement, not a box
-  // drawn over the face; the fill only appears once the zone is locked.
-  const stroke = locked ? "rgba(110,220,150,.95)" : "rgba(255,255,255,.9)";
-  const corner = (position: React.CSSProperties, edges: React.CSSProperties): React.CSSProperties => ({
-    position: "absolute",
-    width: 10,
-    height: 10,
-    ...position,
-    ...edges,
-  });
+  // Corner brackets rather than a box drawn over the face; the fill appears once locked.
+  const stroke = `1.8px solid ${locked ? LOCKED : WAITING}`;
+  const corner = (style: React.CSSProperties): React.CSSProperties => ({ position: "absolute", width: 10, height: 10, ...style });
   return (
     <div
       style={{
@@ -112,31 +119,16 @@ function TrackedZone({ label, rect, locked }: { label: string; rect: ZoneRect; l
         top: `${rect.top}%`,
         width: `${rect.width}%`,
         height: `${rect.height}%`,
-        background: locked ? "rgba(47,125,79,.08)" : "transparent",
+        background: locked ? "rgb(126 226 164 / 0.12)" : "transparent",
         borderRadius: 6,
         transition: "left .3s ease-out, top .3s ease-out, width .3s ease-out, height .3s ease-out, background .25s",
       }}
     >
-      <span style={corner({ left: 0, top: 0 }, { borderTop: `1.6px solid ${stroke}`, borderLeft: `1.6px solid ${stroke}`, borderTopLeftRadius: 6 })} />
-      <span style={corner({ right: 0, top: 0 }, { borderTop: `1.6px solid ${stroke}`, borderRight: `1.6px solid ${stroke}`, borderTopRightRadius: 6 })} />
-      <span style={corner({ left: 0, bottom: 0 }, { borderBottom: `1.6px solid ${stroke}`, borderLeft: `1.6px solid ${stroke}`, borderBottomLeftRadius: 6 })} />
-      <span style={corner({ right: 0, bottom: 0 }, { borderBottom: `1.6px solid ${stroke}`, borderRight: `1.6px solid ${stroke}`, borderBottomRightRadius: 6 })} />
-      <span
-        style={{
-          position: "absolute",
-          left: "50%",
-          top: -14,
-          transform: "translateX(-50%)",
-          whiteSpace: "nowrap",
-          color: "rgba(255,255,255,.92)",
-          fontSize: 9.5,
-          fontWeight: 800,
-          letterSpacing: "0.04em",
-          textShadow: "0 1px 8px rgba(0,0,0,.5)",
-        }}
-      >
-        {locked ? `${label} ✓` : label}
-      </span>
+      <span style={corner({ left: 0, top: 0, borderTop: stroke, borderLeft: stroke, borderTopLeftRadius: 6 })} />
+      <span style={corner({ right: 0, top: 0, borderTop: stroke, borderRight: stroke, borderTopRightRadius: 6 })} />
+      <span style={corner({ left: 0, bottom: 0, borderBottom: stroke, borderLeft: stroke, borderBottomLeftRadius: 6 })} />
+      <span style={corner({ right: 0, bottom: 0, borderBottom: stroke, borderRight: stroke, borderBottomRightRadius: 6 })} />
+      <span style={{ ...zoneLabel, top: -18, transform: "translateX(-50%)" }}>{locked ? `${label} ✓` : label}</span>
     </div>
   );
 }
@@ -217,10 +209,11 @@ export function computeGuideZones(landmarks: Landmark[], videoWidth: number, vid
   return { tzone, leftCheek, rightCheek, contour };
 }
 
+/** Before a face is found: roughly where the three areas will be. */
 function GuideZone({ label, style }: { label: string; style: React.CSSProperties }) {
   return (
-    <div style={{ position: "absolute", border: "1px solid rgba(255,255,255,.8)", borderRadius: 999, background: "rgba(47,109,224,.10)", ...style }}>
-      <span style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", whiteSpace: "nowrap", color: "rgba(255,255,255,.94)", fontSize: 10, fontWeight: 800, textShadow: "0 1px 8px rgba(0,0,0,.5)" }}>{label}</span>
+    <div style={{ position: "absolute", border: "1.5px dashed rgb(255 255 255 / 0.7)", borderRadius: 10, ...style }}>
+      <span style={{ ...zoneLabel, top: "50%", transform: "translate(-50%, -50%)" }}>{label}</span>
     </div>
   );
 }
@@ -240,24 +233,16 @@ export function QualityPanel({ quality, requireSteady, zonesReady }: { quality: 
     return base;
   }, [quality, requireSteady, zonesReady]);
   return (
-    /* One column per check put six 47px cells in the 320px content box of a 360px
-       phone, and the cells clipped their own labels: `overflow: hidden` zeroes a grid
-       item's automatic minimum size, so the 1fr tracks shrank below min-content and
-       `whiteSpace: "nowrap"` had nowhere to go. Measured in chromium at 360px on
-       2026-09-20: 20 of the 30 label cells were cut, in all five locales — ko
-       "피부 선명도" lost 24.1px of 71.1px, en "Capture area" 33.6px of 80.6px, ar
-       "منطقة القياس" 29.1px of 76.1px — and `body { overflow-x: hidden }` meant
-       nothing scrolled into view either. This is the screen that tells the user what
-       to fix before the shutter fires, so a half-word is worse here than anywhere.
-       auto-fit at a 96px floor gives three columns of 103.3px at that width, which
-       fits every label in every locale on one line, and six across when there is room
-       for six. The cells may wrap now rather than clip. */
-    <div data-quality-checklist style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: 5, marginTop: 10 }}>
+    // auto-fit, never one column per check: six columns of a 360px phone are 47px each and
+    // cut the labels in every language. The label may wrap; it must not clip. The width cap
+    // stops a fourth column on a wide screen, which leaves the six checks as four and two.
+    <ul data-quality-checklist style={{ listStyle: "none", margin: "10px 0 0", padding: 0, display: "grid", maxWidth: 400, gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: "5px 6px" }}>
       {checks.map(([label, ok]) => (
-        <div key={label} style={{ background: ok ? "#eef5f0" : "var(--surface)", color: ok ? "var(--success)" : "var(--text-muted)", border: "1px solid var(--line)", borderRadius: 8, padding: "7px 2px", textAlign: "center", fontSize: 11, fontWeight: ok ? 700 : 500 }}>
-          {ok ? "✓ " : ""}{t(label)}
-        </div>
+        <li key={label} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 13, lineHeight: 1.35, color: ok ? "var(--ink)" : "var(--text-muted)", fontWeight: ok ? 600 : 400 }}>
+          <span style={{ display: "inline-flex", color: ok ? "var(--success)" : undefined }}>{ok ? <CheckIcon size={15} /> : <OpenIcon size={15} />}</span>
+          <span style={{ minWidth: 0 }}>{t(label)}</span>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }

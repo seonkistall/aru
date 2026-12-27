@@ -37,11 +37,17 @@ export const DEVICE_DATA_KEY = {
   // the survey draft: "delete my device data" has to clear everything ARU puts in a
   // browser, a half-answered check-in included.
   checkinDraft: "aru_checkin_draft_v1",
-  // The card copy on /studio after the visitor has typed over it. Session-scoped
-  // and registered here for the same reason as the check-in draft: "delete my
-  // device data" has to clear everything ARU puts in a browser, a half-edited
-  // share card included.
+  // The image size picked on /studio. Session-scoped, because a language switch remounts
+  // the page, and registered here because "delete my device data" has to clear everything
+  // ARU puts in a browser.
   studioDraft: "aru_studio_draft_v1",
+  // One row a week from /log: how shine, tightness and reactivity compared with usual.
+  skinLog: "aru_skin_log_v1",
+  // Products the visitor typed in on /log themselves (name and start date).
+  shelf: "aru_shelf_v1",
+  // The texture type on the shared page this tab arrived from, so the result can say
+  // which steps the two of them could share. One of eight keys; nothing about the friend.
+  friendType: "aru_friend_type_v1",
 } as const;
 
 type DeviceDataArea = "local" | "session";
@@ -71,6 +77,9 @@ export const DEVICE_DATA_KEYS = [
   { key: DEVICE_DATA_KEY.surveyDraft, area: "session", group: "survey" },
   { key: DEVICE_DATA_KEY.checkinDraft, area: "session", group: "activity" },
   { key: DEVICE_DATA_KEY.studioDraft, area: "session", group: "scan" },
+  { key: DEVICE_DATA_KEY.skinLog, area: "local", group: "activity" },
+  { key: DEVICE_DATA_KEY.shelf, area: "local", group: "activity" },
+  { key: DEVICE_DATA_KEY.friendType, area: "session", group: "survey" },
 ] as const satisfies readonly DeviceDataEntry[];
 
 type DeviceStorageArea = Pick<Storage, "getItem" | "removeItem">;

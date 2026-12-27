@@ -38,8 +38,9 @@ describe("the mask-pack volume", () => {
       registerDict(lang as keyof typeof DICTS, dict);
       setCurrentLang(lang as keyof typeof DICTS);
       const card = renderToStaticMarkup(createElement(ProductCard, { pick: picks[0], placement: "report" }));
-      const compare = renderToStaticMarkup(createElement(ProductCompare, { picks }));
-      expect(card).toContain(`<span>${volume}</span>`);
+      // The table needs two products, and one mask is listed for this survey.
+      const compare = renderToStaticMarkup(createElement(ProductCompare, { avoiding: false, picks: [picks[0], picks[0]] }));
+      expect(card).toContain(volume);
       expect(card).not.toContain("1매");
       expect(compare).toContain(volume);
       expect(compare).not.toContain("1매");
@@ -48,6 +49,6 @@ describe("the mask-pack volume", () => {
 
   it("still reads 1매 in Korean", () => {
     setCurrentLang("ko");
-    expect(renderToStaticMarkup(createElement(ProductCard, { pick: picks[0], placement: "report" }))).toContain("<span>1매</span>");
+    expect(renderToStaticMarkup(createElement(ProductCard, { pick: picks[0], placement: "report" }))).toContain("1매");
   });
 });
