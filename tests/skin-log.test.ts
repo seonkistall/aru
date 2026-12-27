@@ -3,16 +3,17 @@ import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import {
   addShelfItem,
   aroundStart,
+  chartWeeks,
   getShelf,
   getSkinLog,
   loggedThisWeek,
   removeShelfItem,
   saveSkinLog,
   SHELF_NAME_MAX,
-  weekSpan,
   weekStart,
   weekTexture,
   weeklyReminderIcs,
+  withCurrentType,
   type SkinLogEntry,
 } from "@/lib/skin-log";
 import { TEXTURE_KEYS } from "@/lib/texture-type";
@@ -57,11 +58,48 @@ describe("the weekly log", () => {
     expect(loggedThisWeek(getSkinLog(), wednesday + 7 * DAY)).toBeNull();
   });
 
-  it("counts the weeks a chart covers by the calendar, gaps included, and stops at twelve", () => {
-    expect(weekSpan([])).toBe(0);
-    expect(weekSpan([entry(wednesday)])).toBe(1);
-    expect(weekSpan([entry(wednesday - 21 * DAY), entry(wednesday)])).toBe(4);
-    expect(weekSpan([entry(wednesday - 200 * DAY), entry(wednesday)])).toBe(12);
+  it("draws every calendar week up to this one, gaps included, and stops at twelve", () => {
+    const starts = (log: SkinLogEntry[], now = wednesday) => chartWeeks(log, now).weeks.map((week) => Boolean(week.entry));
+    expect(chartWeeks([], wednesday).weeks).toEqual([]);
+    expect(starts([entry(wednesday - 21 * DAY), entry(wednesday)])).toEqual([true, false, false, true]);
+    // Logged last week and the week before, not yet this week: this week is there, empty.
+    expect(starts([entry(wednesday - 14 * DAY), entry(wednesday - 7 * DAY)])).toEqual([true, true, false]);
+    // Seven weeks away: the title says "last n weeks", so they are counted and drawn.
+    expect(starts([entry(wednesday - 56 * DAY), entry(wednesday - 49 * DAY)])).toEqual([true, true, false, false, false, false, false, false, false]);
+    const long = chartWeeks([entry(wednesday - 200 * DAY), entry(wednesday - 7 * DAY), entry(wednesday)], wednesday);
+    expect(long.weeks.at(-1)).toEqual({ start: weekStart(wednesday), entry: entry(wednesday) });
+    expect(long.current).toBe(true);
+    expect(chartWeeks(Array.from({ length: 30 }, (_, i) => entry(wednesday - (29 - i) * 7 * DAY)), wednesday).weeks).toHaveLength(12);
+  });
+
+  it("shows the weeks that were logged to someone back after more than twelve, and does not call them the last", () => {
+    const { weeks, current } = chartWeeks([entry(wednesday - 207 * DAY), entry(wednesday - 200 * DAY)], wednesday);
+    expect(current).toBe(false);
+    expect(weeks.map((week) => Boolean(week.entry))).toEqual([true, true]);
+    // One new week does not make "the last n weeks" out of eleven empty ones, nor push the
+    // earlier entries off a chart that is titled after them.
+    const again = chartWeeks([entry(wednesday - 207 * DAY), entry(wednesday - 200 * DAY), entry(wednesday)], wednesday);
+    expect(again.current).toBe(false);
+    expect(again.weeks.map((week) => week.entry?.ts)).toEqual([wednesday - 207 * DAY, wednesday - 200 * DAY, wednesday]);
+    const many = Array.from({ length: 15 }, (_, i) => entry(wednesday - (45 - i) * 7 * DAY));
+    expect(chartWeeks(many, wednesday).weeks.map((week) => week.entry)).toEqual(many.slice(-12));
+  });
+
+  it("measures this week from the type as it is now, and older weeks from the one they had", () => {
+    const log = [entry(wednesday - 7 * DAY), entry(wednesday)];
+    expect(withCurrentType(log, wednesday, "balm").map((row) => row.base)).toEqual(["dew", "balm"]);
+    expect(withCurrentType(log, wednesday, null)).toEqual(log);
+  });
+
+  it("counts two rows as one week when a change of time zone puts them in one, and keeps both", () => {
+    const older = entry(wednesday - DAY, { shine: 0 });
+    const rows = [entry(wednesday - 14 * DAY), older, entry(wednesday)];
+    data.set(DEVICE_DATA_KEY.skinLog, JSON.stringify(rows));
+    expect(getSkinLog()).toEqual([rows[0], rows[2]]);
+    expect(aroundStart([...getSkinLog(), entry(wednesday + 14 * DAY), entry(wednesday + 21 * DAY)], wednesday + 7 * DAY)?.before).toBe(2);
+    // Back in the first time zone they are two weeks again, so saving another must not drop one.
+    saveSkinLog(entry(wednesday + 7 * DAY));
+    expect(JSON.parse(data.get(DEVICE_DATA_KEY.skinLog)!)).toHaveLength(4);
   });
 
   it("drops rows whose shape it does not know instead of throwing on them", () => {

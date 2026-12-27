@@ -16,6 +16,8 @@ import { TEXTURE_KEYS } from "@/lib/texture-type";
  * 2026-12 redesign: /log joined the noindex pages, and forty public type pages
  * (/t/<language>/<type>) joined the sitemap. They are the only part of the product with an
  * address per language, so they are the only entries that may claim language alternates.
+ * Cycle 127 added their parent, /t/<language>: the address a post in one language links to,
+ * because the preview of `/` can only be in English.
  */
 
 const INDEXABLE = ["/", "/scan", "/survey", "/privacy", "/guide/serum-for-combination-skin", "/guide/toner-for-oily-skin"];
@@ -24,7 +26,9 @@ const NOINDEX = ["/report", "/care", "/log", "/checkin", "/studio", "/unsubscrib
 /** Address segment -> the tag a search engine reads. Written out here, not imported: these
  *  are the served addresses, and a rename breaks every link already shared. */
 const TYPE_PAGE_TAGS = { ko: "ko", en: "en", ja: "ja", zh: "zh-Hans", ar: "ar" } as const;
-const TYPE_PAGES = Object.keys(TYPE_PAGE_TAGS).flatMap((lang) => TEXTURE_KEYS.map((key) => ({ lang, key, path: `/t/${lang}/${key}` })));
+const TYPE_PAGES = Object.keys(TYPE_PAGE_TAGS).flatMap((lang) => TEXTURE_KEYS.map((key) => ({ lang, tail: `/${key}`, path: `/t/${lang}/${key}`, image: `/og/${lang}-${key}.jpg` })));
+const LANG_PAGES = Object.keys(TYPE_PAGE_TAGS).map((lang) => ({ lang, tail: "", path: `/t/${lang}`, image: `/og/${lang}.jpg` }));
+const PAGES_WITH_A_LANGUAGE = [...LANG_PAGES, ...TYPE_PAGES];
 
 /**
  * `/ops`, `/pilot` and `/eval` are internal, and what a crawler is served for them
@@ -47,10 +51,10 @@ const internalRendersHere = process.env.ARU_E2E_SERVER === "dev";
 
 const ORIGIN = "https://aru-beauty.vercel.app";
 
-/** What every page of one type has to name: itself, its four siblings and the default. */
-const alternatesOf = (key: string): [string, string][] => [
-  ...Object.entries(TYPE_PAGE_TAGS).map(([lang, tag]): [string, string] => [tag, `${ORIGIN}/t/${lang}/${key}`]),
-  ["x-default", `${ORIGIN}/t/en/${key}`],
+/** What every page under /t/<language> has to name: itself, its four siblings and the default. */
+const alternatesOf = (tail: string): [string, string][] => [
+  ...Object.entries(TYPE_PAGE_TAGS).map(([lang, tag]): [string, string] => [tag, `${ORIGIN}/t/${lang}${tail}`]),
+  ["x-default", `${ORIGIN}/t/en${tail}`],
 ];
 /** `<link rel="alternate" hreflang href>` in either attribute order, in HTML or in the sitemap. */
 const alternatesIn = (markup: string): [string, string][] =>
@@ -93,18 +97,18 @@ test("sitemap.xml lists the indexable pages and nothing that is noindex", async 
   const body = await response.text();
   const entries = [...body.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
   const locations = entries.map((entry) => /<loc>([^<]+)<\/loc>/.exec(entry)?.[1]);
-  expect(TYPE_PAGES).toHaveLength(40);
+  expect(PAGES_WITH_A_LANGUAGE).toHaveLength(45);
   expect(locations).toEqual([
     ...INDEXABLE.map((path) => (path === "/" ? ORIGIN : `${ORIGIN}${path}`)),
-    ...TYPE_PAGES.map(({ path }) => `${ORIGIN}${path}`),
+    ...PAGES_WITH_A_LANGUAGE.map(({ path }) => `${ORIGIN}${path}`),
   ]);
   for (const path of [...NOINDEX, ...INTERNAL]) expect(locations).not.toContain(`${ORIGIN}${path}`);
   expect(body).not.toContain("<lastmod>");
   // Everywhere else the language is chosen on the same URL, so no alternate can honestly
   // be claimed there.
   for (const entry of entries.slice(0, INDEXABLE.length)) expect(entry).not.toContain("hreflang");
-  for (const [i, { key, path }] of TYPE_PAGES.entries()) {
-    expect(alternatesIn(entries[INDEXABLE.length + i]), path).toEqual(alternatesOf(key));
+  for (const [i, { tail, path }] of PAGES_WITH_A_LANGUAGE.entries()) {
+    expect(alternatesIn(entries[INDEXABLE.length + i]), path).toEqual(alternatesOf(tail));
   }
 });
 
@@ -134,8 +138,8 @@ function jpegSize(file: Buffer): [number, number] {
 }
 
 for (const lang of Object.keys(TYPE_PAGE_TAGS)) {
-  test(`the eight ${lang} type pages are served as indexable, each naming itself and its siblings`, async ({ request }) => {
-    for (const { key, path } of TYPE_PAGES.filter((page) => page.lang === lang)) {
+  test(`the ${lang} entry page and the eight ${lang} type pages are served as indexable, each naming itself and its siblings`, async ({ request }) => {
+    for (const { tail, path, image: file } of PAGES_WITH_A_LANGUAGE.filter((page) => page.lang === lang)) {
       const response = await request.get(path);
       expect(response.status(), path).toBe(200);
       const html = await response.text();
@@ -147,11 +151,11 @@ for (const lang of Object.keys(TYPE_PAGE_TAGS)) {
       expect(/<title[^>]*>([^<]*)<\/title>/.exec(html)?.[1], path).toBe(`${meta('property="og:title"')} | ARU`);
       // An alternate that is not returned by the page it names is ignored, so what the page
       // serves has to be the same list the sitemap gives.
-      expect(alternatesIn(html), path).toEqual(alternatesOf(key));
+      expect(alternatesIn(html), path).toEqual(alternatesOf(tail));
       // Its own picture, in its own language, at the size it declares.
-      expect(meta('property="og:image"'), path).toBe(`${ORIGIN}/og/${lang}-${key}.jpg`);
+      expect(meta('property="og:image"'), path).toBe(`${ORIGIN}${file}`);
       expect([meta('property="og:image:width"'), meta('property="og:image:height"')], path).toEqual(["1200", "630"]);
-      const image = await request.get(`/og/${lang}-${key}.jpg`);
+      const image = await request.get(file);
       expect(image.status(), path).toBe(200);
       expect(jpegSize(await image.body()), path).toEqual([1200, 630]);
     }

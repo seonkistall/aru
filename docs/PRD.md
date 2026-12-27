@@ -130,6 +130,7 @@ K-뷰티 구매자는 제품 수와 과장된 효능 표현 때문에 자신의 
 | 최근 결과·기록·사용 시작·체크인 | localStorage | 재방문·후속 케어 | 사용자가 전체 삭제할 때까지 | 기본 전송 없음 |
 | 주간 기록, 직접 적은 제품 이름과 시작일 | localStorage | 주별 변화와 제품 시작 전후 비교 | 최대 156주·제품 60개, `/privacy`에서 따로 또는 전체 삭제 | 전송 없음. funnel에는 저장 사실과 기록한 주 수만 남음 |
 | 친구가 보낸 제형 이름 | sessionStorage | 두 결과 비교 | 탭 종료 | 전송 없음 |
+| 이 기기에 처음 저장한 시각 | localStorage, 탭마다 sessionStorage 사본 | 다른 탭에서 전체 삭제했는지 확인 | 전체 삭제 또는 탭 종료 | 전송 없음 |
 | 익명 funnel 이벤트 | localStorage, 선택형 비공개 sync | 제품 퍼널 집계 | 기기 최대 1,000건; 사용자 삭제 가능 | 인증된 `/api/sync`만 |
 | 동의·라벨·파일럿 메타데이터 | localStorage, 선택형 비공개 sync | 감사·품질 평가 | 사용자 삭제 또는 운영 연구 보존 정책 | 정확한 범위 동의 + 인증된 sync |
 | 학습용 피부 크롭 | localStorage/private Storage | 파일럿 캘리브레이션 | 기본 180일; 만료·철회 시 삭제/제외 처리 | `learning_crop` 동의 + 파일럿 scope 일치 |
@@ -150,7 +151,7 @@ K-뷰티 구매자는 제품 수와 과장된 효능 표현 때문에 자신의 
 | 리포트 도달률 | 설문 완료 후 추천을 본 세션 ÷ 설문 완료 세션 | `reco_viewed ∩ survey_completed / survey_completed` | ≥95% |
 | 재촬영 권고율 | `retake=true` 완료 세션 ÷ 스캔 완료 세션 | `scan_completed.props` | ≤25% |
 | 추천 행동률 | 추천 조회 후 판매처를 연 세션 ÷ 추천 조회 세션 | `commerce_clicked ∩ reco_viewed / reco_viewed` | ≥15% |
-| 공유율 | 스캔 완료 후 공유한 세션 ÷ 스캔 완료 세션 | `share_clicked ∩ scan_completed / scan_completed` | 관찰 |
+| 공유율 | 추천 조회 후 공유한 세션 ÷ 추천 조회 세션 | `share_clicked ∩ reco_viewed / reco_viewed` | 관찰 |
 | 결과 공유 | 결과 화면에서 공유한 세션 ÷ 추천을 본 세션 | `share_clicked`의 `surface=report_type`, `reco_viewed` | 관찰. 실험 기준은 재설계 문서 |
 | 공유 유입 | 공유 링크로 들어온 세션 | `share_landed` | 관찰 |
 | 주간 기록 | 기록을 저장한 세션과 누적 주 수 | `log_saved.props.weeks` | 관찰 |

@@ -61,8 +61,14 @@ const OLD = { type: "지성", concerns: ["유분"], budget: 29000, avoid: [], ca
 
 const options = (page: Page) => page.locator('main [role="group"] button');
 const pressed = (page: Page) => page.locator('main [role="group"] button[aria-pressed="true"]');
+/** Without the times a submit, a draft and a pressed chip are dated with. */
 const stored = (page: Page, key: string) =>
-  page.evaluate((k) => JSON.parse(sessionStorage.getItem(k) ?? "null") as Record<string, unknown> | null, key);
+  page.evaluate((k) => {
+    const value = JSON.parse(sessionStorage.getItem(k) ?? "null") as Record<string, unknown> | null;
+    delete value?.at;
+    delete value?.edited;
+    return value;
+  }, key);
 /** The products step's two rows of chips, by the value each stores. */
 const kindChip = (page: Page, category: Survey["category"]) => page.locator('main [role="group"]').nth(0).getByRole("button").nth(CATEGORIES.indexOf(category));
 const budgetChip = (page: Page, won: number) => page.locator('main [role="group"]').nth(1).getByRole("button").nth(BUDGETS.findIndex((b) => b.won === won));
@@ -140,7 +146,7 @@ test("a survey saved before the feel questions, with values no chip offers, does
   await page.waitForURL("**/report");
   // The type comes from the answers, and the kind and the budget from the quiz's own
   // starting values instead of the two nobody can pick.
-  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, category: "세럼", budget: 999999, avoid: [] });
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, category: "세럼", budget: 999999, avoid: [], hintFor: "" });
 
   await openReportTab(page, 1);
   await expect(kindChip(page, "세럼")).toHaveAttribute("aria-pressed", "true");
@@ -153,7 +159,7 @@ test("an old survey with values that are still offered keeps its kind and its bu
   await answerQuiz(page, { bare: 3, noon: 2, react: 0 });
   await quizAction(page).click();
   await page.waitForURL("**/report");
-  expect(await stored(page, SURVEY_KEY)).toEqual({ ...OLD, feel: { bare: 3, noon: 2, react: 0 } });
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...OLD, feel: { bare: 3, noon: 2, react: 0 }, hintFor: "" });
 });
 
 test("a valid stored survey still restores exactly, through to /report's chips", async ({ page }) => {
@@ -171,7 +177,7 @@ test("a valid stored survey still restores exactly, through to /report's chips",
   await expect(pressed(page)).toHaveText(["향료"]);
   await quizAction(page).click();
   await page.waitForURL("**/report");
-  expect(await stored(page, SURVEY_KEY)).toEqual(VALID);
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, hintFor: "" });
 
   await openReportTab(page, 1);
   await expect(kindChip(page, "크림")).toHaveAttribute("aria-pressed", "true");
@@ -205,10 +211,10 @@ test("the /survey draft restore gets the same rule as the submitted survey", asy
   await page.waitForURL("**/report");
   // An ingredient no chip offers is filtered out and not carried; the empty list that is
   // left is the draft's answer.
-  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, avoid: [] });
+  expect(await stored(page, SURVEY_KEY)).toEqual({ ...VALID, avoid: [], hintFor: "" });
 });
 
-test("on /report's products step, a stored kind and budget no chip offers can be replaced by pressing one", async ({ page }) => {
+test("on /report's products step, a stored kind no chip offers can be replaced by pressing one, and such a budget reads as no limit", async ({ page }) => {
   await open(page, "/report", { survey: { ...OLD, category: "앰플", budget: 1234 } });
   await openReportTab(page, 1);
 
@@ -216,7 +222,8 @@ test("on /report's products step, a stored kind and budget no chip offers can be
   // show instead of failing on it.
   await expect(page.getByTestId("report-picks-empty")).toBeVisible();
   await expect(options(page)).toHaveCount(CATEGORIES.length + BUDGETS.length);
-  await expect(pressed(page)).toHaveCount(0);
+  await expect(pressed(page)).toHaveCount(1);
+  await expect(budgetChip(page, 999999)).toHaveAttribute("aria-pressed", "true");
 
   await kindChip(page, "세럼").click();
   await expect(page.getByTestId("report-picks-empty")).toHaveCount(0);
@@ -225,7 +232,9 @@ test("on /report's products step, a stored kind and budget no chip offers can be
   await expect(kindChip(page, "세럼")).toHaveAttribute("aria-pressed", "true");
   await expect(budgetChip(page, 29000)).toHaveAttribute("aria-pressed", "true");
   await expect(pressed(page)).toHaveCount(2);
-  await expect(page.getByTestId("product-card")).toHaveCount(3);
+  const within = recommend({ ...OLD, category: "세럼" } as Survey).picks.length;
+  expect(within).toBeGreaterThan(0);
+  await expect(page.getByTestId("product-card")).toHaveCount(within);
   expect(await stored(page, SURVEY_KEY)).toEqual({ ...OLD, category: "세럼" });
 });
 

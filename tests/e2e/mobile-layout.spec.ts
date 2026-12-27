@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * The phone layout, measured in a browser: every control big enough, inside the screen,
@@ -80,7 +81,7 @@ async function expectWholeLabel(locator: Locator, what: string) {
 async function open(page: Page, route: string) {
   await page.goto(route);
   await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
 }
 
 test("the landing page fits, and its first tap is on the first screen", async ({ browser }) => {

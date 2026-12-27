@@ -619,6 +619,10 @@ function SourceCard({ source }: { source: FunnelSourceAggregate }) {
             <Row label="Commerce clicked" value={`${steps.commerce_clicked}`} />
             <Row label="Scan-to-commerce" value={ratioOf(source.summary.failurePreventionConversion, steps.scan_completed, "of completed scans")} />
             <Row label="Reco-to-commerce" value={ratioOf(source.summary.recoCommerceRate, steps.reco_viewed, "of reco views")} />
+            <Row label="Share clicked" value={`${steps.share_clicked}`} />
+            <Row label="Share rate" value={ratioOf(source.summary.shareRate, steps.reco_viewed, "of reco views")} />
+            <Row label="Log viewed" value={`${steps.log_viewed}`} />
+            <Row label="Log saved" value={`${steps.log_saved}`} />
             <Row label="Share landed" value={`${steps.share_landed}`} />
             <Row label="Share activation" value={ratioOf(source.summary.viralActivation, steps.share_landed, "of share arrivals")} />
           </div>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { clearPersonResult } from "@/lib/device-data";
 import {
   PILOT_PARTICIPANT_IDS,
   clearPilotNotes,
@@ -64,6 +65,7 @@ export default function PilotPage() {
   function save() {
     if (!validParticipant) return;
 
+    const before = getCurrentPilotSession()?.participantId;
     const saved = savePilotNote({
       participant: participantId,
       participantId,
@@ -84,6 +86,10 @@ export default function PilotPage() {
       consentCrop,
       notes,
     });
+
+    // The next participant starts without the last one's answers, photo reading or result,
+    // which their own scan would otherwise be combined with.
+    if (getCurrentPilotSession()?.participantId !== before) clearPersonResult();
 
     // Surfaced here and deliberately not on /scan or /care, which is the same test cycle
     // 25 applied to recordCareIntent: report a refused write only where the operator

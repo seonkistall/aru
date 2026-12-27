@@ -10,6 +10,7 @@ import { clearCommerceClickEvents, commerceClickCounts } from "@/lib/funnel";
 import { t, useLanguage } from "@/lib/i18n";
 import { clearAllDeviceData, DEVICE_DATA_KEY } from "@/lib/device-data";
 import { funnelFlushActive } from "@/lib/funnel-flush";
+import { clearHalfLog } from "@/lib/half-log";
 import { getShelf, getSkinLog } from "@/lib/skin-log";
 import { jumpTo } from "@/lib/page-nav";
 
@@ -92,6 +93,7 @@ export default function PrivacyPage() {
   }
 
   function clearWeeklyLog() {
+    clearHalfLog();
     // The shelf on /log shows typed products and ones started from a result, so both go.
     for (const key of [DEVICE_DATA_KEY.skinLog, DEVICE_DATA_KEY.shelf, DEVICE_DATA_KEY.purchases]) {
       try {

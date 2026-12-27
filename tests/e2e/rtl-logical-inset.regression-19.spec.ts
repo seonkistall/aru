@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectQuizStep } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: the second half of the RTL sweep. Cycle 34 measured `/report`,
@@ -93,7 +94,7 @@ async function open(browser: Browser, lang: Lang, path: string, { session = {}, 
   await expect(page.locator("html")).toHaveAttribute("lang", lang);
   await expect(page.locator("html")).toHaveAttribute("dir", lang === "ar" ? "rtl" : "ltr");
   await expect(page.locator("main h1").first()).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   return { context, page };
 }
 

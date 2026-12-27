@@ -16131,3 +16131,45 @@ pre-existing warnings, `tsc --noEmit` 13 errors, `npm run smoke` green.
   and the cycle 122 item), and vitest was rerun on the result.
   Rotation: the cycle 120 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 119.
+
+- 2026-12-26 (cycle 124) — **The dev-tooling advisories cycle 123 left open were closed in
+  the lockfile alone, holding every resolved version to one published at least two weeks
+  earlier: `npm audit` 16 vulnerabilities (10 moderate, 4 high, 2 critical) → found 0
+  vulnerabilities, `package.json` unchanged.** The two critical ones were Windows-only
+  command injection in `cross-spawn` and in `launch-editor` (under `vite`), tooling that
+  runs on a developer's own machine, and the repo expects to be run on Windows
+  (`ml/calibrate.py` carries a Windows cp949 console guard). The command was `npx
+  npm@11.21.3 audit fix --package-lock-only --before=2026-12-12`: npm 11 keeps the
+  lockfile's `libc` annotations, and `--before` caps every resolved version at that date.
+  Without it the same command chose `vite` 8.4.6 (published 2026-12-24), `rolldown` 1.6.0
+  (2026-12-23) and `typescript-eslint` 8.77.0 (2026-12-21); the two-week floor keeps out a
+  release too new for a compromise to have been noticed.
+
+  What moved: `vitest` 4.1.9 → 4.1.12, `vite` 8.1.3 → 8.4.2, `rolldown` 1.1.4 → 1.4.0,
+  `typescript-eslint` 8.62.0 → 8.75.0, `cross-spawn` 7.0.6 → 7.1.2, `js-yaml` 4.3.0 →
+  4.3.3, `zod` 4.4.3 → 4.6.7, `browserslist` 4.28.4 → 4.29.6 and their own dependencies.
+  The one production package touched is `caniuse-lite`, browser data, 1.0.30001799 →
+  1.0.30001832. Added: optional platform bindings, `@isaacs/nonrecursive-glob-match` (a
+  dependency of `minimatch` 11) and `napi-windows-process-start-time` (Windows-only, a
+  dependency of `vite` 8.4.2).
+
+  A supply-chain review of the diff (one agent): 73 lockfile entries changed, 70 distinct
+  name@version to check; every one was published on or before 2026-12-12, resolves from
+  registry.npmjs.org with a sha512 `integrity` equal to the registry's, and none gained an
+  install script (4 packages had one before, the same 4 after). Six changed publisher or
+  maintainer list, each a move to GitHub Actions trusted publishing with provenance from
+  the project's own repository, or a team rotation; nothing suspicious. No owner reply has
+  arrived to cycle 123's question about the server-side crop deletion, so that item is
+  unchanged.
+
+  *Gates:* on `17cfb18` before any change: vitest `156 passed (156) / 1302 passed (1302)`,
+  tsc **0**, eslint `✖ 2 problems (0 errors, 2 warnings)`, `npm audit` `16 vulnerabilities
+  (10 moderate, 4 high, 2 critical)`. On the final tree, after `npm ci` from the new
+  lockfile: `npm audit` and `npm audit --omit=dev` both `found 0 vulnerabilities`; `npm
+  run smoke` gives `Test Files 156 passed (156) / Tests 1302 passed (1302)`, **369 passed
+  (9.0m)**, `Ran 176 tests` **OK** and **Smoke test passed.** tsc gives **0**. eslint
+  gives `✖ 2 problems (0 errors, 2 warnings)`. Every port in 3100–3109 refused a curl
+  connection before the run, and smoke printed `ok port 3102 free` and `ok port 3104
+  free`. Only docs changed after it, and vitest was rerun on the result.
+  Rotation: the cycle 121 entry moved verbatim to the end of
+  `docs/autopilot-changelog.md`, after cycle 120.

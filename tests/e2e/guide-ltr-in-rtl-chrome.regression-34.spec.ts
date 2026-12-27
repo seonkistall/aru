@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: the two guide pages (`app/guide/*`) are English by design, but they
@@ -92,6 +93,7 @@ async function open(browser: import("@playwright/test").Browser, lang: string, p
   await expect
     .poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 })
     .toBe(wanted);
+  await fontsReady(page);
   return { context, page };
 }
 

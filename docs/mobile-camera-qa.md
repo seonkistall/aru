@@ -102,7 +102,7 @@ replace this run with desktop emulation or the synthetic-camera evidence above.
 
 - Confirm the result screen appears after capture.
 - Confirm debug signals are hidden for normal users and visible with `/scan?staff=1`.
-- Confirm the result button saves scan confidence/source/retake data and opens `/survey`.
+- Confirm the result button saves scan confidence/source/retake data. It opens `/survey`, or `/report` for someone who already has answers.
 - Confirm low-confidence scans show `질문 5개에 답하고 결과 보기` and keep recommendation weight on survey answers.
 - Confirm result copy says reference/cosmetic guidance, not diagnosis.
 - Open `/scan?debug=1` and record requested camera profile, actual video size,

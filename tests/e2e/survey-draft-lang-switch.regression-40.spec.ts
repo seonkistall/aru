@@ -58,8 +58,13 @@ const options = (page: Page) => page.locator('main [role="group"] button');
 const selected = (page: Page) => page.locator('main [role="group"] button[aria-pressed="true"]');
 const selectedPositions = (page: Page) =>
   options(page).evaluateAll((els) => els.flatMap((el, i) => (el.getAttribute("aria-pressed") === "true" ? [i] : [])));
+/** Without the time it was written at. */
 const draftOf = (page: Page) =>
-  page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null") as Record<string, unknown> | null, DRAFT_KEY);
+  page.evaluate((key) => {
+    const draft = JSON.parse(sessionStorage.getItem(key) ?? "null") as Record<string, unknown> | null;
+    delete draft?.at;
+    return draft;
+  }, DRAFT_KEY);
 const submittedSurvey = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem("gyeol_survey") ?? "null") as Record<string, unknown> | null);
 

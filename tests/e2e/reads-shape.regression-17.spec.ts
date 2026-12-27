@@ -50,7 +50,7 @@ const valid = (patch: Record<string, unknown>) => JSON.stringify({ ...VALID_READ
 
 // Saved before the feel questions, as every survey of that time was. 이슬 on its own; a
 // scan with a redness of 2 moves it to 거품.
-const VALID_SURVEY: Survey = { type: "지성", concerns: ["모공"], budget: 30000, avoid: [], category: "토너" };
+const VALID_SURVEY: Survey = { type: "지성", concerns: ["모공"], budget: 29000, avoid: [], category: "토너" };
 const VALID_SCAN = { oil: 0, redness: 2, pores: 1, confidence: 0.82, retakeRecommended: false, source: "roi-calibrated" };
 const typeName = (scan: ScanReads) => TEXTURE_COPY[textureType(VALID_SURVEY, scan).key].name;
 

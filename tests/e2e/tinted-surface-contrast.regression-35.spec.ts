@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { TEXTURE_KEYS, type TextureKey } from "@/lib/texture-type";
 import { expectQuizStep, openReportTab } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Cycle 49's accessibility pass computed every colour token against `#ffffff`. Two of
@@ -113,9 +114,9 @@ async function open(browser: Browser, lang: Lang, path: string, { session = {}, 
 
 /** Everything unfolded, every picture loaded and nothing moving, so a photograph is final. */
 async function settle(page: Page) {
+  await fontsReady(page);
   await page.evaluate(async () => {
     document.querySelectorAll("main details").forEach((el) => ((el as HTMLDetailsElement).open = true));
-    await document.fonts.ready;
     await Promise.all(
       [...document.images].map(async (image) => {
         image.loading = "eager";

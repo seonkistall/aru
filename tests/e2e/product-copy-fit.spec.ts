@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectQuizStep, openReportTab, quizAction } from "./support/quiz";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Every consumer screen in five languages at four widths: no broken character, nothing cut,
@@ -44,7 +45,7 @@ type FitResult = {
 };
 
 async function textFitProblems(page: Page, lang: Lang): Promise<FitResult> {
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
   return page.evaluate((activeLang) => {
     const short = (text: string | null | undefined, max = 120) => text?.trim().replace(/\s+/g, " ").slice(0, max) ?? "";
     // One pixel square is the screen-reader-only pattern: clipped is what it is for.
@@ -179,7 +180,7 @@ for (const lang of langs) {
       };
 
       // Someone who has never been here.
-      for (const route of ["/", "/scan", `/t/${lang}/watergel`, `/t/${lang}/balm?via=friend`, "/care", "/log", "/studio", "/unsubscribe"]) {
+      for (const route of ["/", "/scan", `/t/${lang}`, `/t/${lang}/watergel`, `/t/${lang}/balm?via=friend`, "/care", "/log", "/studio", "/unsubscribe"]) {
         await open(route);
         await record(`${route} first visit`);
       }

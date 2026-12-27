@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
+import { fontsReady } from "./support/fonts";
 
 /**
  * `/care` is the product's second commerce surface — it is reachable from the nav on
@@ -174,6 +175,7 @@ test("/care fits 360px and keeps every control tappable in all five locales", as
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
     const page = await context.newPage();
     await openCare(page, lang);
+    await fontsReady(page);
     const measure = (state: string) => page.evaluate((locale) => {
       const problems: string[] = [];
       const doc = document.documentElement;

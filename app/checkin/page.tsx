@@ -7,6 +7,7 @@ import { SKUS } from "@/lib/skus";
 import { CheckIcon } from "@/app/components/brand";
 import { t } from "@/lib/i18n/core";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
+import { useOnReturn } from "@/app/use-on-return";
 import { checkinAnswered, checkinRound } from "@/lib/checkin-round";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { storedOption } from "@/lib/stored-option";
@@ -16,7 +17,7 @@ const roundFor = (ts: number) => checkinRound(ts, Date.now());
 // The three answers on one card before 기록하기 has been pressed. Every field is
 // optional because a half-answered card is the normal state, and `null` is the
 // card's own "not answered yet".
-type CheckinDraft = { sat: number | null; trouble: boolean | null; repurchase: boolean | null };
+type CheckinDraft = { sat: number | null; trouble: boolean | null; repurchase: boolean | null; round: number };
 
 // The 만족도 scale, hoisted out of the `Seg` below so the card and the draft restore
 // read the same list. `Seg` reports the 1-based index of the option tapped, so these are
@@ -59,7 +60,7 @@ export default function Checkin() {
   const [productUses, setProductUses] = useState<ProductUse[] | null>(null);
   const [done, setDone] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
+  function readDevice() {
     Promise.all([getProductUses(), getCheckins()]).then(([allProductUses, checkins]) => {
       // Keep only the latest explicitly confirmed use start for each product.
       const seenSku = new Set<string>();
@@ -84,7 +85,12 @@ export default function Checkin() {
       setDone({});
       setProductUses([]);
     });
-  }, []);
+  }
+
+  useEffect(readDevice, []);
+  // Left open from the second week to the fourth, the page still showed the second week's
+  // answer as the last word.
+  useOnReturn(readDevice);
 
   if (productUses === null) return <main style={{ minHeight: "100svh" }} />;
 
@@ -112,7 +118,7 @@ export default function Checkin() {
           <>
             {/* The ones that can be answered today come first: they are what the mail asked about. */}
             {[...dueProductUses, ...waitingProductUses].map((productUse, index) => (
-              <CheckinCard key={productUse.id} productUse={productUse} first={index === 0} done={Boolean(done[productUse.id])} onDone={() => setDone((d) => ({ ...d, [productUse.id]: true }))} />
+              <CheckinCard key={`${productUse.id} ${roundFor(productUse.ts)}`} productUse={productUse} first={index === 0} done={Boolean(done[productUse.id])} onDone={() => setDone((d) => ({ ...d, [productUse.id]: true }))} />
             ))}
             {allDone && (
               <section style={{ marginTop: 32 }}>
@@ -153,7 +159,8 @@ function CheckinCard({ productUse, first, done, onDone }: { productUse: ProductU
     // reason /survey's is: reading it in the initial render is an SSR mismatch.
     /* eslint-disable react-hooks/set-state-in-effect */
     const draft = loadCheckinDrafts()[productUse.id];
-    if (draft) {
+    // What was half answered about the second week is not an answer about the fourth.
+    if (draft && (draft.round === undefined || draft.round === round)) {
       // Membership, not `typeof`: see SAT_VALUES above. The two toggles are already as
       // narrow as they get — `boolean` IS their option list, both members rendered.
       const sat = storedOption(SAT_VALUES, draft.sat);
@@ -163,7 +170,7 @@ function CheckinCard({ productUse, first, done, onDone }: { productUse: ProductU
     }
     setDraftLoaded(true);
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [productUse.id]);
+  }, [productUse.id, round]);
 
   // Gated on `draftLoaded` so the first render cannot overwrite a stored draft with
   // the empty initial state, and on `!done` so the removal in `save()` below is not
@@ -172,9 +179,9 @@ function CheckinCard({ productUse, first, done, onDone }: { productUse: ProductU
     if (!draftLoaded || done) return;
     const drafts = loadCheckinDrafts();
     if (sat === null && trouble === null && repurchase === null) delete drafts[productUse.id];
-    else drafts[productUse.id] = { sat, trouble, repurchase };
+    else drafts[productUse.id] = { sat, trouble, repurchase, round };
     writeCheckinDrafts(drafts);
-  }, [draftLoaded, done, productUse.id, sat, trouble, repurchase]);
+  }, [draftLoaded, done, productUse.id, round, sat, trouble, repurchase]);
 
   async function save() {
     if (!ready || !due) return;

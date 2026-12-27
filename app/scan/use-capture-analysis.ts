@@ -294,6 +294,7 @@ export function useCaptureAnalysis({
             confidence: final.confidence,
             retakeRecommended: final.retakeRecommended,
             source: final.source,
+            ts: Date.now(),
           })
         );
         sessionSet(DEVICE_DATA_KEY.reads, JSON.stringify(final));

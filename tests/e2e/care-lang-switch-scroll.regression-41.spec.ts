@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Regression: a language switch on `/care` threw the visitor back to the top of the page.
@@ -85,7 +86,7 @@ async function openCare(page: Page) {
   await page.goto("/care");
   await expect.poll(async () => page.evaluate(() => document.documentElement.lang), { timeout: 20_000 }).toBe("ko");
   await expect(page.locator('[id^="care-merchants-"] button').first()).toBeVisible({ timeout: 20_000 });
-  await page.evaluate(() => document.fonts.ready);
+  await fontsReady(page);
 }
 
 const picker = (page: Page) => page.getByRole("button", { name: "Language" });

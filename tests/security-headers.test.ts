@@ -9,8 +9,10 @@ describe("browser security headers", () => {
   it("applies the production baseline to every route", async () => {
     expect(nextConfig.poweredByHeader).toBe(false);
     const groups = await nextConfig.headers?.();
-    expect(groups).toHaveLength(1);
     expect(groups?.[0].source).toBe("/(.*)");
+    // A later entry for the same path wins, so nothing else may set more than how long a
+    // picture is kept.
+    expect(groups?.slice(1).map(({ source, headers }) => [source, headers.map(({ key }) => key)])).toEqual([["/textures/:path*", ["Cache-Control"]]]);
     const headers = Object.fromEntries((groups?.[0].headers ?? []).map(({ key, value }) => [key, value]));
 
     expect(headers["Strict-Transport-Security"]).toBe("max-age=63072000; includeSubDomains; preload");

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ReturnPanel } from "./components/return-panel";
 import { MoodFromLink } from "./components/mood-from-link";
 import { useFunnelPageView } from "./use-funnel-page-view";
+import { useOnReturn } from "./use-on-return";
 import { TextureImage, texBg } from "./components/texture-image";
 import { ArrowIcon } from "./components/brand";
 import { TEXTURE_KEYS, type TextureKey } from "@/lib/texture-type";
@@ -23,6 +24,8 @@ export default function Home() {
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
     setLast(loadLastResult());
   }, []);
+  // The test may have been taken again in another tab since.
+  useOnReturn(() => setLast(loadLastResult()));
 
   return (
     <main className={last ? "with-tabbar" : undefined} style={{ paddingBottom: last ? undefined : 48 }}>
@@ -124,7 +127,8 @@ function Hero({ shown, onShow }: { shown: TextureKey; onShow: (key: TextureKey) 
 
 /** What six weeks of the log look like. Labelled as an example, because it is one. */
 function WeekPreview() {
-  const weeks: TextureKey[] = ["foam", "foam", "watergel", "dew", "dew", "milk"];
+  // No trend on purpose: a row that ends calmer than it began reads as a before and after.
+  const weeks: TextureKey[] = ["dew", "foam", "dew", "watergel", "dew", "dew"];
   return (
     <figure style={{ margin: "22px 0 0" }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 4 }} aria-hidden>

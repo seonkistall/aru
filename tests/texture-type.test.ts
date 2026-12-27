@@ -72,6 +72,15 @@ describe("texture type", () => {
     expect(textureType({ ...survey(undefined, { type: "지성" }), feel: { bare: 9, noon: "x" } }).key).toBe("dew");
   });
 
+  // A plain tag weighed a quarter to a half of a feel answer, so without the feel answers it
+  // moved nothing: oily skin that says it is short of water came out as the type that is not
+  // tight, and normal skin that says it is easily irritated as the calm one.
+  it("lets the concerns speak when there are no feel answers", () => {
+    expect(textureType(survey(undefined, { type: "지성", concerns: ["수분부족"] })).key).toBe("watergel");
+    expect(textureType(survey(undefined, { type: "중성", concerns: ["민감"] })).key).toBe("cotton");
+    expect(textureType(survey(undefined, { type: "중성" })).key).not.toBe("cotton");
+  });
+
   it("rejects a stored feel record that is out of range", () => {
     expect(isFeelAnswers({ bare: 3, noon: 3, react: 2 })).toBe(true);
     for (const bad of [null, 1, {}, { bare: 4, noon: 0, react: 0 }, { bare: 0, noon: 0, react: 3 }, { bare: 0.5, noon: 0, react: 0 }]) {

@@ -1,4 +1,5 @@
-import { clearSessionFallback } from "@/lib/session-store";
+import { clearHalfLog } from "@/lib/half-log";
+import { clearSessionFallback, DEVICE_START_KEY, sessionRemove, TAB_START_KEY } from "@/lib/session-store";
 
 export const DEVICE_DATA_KEY = {
   language: "aru.lang",
@@ -41,6 +42,9 @@ export const DEVICE_DATA_KEY = {
   // the page, and registered here because "delete my device data" has to clear everything
   // ARU puts in a browser.
   studioDraft: "aru_studio_draft_v1",
+  // When this device, and this tab, began to hold anything (lib/session-store.ts).
+  deviceStart: DEVICE_START_KEY,
+  tabStart: TAB_START_KEY,
   // One row a week from /log: how shine, tightness and reactivity compared with usual.
   skinLog: "aru_skin_log_v1",
   // Products the visitor typed in on /log themselves (name and start date).
@@ -80,9 +84,48 @@ export const DEVICE_DATA_KEYS = [
   { key: DEVICE_DATA_KEY.skinLog, area: "local", group: "activity" },
   { key: DEVICE_DATA_KEY.shelf, area: "local", group: "activity" },
   { key: DEVICE_DATA_KEY.friendType, area: "session", group: "survey" },
+  { key: DEVICE_DATA_KEY.deviceStart, area: "local", group: "survey" },
+  { key: DEVICE_DATA_KEY.tabStart, area: "session", group: "survey" },
 ] as const satisfies readonly DeviceDataEntry[];
 
-type DeviceStorageArea = Pick<Storage, "getItem" | "removeItem">;
+/** Everything ARU keeps in this tab only. For when another tab deleted the device's data:
+ *  what this one still holds would be saved again by the next report it opened. */
+export function clearTabData(): void {
+  clearHalfLog();
+  for (const entry of DEVICE_DATA_KEYS) if (entry.area === "session") sessionRemove(entry.key);
+}
+
+/** Tells the other tabs. They hear of it through this key going away, and removing one that
+ *  is not there says nothing, so it is written first. */
+function announceDeletion(local: () => DeviceStorageArea): void {
+  try {
+    local().setItem?.(DEVICE_DATA_KEY.deviceStart, "");
+  } catch {
+    // Refused, as it was for everything else. There is no other tab's data to clear.
+  }
+}
+
+/** One person's result, what led to it and what they kept beside it (the weekly log, the
+ *  shelf, check-ins), for a device handed to the next participant. The research records
+ *  (labels, crops, consent events, notes) and the usage events stay. */
+export function clearPersonResult(): void {
+  clearHalfLog();
+  announceDeletion(() => localStorage);
+  for (const { key, area, group } of DEVICE_DATA_KEYS) {
+    if (group !== "scan" && group !== "survey" && group !== "activity" && key !== DEVICE_DATA_KEY.reportStep) continue;
+    if (area === "session") {
+      sessionRemove(key);
+      continue;
+    }
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Storage that refuses this held nothing of theirs either.
+    }
+  }
+}
+
+type DeviceStorageArea = Pick<Storage, "getItem" | "removeItem"> & Partial<Pick<Storage, "setItem">>;
 export type DeviceStorage = { local: DeviceStorageArea; session: DeviceStorageArea };
 
 export function remainingDeviceDataKeys(storage: DeviceStorage): string[] {
@@ -101,6 +144,8 @@ export function clearAllDeviceData(storage: DeviceStorage): string[] {
   // device data too, so a deletion that walked the two stores alone would leave the
   // submitted survey and the scan reads alive for the rest of the tab session.
   clearSessionFallback();
+  clearHalfLog();
+  announceDeletion(() => storage.local);
   for (const entry of DEVICE_DATA_KEYS) {
     try {
       storage[entry.area].removeItem(entry.key);

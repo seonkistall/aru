@@ -43,7 +43,12 @@ const nextConfig: NextConfig = {
     root: __dirname,
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      // Without it the browser asks again for a picture it already has: the big texture went
+      // blank for a moment whenever a visitor's language replaced the page.
+      { source: "/textures/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
+    ];
   },
 };
 

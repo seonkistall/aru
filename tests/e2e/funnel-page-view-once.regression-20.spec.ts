@@ -83,6 +83,7 @@ const counts = (page: import("@playwright/test").Page) =>
 // side of it, named as `lib/funnel.ts` names them.
 const SCREENS: [string, string][] = [
   ["/", "home_viewed"],
+  ["/t/ja", "home_viewed"],
   ["/scan", "scan_opened"],
   ["/survey", "survey_viewed"],
   ["/report", "reco_viewed"],

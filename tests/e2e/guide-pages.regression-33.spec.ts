@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tIn } from "@/lib/i18n/server";
+import { fontsReady } from "./support/fonts";
 
 /**
  * Cycle 46, acquisition. Two indexable guide pages built from the catalogue
@@ -106,6 +107,7 @@ test.describe("served without JavaScript", () => {
 });
 
 async function overflow(page: Page) {
+  await fontsReady(page);
   return page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,

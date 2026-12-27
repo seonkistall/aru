@@ -25,6 +25,17 @@ export function typeShareUrl(lang: Lang, key: TextureKey, origin?: string): stri
   return `${base}${typePath(lang, key)}?via=friend${lang === "ja" ? "&openExternalBrowser=1" : ""}`;
 }
 
+/** The type in a friend's link to this site, or null for any other address. */
+export function friendTypeFromLink(href: string, origin: string): TextureKey | null {
+  try {
+    const url = new URL(href);
+    const key = /^\/t\/[a-z]{2}\/([a-z]+)$/.exec(url.pathname)?.[1];
+    return url.origin === origin && url.searchParams.get("via") === "friend" && isTextureKey(key) ? key : null;
+  } catch {
+    return null;
+  }
+}
+
 export function rememberFriendType(key: TextureKey): void {
   sessionSet(DEVICE_DATA_KEY.friendType, key);
 }

@@ -25,6 +25,37 @@ describe("catalog compliance (no medical/efficacy claims)", () => {
   });
 });
 
+// From the December 2026 check: something the published ingredient list of a product
+// contains, so it can never be marked free of it.
+describe("free-of claims a product's own list contradicts", () => {
+  const LISTED: [string, Avoid, string][] = [
+    // These six were marked free of it until the check.
+    ["cl1", "에센셜오일", "Anthemis Nobilis Flower Oil, Pinus Sylvestris Leaf Oil"],
+    ["tn3", "에센셜오일", "Melaleuca Alternifolia Leaf Oil"],
+    ["su1", "에센셜오일", "Anthemis Nobilis Flower Oil"],
+    ["cr2", "실리콘", "Dimethicone, Dimethiconol"],
+    ["su2", "실리콘", "Cyclohexasiloxane, Caprylyl Methicone"],
+    ["ey2", "실리콘", "Vinyl Dimethicone, Dimethiconol"],
+    // These never were.
+    ["es2", "에센셜오일", "Rosmarinus Officinalis Leaf Oil"],
+    ["mk1", "에센셜오일", "Melaleuca Alternifolia Leaf Oil"],
+    ["cr1", "실리콘", "Dimethicone"],
+    ["cr3", "실리콘", "Vinyl Dimethicone"],
+    ["sr4", "실리콘", "Dimethicone"],
+    ["su1", "실리콘", "Caprylyl Methicone"],
+    ["su3", "실리콘", "Vinyl Dimethicone"],
+    ["ey1", "실리콘", "Dimethicone"],
+    ["cl2", "인공색소", "Caramel"],
+  ];
+  it.each(LISTED)("%s is not marked free of %s: it lists %s", (id, claim) => {
+    expect(SKUS.find((sku) => sku.id === id)?.freeOf).not.toContain(claim);
+  });
+
+  it("names only ingredients the dictionary has", () => {
+    for (const sku of SKUS) for (const key of sku.ingredientKeys) expect(INGREDIENTS[key], `${sku.id} ${key}`).toBeDefined();
+  });
+});
+
 describe("catalog coverage (recommendation never dead-ends)", () => {
   it("has at least one product in every survey category", () => {
     for (const category of CATEGORIES) {
@@ -46,13 +77,25 @@ describe("catalog coverage (recommendation never dead-ends)", () => {
     }
   });
 
-  it("honors a silicone/mineral-oil avoid without relaxing in the common categories", () => {
-    // The two avoids that were previously uncovered — verify they now resolve to
-    // fully-clear picks (avoidedClear) in categories a user is likely to pick.
-    for (const category of ["토너", "세럼", "크림"] as Category[]) {
+  it("honors a silicone avoid where the catalogue has such a product, and says so where it has none", () => {
+    for (const category of ["토너", "세럼"] as Category[]) {
       const result = recommend({ type: "복합성", concerns: [], budget: 60000, avoid: ["실리콘"], category }, null);
-      expect(result.picks.some((p) => p.avoidedClear), `실리콘 in ${category}`).toBe(true);
+      expect(result.picks.every((p) => p.avoidedClear), `실리콘 in ${category}`).toBe(true);
     }
+    // All three creams list dimethicone or a relative of it. One was marked silicone-free
+    // until their ingredient lists were read (December 2026).
+    const cream = recommend({ type: "복합성", concerns: [], budget: 60000, avoid: ["실리콘"], category: "크림" }, null);
+    expect(cream.relaxed).toBe("avoid");
+    expect(cream.note).toContain("확인된 제품이 없어요");
+    expect(cream.picks.every((p) => !p.avoidedClear && p.watchOut)).toBe(true);
+  });
+
+  it("gives up the price limit before the avoid list", () => {
+    // Under 20,000 won the only sunscreen is one nobody confirmed fragrance-free.
+    const result = recommend({ type: "복합성", concerns: [], budget: 19000, avoid: ["향료"], category: "선크림" }, null);
+    expect(result.picks.map((p) => p.sku.id)).toEqual(["su2"]);
+    expect(result.relaxed).toBe("budget");
+    expect(result.picks[0].avoidedClear).toBe(true);
   });
 
   it("produces ingredient tags and clean copy for a representative survey", () => {

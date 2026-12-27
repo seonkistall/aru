@@ -123,9 +123,12 @@ export function textureType(survey: Pick<Survey, "type" | "concerns"> & { feel?:
     : { ...(FROM_TYPE[survey.type] ?? { shine: 0, thirst: 0, quick: 0 }) };
 
   const said = (...names: string[]) => names.some((name) => (survey.concerns as string[]).includes(name));
-  if (said("유분")) base.shine += 10;
-  if (said("건조", "수분부족")) base.thirst += 14;
-  if (said("민감", "붉은기", "트러블")) base.quick += 12;
+  // Without the feel answers a concern is the only thing said about that axis, so it counts
+  // double: oily skin that marked "dehydrated" used to come out as a type that never is.
+  const weight = feel ? 1 : 2;
+  if (said("유분")) base.shine += 10 * weight;
+  if (said("건조", "수분부족")) base.thirst += 14 * weight;
+  if (said("민감", "붉은기", "트러블")) base.quick += 12 * weight;
 
   const fromCamera: Axis[] = [];
   if (shouldApplyScan(scan)) {
@@ -134,6 +137,13 @@ export function textureType(survey: Pick<Survey, "type" | "concerns"> & { feel?:
     base.shine += [-10, 2, 14][scan.oil] ?? 0;
     base.quick += [-6, 6, 12][scan.redness] ?? 0;
     fromCamera.push("shine", "quick");
+  }
+
+  // What they said outright outranks every nudge above: "already shiny" with a matte T-zone
+  // at 3 p.m. used to come out as a type that "stays matte into the afternoon".
+  if (feel) {
+    if (feel.noon >= 2 || feel.bare === 3) base.shine = Math.max(base.shine, 1);
+    if (feel.bare >= 2 && feel.noon !== 3) base.thirst = Math.min(base.thirst, 0);
   }
 
   const scores = { shine: clamp(50 + base.shine), thirst: clamp(50 + base.thirst), quick: clamp(50 + base.quick) };

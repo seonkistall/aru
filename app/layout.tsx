@@ -6,6 +6,7 @@ import { ServiceWorkerRegistration } from "./components/service-worker-registrat
 import { FunnelFlush } from "./components/funnel-flush";
 import { OpenAtTop } from "./components/open-at-top";
 import { PageViewScope } from "./components/page-view-scope";
+import { WebFont } from "./components/web-font";
 import { SITE_URL, seoMetadata } from "../lib/seo";
 
 // Metadata follows the product default language (English); the in-app
@@ -34,6 +35,7 @@ export default function RootLayout({
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full">
         <ServiceWorkerRegistration />
+        <WebFont />
         <FunnelFlush />
         <PageViewScope />
         <OpenAtTop />
