@@ -38,15 +38,28 @@ const HAIR_BUSIER = 0.9;
 const CELLS = 17;
 const PATCH = 0.062;
 
+/** The lower nose, wing to wing: two landmarks above and two below. A lamp glints somewhere on
+ *  it wherever the lamp stands, and mostly not on the three small patches along its ridge. */
+const NOSE = [196, 419, 48, 278] as const;
+const NOSE_COLUMNS = 20;
+const NOSE_ROWS = 15;
+/** Side of one of its cells, as a share of the face width. */
+const NOSE_CELL = 0.016;
+
 export const FEATURE_NAMES: readonly string[] = [
   ...KEYS.flatMap((key) => ["lum", "rg", "bg", "fine", "mid", "skew", "glint", "wash"].map((name) => `${key}.${name}`)),
   "face.rg", "face.bg", "face.lum", "noise", "sideways", "slope", "yaw", "pitch", "cell", "clipped", "redGap", "shineGap", "fineGap",
+  "nose.peak", "nose.white", "left.line", "right.line",
 ];
 
+/** Inputs that only say whether two photos can be held against each other (captureLight). The
+ *  trainer gives them no weight: it draws no glasses, so it would take a frame for skin. */
+export const CHECK_ONLY: readonly string[] = ["left.line", "right.line"];
+
 /** The inputs that say where a photo was taken more than whose skin it shows. */
-export function captureLight(row: readonly number[]): { shade: number[]; tint: number[]; warmth: number; noise: number; cell: number } {
+export function captureLight(row: readonly number[]): { shade: number[]; tint: number[]; warmth: number; noise: number; cell: number; lines: number[] } {
   const input = (name: string) => row[FEATURE_NAMES.indexOf(name)];
-  return { shade: KEYS.map((key) => input(`${key}.lum`)), tint: KEYS.map((key) => input(`${key}.bg`)), warmth: input("face.bg"), noise: input("noise"), cell: input("cell") };
+  return { shade: KEYS.map((key) => input(`${key}.lum`)), tint: KEYS.map((key) => input(`${key}.bg`)), warmth: input("face.bg"), noise: input("noise"), cell: input("cell"), lines: [input("left.line"), input("right.line")] };
 }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
@@ -74,6 +87,8 @@ type Patch = {
   /** Colour speckle one cell wide, which is the camera's and not the skin's. */
   noise: number;
   clipped: number;
+  /** The strongest contrast two to six cells wide: the frame of a pair of glasses, a hair. */
+  line: number;
 };
 
 /** Removes the mean and the straight slope of a grid in place; returns the mean. */
@@ -180,6 +195,7 @@ function readPatch({ data, width, height }: FeatureFrame, cx: number, cy: number
     cross += near[k] * chromaNear[k];
   }
   const sorted = Float64Array.from(near).sort();
+  const contrast = near.map((v, k) => Math.abs(v - wide[k])).sort();
   return {
     lum: mean,
     rg: log(red / n) - log(green / n),
@@ -191,7 +207,51 @@ function readPatch({ data, width, height }: FeatureFrame, cx: number, cy: number
     wash: cross / Math.max(1e-5, second),
     noise: log(Math.sqrt(noise / n)),
     clipped: clipped / seen,
+    line: log(contrast[Math.floor(n * 0.98)]),
   };
+}
+
+/**
+ * The glint on the nose, wherever on it the light falls.
+ *
+ * `peak`: how far its few brightest cells stand above its brighter third. Shading is broad and
+ * lifts both, a glint is small and lifts only the first. `white`: how much of those cells' light
+ * came off the surface and not out of the skin, against the brightness of the face. Matte skin
+ * keeps one ratio of blue to red however bright it is, so blue beyond the ratio of the least
+ * washed-out tenth of the nose is the lamp's own.
+ */
+function readNose({ data, width, height }: FeatureFrame, [a, b, c, d]: readonly Point[], side: number, level: number): { peak: number; white: number } {
+  const lum: number[] = [];
+  const red: number[] = [];
+  const blue: number[] = [];
+  for (let j = 0; j < NOSE_ROWS; j += 1) {
+    const v = (j + 0.5) / NOSE_ROWS;
+    for (let i = 0; i < NOSE_COLUMNS; i += 1) {
+      const u = (i + 0.5) / NOSE_COLUMNS;
+      const x = ((a.x * (1 - u) + b.x * u) * (1 - v) + (c.x * (1 - u) + d.x * u) * v) * width;
+      const y = ((a.y * (1 - u) + b.y * u) * (1 - v) + (c.y * (1 - u) + d.y * u) * v) * height;
+      const x0 = Math.max(0, Math.min(width - 1, Math.floor(x - side / 2)));
+      const y0 = Math.max(0, Math.min(height - 1, Math.floor(y - side / 2)));
+      const x1 = Math.max(x0 + 1, Math.min(width, Math.floor(x + side / 2)));
+      const y1 = Math.max(y0 + 1, Math.min(height, Math.floor(y + side / 2)));
+      const sum = [0, 0, 0];
+      for (let py = y0; py < y1; py += 1) {
+        for (let px = x0; px < x1; px += 1) {
+          for (let k = 0; k < 3; k += 1) sum[k] += LINEAR[data[(py * width + px) * 4 + k]];
+        }
+      }
+      const pixels = (y1 - y0) * (x1 - x0);
+      red.push(sum[0] / pixels);
+      blue.push(sum[2] / pixels);
+      lum.push(log((0.2126 * sum[0] + 0.7152 * sum[1] + 0.0722 * sum[2]) / pixels));
+    }
+  }
+  const sorted = (values: number[]) => [...values].sort((p, q) => p - q);
+  // The mean of the top cells: one cell alone would jump from photo to photo.
+  const top = (values: number[]) => sorted(values).slice(-Math.round(values.length * 0.03)).reduce((sum, v, _, all) => sum + v / all.length, 0);
+  const matte = Math.min(0.9, sorted(blue.map((v, i) => v / Math.max(1e-3, red[i])))[Math.floor(blue.length * 0.1)]);
+  const white = top(blue.map((v, i) => (v - matte * red[i]) / (1 - matte)));
+  return { peak: top(lum) - sorted(lum)[Math.floor(lum.length * 0.7)], white: Math.log(0.08 + Math.max(0, white) / level) };
 }
 
 /** One row of numbers for one frame, or null when the face is too small or not fully in it. */
@@ -202,7 +262,8 @@ export function scanFeatures(frame: FeatureFrame, landmarks: readonly Point[]): 
   const crown = landmarks[10];
   const jaw = landmarks[152];
   const tip = landmarks[4];
-  if (!earA || !earB || !crown || !jaw || !tip) return null;
+  const wings = NOSE.flatMap((index) => landmarks[index] ?? []);
+  if (!earA || !earB || !crown || !jaw || !tip || wings.length < NOSE.length) return null;
   const faceWidth = Math.hypot((earA.x - earB.x) * width, (earA.y - earB.y) * height);
   const side = faceWidth * PATCH;
   if (!(side >= CELLS * 0.75)) return null;
@@ -234,6 +295,7 @@ export function scanFeatures(frame: FeatureFrame, landmarks: readonly Point[]): 
   const rg = mean("rg");
   const bg = mean("bg");
   const { forehead, nose, left, right, chin } = region;
+  const glint = readNose(frame, wings, faceWidth * NOSE_CELL, Math.exp(lum));
   const row = [
     ...all.flatMap((patch) => [patch.lum - lum, patch.rg - rg, patch.bg - bg, patch.fine, patch.mid, within(patch.skew, 3), patch.glint, within(patch.wash, 3)]),
     rg,
@@ -249,6 +311,10 @@ export function scanFeatures(frame: FeatureFrame, landmarks: readonly Point[]): 
     (left.rg + right.rg) / 2 - forehead.rg,
     (forehead.glint + nose.glint) / 2 - (left.glint + right.glint) / 2,
     (left.fine + right.fine) / 2 - mean("noise"),
+    glint.peak,
+    glint.white,
+    // The patch with the strongest one, not the middle patch: a frame crosses one or two.
+    ...(["left", "right"] as const).map((key) => Math.max(...found[key].map((patch) => patch.line))),
   ];
   return row.every(Number.isFinite) ? row : null;
 }

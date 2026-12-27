@@ -8,13 +8,16 @@ import type { SkinReads } from "@/lib/skin";
 import type { SampleMeta } from "@/lib/labels";
 import type { Comparison } from "@/lib/scan-memory";
 import { getCurrentPilotSession } from "@/lib/pilot";
+import type { Taken } from "@/lib/leave-out";
 import { getScanHistory } from "@/lib/scan-history";
+import { loadScanModel } from "@/lib/scan-model";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { shouldShowFeedback } from "@/lib/ml-collection";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet } from "@/lib/session-store";
 import { hasLastResult } from "@/lib/last-result";
+import { inAppBrowser } from "@/lib/in-app";
 import { isSurvey } from "@/lib/recommend";
 import { ArrowIcon, CameraIcon, SunIcon } from "@/app/components/brand";
 import type { LandmarkerWorker } from "./landmarker-client";
@@ -34,6 +37,7 @@ import {
 import { CameraGuide, GuideOval, QualityPanel, ScanModePicker } from "./guide";
 import { ResultCard } from "./result-card";
 import { UsualCheck } from "./usual-check";
+import { SomeoneElse } from "./someone-else";
 import { Feedback } from "./feedback";
 import { ScanSweep, Scanning } from "./scanning";
 import { ScanControls } from "./scan-controls";
@@ -93,6 +97,9 @@ export default function Scan() {
   const [interruptReason, setInterruptReason] = useState<CameraInterruptionReason | "backgrounded">("backgrounded");
   const [reads, setReads] = useState<SkinReads | null>(null);
   const [usual, setUsual] = useState<Comparison | null>(null);
+  const [taken, setTaken] = useState<Taken | null>(null);
+  // This photo is of somebody else, so what is said about "you" leaves it out.
+  const [leftOut, setLeftOut] = useState(false);
   // Staff mode: a reading has been on screen, so later answers are not blind (askFirst below).
   const [seenReading, setSeenReading] = useState(false);
   const [err, setErr] = useState("");
@@ -120,6 +127,7 @@ export default function Scan() {
     ensureLandmarker,
     loadLandmarker,
     reloadLandmarker,
+    failGuide,
     forceCpuDelegate,
   } = useLandmarker();
   const captureProfile = CAPTURE_PROFILES[captureMode];
@@ -169,6 +177,7 @@ export default function Scan() {
     landmarkerDelegate,
     loadLandmarker,
     reloadLandmarker,
+    failGuide,
     forceCpuDelegate,
   });
 
@@ -197,6 +206,12 @@ export default function Scan() {
         return;
       }
 
+      // The face model and its runtime are 7.1 MB on a first visit, and nothing asked for them
+      // until the camera was open. They start while the browser is still asking. A refusal it
+      // already holds, or no camera, comes back before the timer and downloads nothing.
+      const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
+      const early = connection?.saveData || useWorkerRef.current ? undefined : setTimeout(() => void ensureLandmarker().catch(() => undefined), 150);
+
       let opened: Awaited<ReturnType<typeof openCamera>>;
       try {
         opened = await openCamera((constraints) => navigator.mediaDevices.getUserMedia(constraints));
@@ -210,7 +225,11 @@ export default function Scan() {
         setDeniedReason(reason);
         setPhase("denied");
         return;
+      } finally {
+        clearTimeout(early);
       }
+      // The comparison with earlier photos is left out when its numbers are not there in time.
+      void loadScanModel();
       const { stream, attempt } = opened;
       cameraAttemptRef.current = attempt;
 
@@ -245,7 +264,7 @@ export default function Scan() {
     } finally {
       startingRef.current = false;
     }
-  }, [resetQualityLoop]);
+  }, [ensureLandmarker, resetQualityLoop]);
 
   const stopCamera = useCallback(() => {
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -277,6 +296,7 @@ export default function Scan() {
     setCaptureMeta,
     setReads,
     setUsual,
+    setTaken,
   });
 
   // "noface" holds the stream too: its 다시 시도 returns to "ready" on the same stream, and
@@ -345,6 +365,7 @@ export default function Scan() {
 
   function reset() {
     setReads(null);
+    setLeftOut(false);
     void startCamera();
   }
 
@@ -373,7 +394,7 @@ export default function Scan() {
   // Staff label the photo before the reading is on screen or read out (app/scan/feedback.tsx).
   // Only the first one: whoever has seen a reading of this face is no longer answering
   // blind, so the next photo gets the ordinary question under its result.
-  const askFirst = staffMode && reads !== null && !seenReading && !readOneToday();
+  const askFirst = staffMode && reads !== null && !seenReading && !leftOut && !readOneToday();
 
   // How the scan went, for a screen reader. Each screen below replaces the one before
   // it, and a live region that mounts with its own screen is not announced, so the
@@ -418,7 +439,7 @@ export default function Scan() {
             </li>
             <li style={factRow}>
               <SunIcon />
-              <span>{t("창을 마주 보고 찍어 주세요. 빛이 옆에서 들면 결과가 달라질 수 있어요.")}</span>
+              <span>{t("창을 마주 보고, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
             </li>
             <li style={factRow}>
               <DeviceIcon />
@@ -533,7 +554,11 @@ export default function Scan() {
                   ? t("카메라는 켜졌는데 화면에 연결하지 못했어요. 다시 시도해 주세요.")
                   : t("카메라 권한이 필요해요.")}
             {deniedReason === "permission" && (
-              <span style={{ display: "block", marginTop: 4 }}>{t("주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.")}</span>
+              <span style={{ display: "block", marginTop: 4 }}>
+                {inAppBrowser()
+                  ? t("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.")
+                  : t("주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.")}
+              </span>
             )}
           </p>
           <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
@@ -576,8 +601,9 @@ export default function Scan() {
         <>
           {!askFirst && (
             <>
-              <ResultCard reads={reads} />
-              {usual && <UsualCheck usual={usual} />}
+              <ResultCard reads={reads} leftOut={leftOut} />
+              {usual && !leftOut && <UsualCheck usual={usual} />}
+              {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
               {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
                   only in lib/session-store.ts's in-memory Map, which a full page load empties
                   before the next screen can read it. A new reading already reset the report to
@@ -586,7 +612,7 @@ export default function Scan() {
                 {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
                 {answered ? (
                   <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
-                    {reads.retakeRecommended ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
+                    {reads.retakeRecommended || leftOut ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
                   </Link>
                 ) : (
                   <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
@@ -609,8 +635,11 @@ tzoneL / cheekL = ${reads.raw.tzoneL.toFixed(0)} / ${reads.raw.cheekL.toFixed(0)
               )}
             </>
           )}
-          {shouldShowFeedback({ hasReads: Boolean(reads), staffMode, datasetConsent }) && (
-            <Feedback reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} blind={askFirst} onAnswered={() => setSeenReading(true)} />
+          {/* Hidden and not removed: an undo keeps an answer already given. */}
+          {taken && shouldShowFeedback({ hasReads: Boolean(reads), staffMode, datasetConsent }) && (
+            <div hidden={leftOut}>
+              <Feedback ts={taken.ts.at(-1)!} reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} blind={askFirst} onAnswered={() => setSeenReading(true)} />
+            </div>
           )}
         </>
       )}

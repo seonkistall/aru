@@ -6,9 +6,12 @@
  * can be drawn again under other light, which no labelled photo collection offers and which
  * is what the published formula was found to get wrong (docs/scan-model.md).
  *
- * What it leaves out, and a real selfie has: eyebrows, eyes, lips, make-up, glasses, a
- * phone's own beautifying, and more than one head shape. That is why a model taught here is
- * not allowed to replace the published reading.
+ * What it leaves out, and a real selfie has: eyebrows, eyes, lips, make-up, a phone's own
+ * beautifying, and more than one head shape. That is why a model taught here is not allowed
+ * to replace the published reading.
+ *
+ * Glasses are drawn to test with and never taught: a model taught on them, at 30 faces in 100,
+ * was 24% further off on the texture of bare faces.
  */
 import { readFileSync } from "node:fs";
 import { random } from "./random.mjs";
@@ -49,6 +52,24 @@ function looks({ next, range, pick }) {
     hair: [hair, hair * range(0.6, 0.85), hair * range(0.3, 0.65)],
     stubble: next() < 0.2 ? range(0.1, 0.45) : 0,
     spots: next() < 0.35 ? Array.from({ length: 3 + Math.floor(next() * 9) }, () => ({ x: range(-6, 6), y: range(-7, 7), r: range(0.08, 0.28), red: range(0, 1.2), brown: range(0, 0.6) })) : [],
+  };
+}
+
+/** One pair of glasses, in the mesh's centimetres. The bottom of the frame crosses the upper
+ *  cheeks, where two of the five patches of each cheek are read. */
+export function glassesFor(person) {
+  const { next, range } = random(person * 4273 + 332);
+  const dark = range(0.02, 0.07);
+  return {
+    rim: range(0.06, 0.3),
+    // Half a lens across and down, how square it is, and how high it sits.
+    half: [range(2.2, 2.75), range(1.7, 2.3)],
+    corner: range(2.2, 4.5),
+    y: range(2.15, 2.6),
+    colour: next() < 0.65 ? [dark, dark, dark] : [0.35, 0.27, 0.16].map((v) => v * range(0.6, 1.4)),
+    // A lamp or a window mirrored in the lens: how bright, where, and its half sides.
+    glare: range(0.01, 0.33),
+    spot: [range(-1.2, 1.2), range(-1.6, 0.8), range(0.4, 1.1), range(0.4, 1.1)],
   };
 }
 
@@ -263,6 +284,46 @@ function lens(pixels, width, blur, sharpen) {
   }
 }
 
+/** Puts glasses on a face that is already lit, in place: the frame, its shadow on the cheek, a
+ *  lens that lets most light through, and one lamp or window mirrored in each lens. Returns
+ *  how much brighter it made the picture. */
+function wearGlasses(glasses, mesh, { linear, triangle, second, third, lights, ambient, tilt }) {
+  const [w, h] = glasses.half;
+  // Distance from the lens's outline, about in centimetres: negative inside.
+  const outline = (x, y) => (((Math.abs(Math.abs(x) - 3.2) / w) ** glasses.corner + (Math.abs(y - glasses.y) / h) ** glasses.corner) ** (1 / glasses.corner) - 1) * h;
+  const [key] = lights;
+  const direct = key.power / lights.reduce((sum, light) => sum + light.power, ambient);
+  // The frame stands 1.2 cm off the skin. A lamp throws a line, a window hardly any.
+  const away = [0, 1].map((k) => Math.max(-1.5, Math.min(1.5, (1.2 * key.to[k]) / Math.max(0.3, key.to[2]))));
+  const soft = 0.08 + 0.7 * key.size;
+  const dark = 0.75 * direct * Math.min(1, glasses.rim / soft);
+  const [cx, cy, sw, sh] = glasses.spot;
+  const edge = (v, size) => Math.min(1, Math.max(0, (size - Math.abs(v)) / 0.25));
+  const facing = lights.map((light) => light.power * Math.max(0, light.to[2]));
+  let change = 0;
+  for (let i = 0; i < triangle.length; i += 1) {
+    if (triangle[i] < 0) continue;
+    const [a, b, c] = mesh.faces[triangle[i]].map((p) => mesh.points[p]);
+    const [wb, wc] = [second[i], third[i]];
+    // It shifts against the face as the head turns.
+    const Y = a[1] * (1 - wb - wc) + b[1] * wb + c[1] * wc + tilt[1];
+    if (Y < glasses.y - h - 2.5 || Y > glasses.y + h + 2.5) continue;
+    const X = a[0] * (1 - wb - wc) + b[0] * wb + c[0] * wc + tilt[0];
+    const out = outline(X, Y);
+    const rim = (out >= 0 && out < glasses.rim) || (Math.abs(X) < 3.2 - w + 0.05 && Math.abs(Y - glasses.y - 0.6) < glasses.rim * 0.7);
+    const shadow = Math.max(0, 1 - Math.max(0, Math.abs(outline(X + away[0], Y + away[1]) - glasses.rim / 2) - glasses.rim / 2) / soft);
+    const glare = out < 0 ? glasses.glare * edge(X - Math.sign(X) * 3.2 - cx, sw) * edge(Y - glasses.y - cy, sh) : 0;
+    for (let k = 0; k < 3; k += 1) {
+      const before = linear[i * 3 + k];
+      let v = before * (1 - dark * shadow) * (out < 0 ? 0.94 : 1) + glare * key.color[k];
+      if (rim) v = glasses.colour[k] * lights.reduce((sum, light, n) => sum + facing[n] * light.color[k], ambient);
+      linear[i * 3 + k] = v;
+      change += (v - before) * [0.3, 0.59, 0.11][k];
+    }
+  }
+  return change;
+}
+
 /**
  * Draws a scene. Returns the frame and its 468 landmarks, as the browser would hand them over.
  * Another `shot` of a scene is the next photo a moment later: a hair's movement and new noise.
@@ -410,6 +471,8 @@ export function renderScene(mesh, scene, { shot = 0 } = {}) {
     brightness += 0.3 * linear[i * 3] + 0.59 * linear[i * 3 + 1] + 0.11 * linear[i * 3 + 2];
     skin += 1;
   }
+
+  if (scene.glasses) brightness += wearGlasses(scene.glasses, mesh, { linear, triangle, second, third, lights, ambient: scene.ambient, tilt: [1.2 * sinYaw, -1.2 * sinPitch] });
 
   // The camera: exposure for the face, white balance, vignette, saturation, tone curve,
   // blur and sharpening, then noise and eight bits.

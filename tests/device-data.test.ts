@@ -5,6 +5,7 @@ import { clearAllDeviceData, DEVICE_DATA_KEYS, remainingDeviceDataKeys, type Dev
 
 const expected = [
   "aru.lang",
+  "aru_tab_lang_v1",
   "aru_last_result",
   "aru_scan_history_v1",
   "aru_scan_memory_v1",
@@ -121,7 +122,7 @@ describe("device data registry", () => {
   it("requires confirmation and verification before claiming device deletion", () => {
     const privacy = readFileSync(resolve(root, "app/privacy/page.tsx"), "utf8");
     expect(privacy).toContain('setDeleteState("confirm")');
-    expect(privacy).toContain("clearAllDeviceData({");
+    expect(privacy).toContain("clearAllDeviceData(DEVICE)");
     expect(privacy).toMatch(/get local\(\) \{\s*return window\.localStorage;/);
     expect(privacy).toMatch(/get session\(\) \{\s*return window\.sessionStorage;/);
     expect(privacy).toContain("remaining.length === 0");

@@ -203,6 +203,7 @@ async function mountHook() {
     setCaptureMeta: setter("captureMeta") as never,
     setReads: setter("reads") as never,
     setUsual: setter("usual") as never,
+    setTaken: setter("taken") as never,
   });
 }
 

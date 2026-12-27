@@ -1,3 +1,4 @@
+import { tIn } from "@/lib/i18n/server";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { openReportTab } from "./support/quiz";
 import { fontsReady } from "./support/fonts";
@@ -309,6 +310,69 @@ test("the live camera screen does not clip or shrink its controls in any locale"
     expect(await lastControlAtTheEnd(page), `${lang}: the end of the screen`).toMatchObject({ reachable: true });
     await context.close();
   }
+});
+
+/** The runtime or the model, whichever is asked for first. */
+const FACE_FILES = /vision_wasm|face_landmarker/;
+
+test("the face files start loading while the browser is still asking for the camera", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  await seed(context, { lang: "en" });
+  // The prompt nobody has answered yet.
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+  });
+  const page = await context.newPage();
+  await open(page, "/scan");
+  const asked = page.waitForRequest(FACE_FILES);
+  await page.getByTestId("scan-start").click();
+  await asked;
+  await context.close();
+});
+
+test("a camera that is already refused downloads no face files", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  await seed(context, { lang: "en" });
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new DOMException("refused", "NotAllowedError");
+    };
+  });
+  const page = await context.newPage();
+  const asked: string[] = [];
+  page.on("request", (request) => FACE_FILES.test(request.url()) && asked.push(request.url()));
+  await open(page, "/scan");
+  await page.getByTestId("scan-start").click();
+  await expect(page.locator('main a[href="/survey"]')).toBeVisible();
+  // Longer than the head start the files would have been given.
+  await page.waitForTimeout(600);
+  expect(asked).toEqual([]);
+  await context.close();
+});
+
+test("a browser with WebGL off is told the guide failed, and not to fit a face into it for ever", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  await seed(context, { lang: "en" });
+  await context.addInitScript(FAKE_CAMERA);
+  await context.addInitScript(() => {
+    for (const kind of [HTMLCanvasElement, OffscreenCanvas]) {
+      const original = kind.prototype.getContext as (...args: unknown[]) => unknown;
+      kind.prototype.getContext = function (this: unknown, type: string, ...rest: unknown[]) {
+        return /webgl/i.test(type) ? null : original.call(this, type, ...rest);
+      } as never;
+    }
+  });
+  const page = await context.newPage();
+  await open(page, "/scan");
+  // The comparison's numbers come with the camera, not with the photo: on a slow line they
+  // came after the result was drawn, and the comparison was missing from it.
+  const numbers = page.waitForResponse(async (response) => response.url().includes(".js") && /wobble"?:\{/.test(await response.text().catch(() => "")));
+  await page.getByTestId("scan-start").click();
+  await numbers;
+  await expect(page.getByText(tIn("en", "얼굴 가이드를 불러오지 못했어요."))).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('main a[href="/survey"]').first()).toBeVisible();
+  await context.close();
 });
 
 /**

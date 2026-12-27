@@ -72,6 +72,10 @@ describe("the language of a first visit", () => {
     expect(firstVisitLang("/t/ja/dew", ["ko-KR"])).toBe("ja");
     expect(firstVisitLang("/", ["fr-FR", "zh-TW", "ko"])).toBe("zh");
     expect(firstVisitLang("/", ["ko-KR", "en-US"])).toBe("ko");
+    // Back from a shop to /report, on an English phone, after arriving on a Korean page.
+    expect(firstVisitLang("/report", ["en-US"], "ko")).toBe("ko");
+    expect(firstVisitLang("/t/ja/dew", ["en-US"], "ko")).toBe("ja");
+    expect(firstVisitLang("/report", ["ja"], "xx")).toBe("ja");
     expect(firstVisitLang("/", ["fr-FR", "de"])).toBe("en");
     expect(firstVisitLang("/", [])).toBe("en");
   });

@@ -13,7 +13,7 @@ import { runScanModel, type ScanModelWeights } from "./model";
 type Point = { x: number; y: number };
 
 /** More than this share of inputs unlike anything rendered, and the reading is dropped. On
- *  the test people 99 readings in 100 are at or below 0.075; a blank frame is at 0.23. */
+ *  the test people 99 readings in 100 are at or below 0.075; a blank frame is at 0.25. */
 const MAX_UNFAMILIAR = 0.2;
 
 let pending: Promise<ScanModelWeights | null> | null = null;

@@ -252,13 +252,29 @@ screen that is gone. Re-measure it on the current build before acting on it. Ite
 ML pipeline, the sync, the email and the owner's accounts are unaffected.
 
 - [AI] **What limits ARU's own scan model, one item per round.** Filed 2026-12-27 (cycle 128).
-  Take one, then run the round (step 4 of a cycle): oil is its weakest axis, and says "구분하기
-  어려워요" to nearly everyone; make-up and the
-  smoothing phones apply to selfies are not drawn; neither are glasses, beards or a second
-  lamp; scores by skin tone are not reported. `docs/scan-model.md`.
-- [AI] **"분석 신뢰도 %" is not a confidence.** Filed 2026-12-27 (cycle 128). It is the distance
-  of three readings from their own cut points, so a rendered face scores 89% and nothing
-  about being right is in it. Remove it, or say what it is.
+  Take one, then run the round (step 4 of a cycle). Oil was done in round 2 (cycle 129). Left:
+  make-up on one day reads as less redness to two in three; texture is found for 60% after eight
+  weeks, and for 12% of people who always wear glasses; a full beard is not drawn (stubble is, on one face in five);
+  scores by skin tone are not reported; a round judges bare faces and any condition together, so
+  a model that is worse on bare faces can be kept; and teaching the same inputs on new faces wins
+  a round by luck now and then (8 to 66 of 200 simulated rounds), so a challenger should also
+  beat today's inputs taught on its own faces. `docs/scan-model.md`.
+- [OWNER] **Ten people, two days.** Filed 2026-12-27 (cycle 129). Nobody has checked the
+  comparison on a real face, and no existing photo collection can stand in for it
+  (`docs/skin-dataset-survey.md`, last section). Each of ten people who agreed takes three
+  photos on one day and one about a week later in the same place, on their own phone
+  (`docs/scan-model.md`). If two photos from the same place differ as much as two people do,
+  the card comes down.
+- [OWNER] **One tap on a shop button inside KakaoTalk, Instagram, Threads, X, TikTok and LINE on
+  an iPhone.** Filed 2026-12-27 (cycle 129). The buttons open a new window. An app whose browser
+  ignores new windows shows nothing at all, and the shop links are the only income. If one
+  does, open the shop in the same window there (`lib/in-app.ts`); on a simulated Android
+  browser, Back returned to the product list in 6 of 6 runs.
+  In the same visit, see whether the camera opens at all: in a browser that never answers, or
+  answers without a picture, the camera button does nothing (made with a fake camera; no source
+  shows a real app doing it, and a time limit made things worse for someone slow to answer).
+- [AI] **A second open window writes the usage record again about 0.1 s after "delete
+  everything".** Filed 2026-12-27 (cycle 129). Only when both windows are visible at once.
 - [AI] **Side light and a turned head pass the capture gate.** Filed 2026-12-27 (cycle 128).
   Nothing compares the two cheeks: 54 of 60 rendered photos passed, at every window angle.
   The scan copy no longer claims otherwise. A check needs a threshold, and the threshold
@@ -267,9 +283,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   is read alone, every rendered face reads 결 매끈.
 - [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
   2026-12-27 (cycle 128). `lib/scan-model/features.ts` leaves it out; `lib/skin.ts` does not.
-- [AI] **A scan takes 5.9 s from an aligned face to the result, about 3.0 s of it deliberate
-  waiting, and 15.2 MB on a first visit.** Filed 2026-12-27 (cycle 128). Preload the face model
-  while the first screen is read, and cut the waiting.
 - [AI] **The manifest's gate asks for age-band coverage and nothing records an age band.** Filed
   2026-12-27 (cycle 128). No amount of pilot data can pass it as things stand.
 - [OWNER] **Three answers decide whether the scan model learns from people.** Filed 2026-12-27
@@ -277,8 +290,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   photo (a new `CONSENT_VERSION`); a pilot of 30 people who answer before seeing a reading
   (20 usable answers start it, `docs/pilot-participant-kit.md`);
   and whether consumers are ever asked to send theirs, which needs its own consent text.
-- [AI] **"다른 사람이에요" on the comparison card.** Filed 2026-12-27 (cycle 128). Two people on one
-  phone are compared as one. The card says it assumes one person and offers no way out.
 - [OWNER] **One share and one saved image on a real iPhone, and one capture on a real
   phone camera.** Filed 2026-12-27 (cycle 126). Headless Chromium stands in for all three
   here. The Japanese share link carries LINE's `openExternalBrowser=1`; its documentation
@@ -295,9 +306,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   right language until the script runs. `hreflang`, the title and the text are right. A
   second root layout would fix it and turn every step from a type page into the test into a
   full page load, so it was not done.
-- [AI] **Deleting the weekly log and shelf on `/privacy` leaves the check-in answers for the
-  products it removes.** Filed 2026-12-27 (cycle 126): `gyeol_checkins` goes only with
-  "delete everything". No screen says otherwise.
 - [AI] **Links for readers outside Korea search with the Korean product name.** Filed
   2026-12-27 (cycle 126): `lib/commerce.ts` was left alone in the redesign. Check on real
   results pages whether the English name finds the product more often before changing it.
@@ -382,45 +390,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   nothing except two pages nobody reads — which is the same risk every item above the
   affiliate blocker carries.
 
-- [x] [AI] **A shared skin card carries no link back to ARU, and the comment above it says
-  it does.** **Done 2026-12-27 (cycle 126, the redesign): `/studio` passes the type's own
-  page and the image prints the address.** **Duplicate of the cycle 25 `shareUrl` item further down, which already
-  waits on the owner's choice in `docs/share-return-path-decision.md`; kept for the new
-  payload measurement and the `onShare` docstring correction (cycle 72 supervisor
-  review).** `shareCardImage` (`app/components/share-card.tsx`) takes an optional
-  `opts.shareUrl` and, when it is set, adds `url` and an invite sentence to the
-  `navigator.share` payload — "Include the deep link so the shared post carries a way
-  back to aru (viral loop)". **No caller sets it.** `grep -rn "shareCardImage\|shareUrl"
-  app lib tests` returns exactly four hits: the declaration, the conditional spread, that
-  one comment, and `app/studio/page.tsx:101`, which passes `onShare` only — and `/studio`
-  is the component's only renderer. Measured on a production build at 360x800 with a
-  recording `navigator.share` stub: the sheet was handed
-  `{"keys":["files","title"],"url":null,"text":null,"title":"오늘의 피부 리포트","files":1}`.
-  The card image itself draws no url by an owner decision recorded in the same file, so
-  the PNG plus a sheet with no `url` means a recipient has nothing to tap and nothing to
-  search: `share_landed` is reachable only from `/scan`'s clipboard link. Two smaller
-  corrections belong with it. The docstring says "onShare fires right before the action
-  so callers can log intent", but every `onShare` call sits AFTER its action — so a
-  cancelled share records nothing, measured as `{"clicked":0,"err":false}` against an
-  `AbortError` stub. Not counting a cancel is the better behaviour; the sentence
-  describing it is wrong. **Left unfixed on purpose: this cycle was forbidden to touch
-  `shareUrl`.** Filed 2026-10-03 (cycle 72). **The docstring half is corrected
-  2026-10-04 (cycle 76); the return path itself still waits on the owner.**
-
-- [x] [AI] **`readMoodFromHash` accepts a too-long `m` and renders its first three digits.**
-  **Fixed 2026-10-04 (cycle 73)** — the value is anchored to `&` or the end of the hash
-  and the shapes are pinned in `tests/share-link.test.ts`; see the cycle 73 entry.
-  `/[#&]m=([0-2]{3})/` (`lib/share-link.ts`) matches a prefix, so `decodeMood`'s
-  `code.length !== 3` guard never sees the extra characters. Measured on a production
-  build at 360x800: `/#m=2100` renders the callout and the summary
-  `유분 많음 · 붉은기 약간 · 결 매끈` — the mood for `210` — and records one `share_landed`,
-  while `#m=999`, `#m=abc`, `#m=21` and a percent-encoded `<script>` payload are all
-  correctly refused with no callout and no event. Nothing injects (`main script` count
-  **0** in all eight shapes tested) and nothing throws, so this is a silent mis-render of
-  a corrupted link rather than a crash: a truncated or mangled share URL shows a
-  confident wrong reading instead of nothing. Anchoring the group to the end of the value
-  is the fix. Filed 2026-10-03 (cycle 72).
-
 - [AI] **Deep-link the commerce out-links to product pages.** Every entry in
   `buildCommerceLinks` (`lib/commerce.ts`) currently points at a merchant *search* URL —
   `oliveYoungSearchUrl`, `naverShoppingSearchUrl`, `coupangSearchUrl` all build
@@ -455,29 +424,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   URLs. What the cycle *could* fix without a network is the override path those URLs
   will arrive through — see the 2026-09-15 (cycle 2) entry in
   [`docs/autopilot-changelog.md`](autopilot-changelog.md); it was silently discarding them.
-- [x] [AI] **`/report`'s first screen shows 6 Korean characters in `en`, `ja`, `zh` and `ar`,
-  and the fix is a translation key.** Measured 2026-09-26 (cycle 43) on a production build
-  at 360x800, a fresh context per locale with only localStorage seeded: the leaking node is
-  the trust chip `노출 여유 확인`, from `signalCheck`'s fallback branch in
-  `lib/report-trust.ts`, which composes `${signal.label} 확인` / `${signal.label} 보류` at
-  runtime. Of the **14** strings that function can return, **12** are dictionary keys in
-  all four locales and the **2** for the `노출 여유` signal are in none:
-  `grep -cF '  "노출 여유 확인":' lib/i18n/{en,ja,zh,ar}.ts` is **0** each, against **1**
-  each for `조명 확인`, `반사 확인`, `피부 영역 확인` and their `보류` forms. The `보류`
-  half is reachable too — `노출 여유` fails whenever `cheekClipped >= CHEEK_CLIP_LIMIT` —
-  and was not measured on screen. Not fixed in cycle 43 because that cycle's brief forbade
-  adding or removing a translation key; composing the chip from `t(label)` and a separate
-  `확인` would need two more keys and would change what the other three chips render, so
-  the cheap fix is the two missing entries.
-  **Closed in the cycle 43 supervisor review.** The two entries were added to all four
-  dictionaries, following their neighbours (`Lighting OK` / `Lighting pending`), and the
-  base phrase each dictionary already had for `노출 여유`. The translation-coverage test
-  only sees `t("...")` literals, so a composed chip passed it. The new
-  `tests/report-trust-chip-keys.test.ts` reads the labels and details out of
-  `buildSignals`, runs every combination through `buildReportTrust`, and requires every
-  resulting chip to be a key in `en`, `ja`, `zh` and `ar`. It gives **5 passed**. Without
-  the new entries it gives **4 failed | 1 passed**. With only `ja`'s `노출 여유 보류`
-  removed it gives **1 failed | 4 passed**.
 - [~] [AI] Validate the blemish-detection constants (`BLEMISH` in `lib/skin.ts`) against
   real photos through `/eval`, and replace them with calibrated values. They were
   chosen on a synthetic face.
@@ -985,29 +931,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   own sampling error no longer reads as a win with nothing said. A fixed positive
   constant would be the wrong shape anyway, since the band depends on the split's size.
   Measurements, the fetch sha256s and the ten source-line breaks: `docs/qwk-noise-band.md`.
-- [x] [AI] **`shareUrl` is a dead parameter, so no shared card carries a way back to ARU.**
-  **Done 2026-12-27 (cycle 126, the redesign), as above.**
-  Found 2026-09-21 (cycle 25) while fixing the share path above it, and deliberately not
-  folded into that fix. `shareCardImage` (`app/components/share-card.tsx`) accepts
-  `opts.shareUrl` and adds `text` + `url` to the `navigator.share` payload only when it is
-  set — under a comment that says "Include the deep link so the shared post carries a way
-  back to aru (viral loop)". The single call site, `app/studio/page.tsx`, does not pass it,
-  and no other code, test or doc mentions it. `lib/share-link.ts:moodShareUrl` exists for
-  exactly this and is used only by `/scan`'s clipboard path. So even now that the studio
-  share works, it sends a bare PNG with no return path, and `share_landed` /
-  `viralActivation` can never be driven from that surface. This is revenue-upstream item 3
-  and it is one argument away from being a one-line change — but `moodShareUrl` needs the
-  mood levels, `/studio` holds edited copy rather than reads, and deciding what a studio
-  card should link to is a product call rather than a plumbing one. Not guessed.
-  **2026-09-21, cycle 26: the decision is written up and still nobody's but the owner's.**
-  `docs/share-return-path-decision.md` states the five options with what each costs, and
-  rejects one of them on evidence: the values are free-text inputs and the two shipped presets
-  already contain strings with no mood axis in `MOOD_LABELS`, so reverse-mapping the edited
-  card yields nothing the moment anyone types. The recommendation is option E (mood link while
-  the card still says what the scan said, bare origin once it does not) with option B as the
-  fallback, and what would change it is a measurement of how many `/studio` sessions are
-  preset-only — which needs the funnel flush and is therefore behind the PIPA blocker. No code
-  was changed on this item, deliberately.
 - [AI] The ordinal floor is 0.40/0.40 and provisional — it was chosen from synthetic
   predictors because no labelled ARU validation set exists yet
   (`docs/ordinal-metric-verification.md`). The first real training run should report
@@ -1484,36 +1407,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   tree) with the camera shim running, and the **43** states are the same **43** in every
   locale, so a cheaper design would have to make the states themselves cheaper rather than
   overlap them.
-- [x] **`/report`'s routine step has a 13x15 checkbox, under both the 24x24 AA floor and
-  `--tap-min`.** **Actioned 2026-09-30 (cycle 59): the `<label>` is the target, measured
-  and not assumed, so no product change.** At 360x800 on a production build the label is
-  **244x44** in all five locales (`--tap-min` reads **44**), against the input's
-  **15x15** (`ko`, `zh`), **13.046875x15** (`en`) and **13x15** (`ja`, `ar`) — so the
-  target clears the **24**x24 AA floor on both axes and meets the **44** contract on
-  height. Six probe clicks per locale — the four inner corners 3px in, the far end from
-  the input, and the midpoint — each flipped `checked`, in both directions, in all five
-  locales; `document.elementFromPoint` at those points returned `label` or its `span`,
-  never anything outside the label. The reading is the same one cycle 49 applied to the
-  `/scan` consent checkboxes. `tests/e2e/reengage-optin-label-target.regression-39.spec.ts`
-  ratchets it, and broke **5 failed** twice: the label's `minHeight` set to **0** gives
-  **18.75** (`ko`) / **37.5** (`en`) / **37.5** (`ja`) / **18.75** (`zh`) / **37.5** (`ar`),
-  and `display: "inline"` gives **15** / **39** / **39** / **15** / **39**. One method note
-  for whoever measures a target by clicking it: Playwright's `boundingBox()` is not
-  scroll-adjusted, so a first pass that clicked the label's un-scrolled page coordinates
-  recorded a `NOCHANGE` on each of its **25** clicks, with `elementFromPoint` = `none`. That was
-  the probe missing the viewport, not the label failing to toggle;
-  `scrollIntoViewIfNeeded()` first is what makes the result mean anything. Found
-  2026-09-28 (cycle 50) by extending cycle 49's target sweep to
-  `/report`'s other two steps: the `ReengageOptIn` checkbox measures **15x15** under `ko`
-  and **13x15** under `en`, against SC 2.5.8's **24**x24 (AA) and `--tap-min` **44**. Not
-  fixed here because it is outside the four screens this cycle was scoped to and because
-  the `/scan` consent checkboxes are the same shape and cycle 49 cleared them on the
-  Spacing/label-is-the-target reading (README, "Target size") — whoever takes this has to
-  decide whether the surrounding `<label>` is the real target here too, and measure it,
-  rather than resizing the input on sight. Everything else on the same sweep was clean:
-  **0** of **284** controls without an accessible name, **0** unlabelled form controls,
-  **0** of **6** images without `alt`/`aria-hidden`, **0** of **904** text nodes under
-  their contrast floor across **22** screen x locale pairs.
 - [AI] **Two contrast questions cycle 51 measured and did NOT act on.** (a) SC 1.4.11
   Non-text Contrast asks for **3**:1 on "[v]isual information required to identify user
   interface components and states". `--line` **#dcdcdc** is the border of the outlined
@@ -1610,37 +1503,6 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   [`docs/discovery-metadata.md`](discovery-metadata.md). Not attempted, and no cycle
   should invent the URL structure on its own.
 
-- [x] [AI] **A double-tap on a merchant link opens two tabs and logs two
-  `commerce_clicked` events.** **Fixed 2026-10-03 (cycle 70) — see the cycle 70 entry under
-  "Recent cycles".** Observed by cycle 68's hunt and confirmed in the code by
-  cycle 69; not measured in a browser by either, and not fixed. `/care`'s `openCareLink`
-  (`app/care/page.tsx:114`) calls `recordCareIntent`, `recordFunnelEvent` and
-  `window.open` with no in-flight guard, so two taps inside the same gesture window run
-  all three twice. `/report`'s summary link (`app/report/page.tsx:459`) and the product
-  cards are plain `<a target="_blank">` with an `onClick` that records
-  `commerce_clicked`, so the second tab is the browser's own doing and the second event
-  rides with it. Two consequences, and the second is the one that matters:
-  `commerce_clicked` is the numerator of the conversion rate the revenue arithmetic at
-  the top of this file is built on, so a double-tap inflates it against a `care_viewed`
-  that cannot double. Any fix has to keep the open synchronous inside the click gesture —
-  the comment above `openCareLink` says why — so it is a short re-entrancy guard, not an
-  await. Noted 2026-10-03. **Correction (cycle 70 supervisor review):** the
-  conversion-rate consequence above, and the matching one in the item below, is wrong.
-  `summarizeFunnel` (`lib/funnel.ts`) counts distinct sessions per step, so a second
-  event in the same session never reached a rate. What the duplicate did cost is in the
-  cycle 70 entry.
-- [x] [AI] **A double-tap on `/survey`'s submit logs two `survey_completed` events.**
-  **Fixed 2026-10-03 (cycle 70) — see the cycle 70 entry under "Recent cycles".**
-  Observed by cycle 68's hunt and confirmed in the code by cycle 69; not measured in a
-  browser by either, and not fixed. `submit()` (`app/survey/page.tsx:207`) has no
-  in-flight flag: it writes the answers, calls
-  `recordFunnelEvent("survey_completed", …)` and then `router.push("/report")`, and
-  `router.push` is not instant, so a second tap before the route changes runs the whole
-  body again. Same consequence as the item above and on the same funnel: `survey_viewed
-  → survey_completed` is the step the arithmetic reads to decide whether the survey is
-  where visitors are lost, and a duplicate makes that step look better than it is. The
-  `disabled={!ready}` on the button does not help — `ready` is about the three required
-  answers, not about a submit already in flight. Noted 2026-10-03.
 
 ### Next
 
@@ -1838,29 +1700,6 @@ partly done and stays here.
   stays open for exactly the reason it was opened. The duplicate is merged into this
   one, which is the other thing that kept it from being read.
   `docs/melanin-index-verification.md` §4.
-- [x] [AI] `/api/sync`'s crop upload builds its storage key from `new Date(sample.ts)
-  .toISOString()` (`app/api/sync/route.ts`, in `uploadCropSamples`), and nothing checks
-  that `sample.ts` is a finite number. `new Date(undefined).toISOString()` throws
-  `RangeError: Invalid time value`, so a crop row with a missing or non-numeric `ts`
-  would answer 500 for the same reason cycle 71 fixed on the preflight — except this one
-  is past the preflight, on the write path. `retentionUntil` in the same file already
-  guards the same field (`Number.isFinite(ts) ? ts : Date.now()`), so the asymmetry is
-  within one function's reach of itself. The other half of the same line is `sample.id`,
-  which goes into the object path unvalidated: `id: "../x"` would place the object
-  outside `pilot-crops/<date>/`. **Found by reading, NOT reproduced**, and that is why it
-  is filed instead of fixed: the path needs `SUPABASE_CROP_BUCKET` set, a live Supabase
-  storage client and a crop row that passes `hasCropConsent`, none of which this
-  container can reach, and cycle 71's brief forbids pushing a fix it cannot prove. A
-  cycle that can stub `getSupabaseAdmin` should pin both halves. Noted 2026-10-03.
-  **The `ts` half is fixed (cycle 71 supervisor review):** reproduced with the client
-  mocked (`RangeError: Invalid time value`), fixed, and pinned in
-  `tests/sync-crop-timestamp.test.ts`; see the cycle 71 entry. **The `sample.id` half
-  is fixed 2026-10-04 (cycle 73).** The id format the client writes was the open
-  question and it has now been read: `uid()` in `lib/crops.ts` is `crypto.randomUUID()`
-  with `String(Math.random()).slice(2)` as the fallback, and both branches stay inside
-  `^[A-Za-z0-9_-]{1,128}$`, so the charset refuses no real row. Pinned in
-  `tests/sync-crop-id.test.ts`; see the cycle 73 entry. Both halves of the line are now
-  closed.
 - [OWNER] Google Play Console identity, payment account, support email, App Signing.
 
 ## Blockers
@@ -2504,6 +2343,80 @@ The last three cycles in full, which is what stops a cycle redoing last night's 
 Everything older is in [`docs/autopilot-changelog.md`](autopilot-changelog.md),
 unchanged and complete — a cycle does not need to read it to do a cycle.
 
+- 2026-12-27 (cycle 129) — **What the camera answer exposed. The scan no longer prints a
+  confidence figure nobody had checked, is about 2 s shorter once the face is in place, lets a
+  photo of somebody else be taken out, and its own model reads oil well enough to say
+  something.** Six investigators, two who tried to refute them, then three reviewers of the
+  finished diff and three who tried to refute those.
+
+  **ML: oil.** The three small patches along the ridge of the nose mostly miss the glint, which
+  sits wherever the lamp puts it. Two inputs were added over the whole lower nose,
+  `nose.peak` and `nose.white` (`lib/scan-model/features.ts`), and one round was run:
+  on 239 rendered people it had not met the oil error fell from **0.1407** to **0.0798**, the
+  mean of the three axes by 0.0203 (95% range 0.0168 to 0.0238), and `scan-2` was kept. Rendered
+  people scanning weekly for eight weeks: a real change in oil was found for 65%, against 10% in
+  round 1. The gain held on four other ways of drawing the nose and its shine.
+  Someone who already has scans starts the comparison again once, because their kept rows lack
+  the two numbers.
+
+  **ML: glasses and make-up.** Drawn for the first time, on copies. Worn on one of the days only,
+  they were told as a change in the skin to 51% and 64% of 199 rendered people. Two more numbers,
+  the strongest line across each cheek, now tell glasses apart, and such pairs are not compared:
+  51% became 10%, with next to nothing lost on bare faces. The model gives those two no weight.
+  Make-up is not solved (67%). Teaching either condition made bare faces worse (texture by
+  23 to 24%, redness by 24 to 32%, measured twice), and the round would have kept the glasses
+  model, because it judges both together. So the screen asks for a photo without either, and the
+  card says they can be behind a change whenever it tells one.
+
+  **The confidence figure is gone from every consumer screen.** It said how far three readings
+  sat from their cut points, as a percentage beside the result. The number still decides whether
+  a retake is advised.
+
+  **Waiting.** Each analysis step is held 300 ms and not 825, the pause after the first face
+  reading is 650 ms and no longer up to 1.5 s, and the face files start while the browser asks
+  for the camera. Medians on desktop Chromium with a fake camera, no phone: face in place to
+  result 6.09 s to 4.08 s on the CPU path and 7.26 s to 4.63 s on the default one; tap to result
+  at 10 Mbps 19.9 s to 15.1 s on a first visit, 13.9 s to 10.3 s after. The same 17 scans gave
+  the same levels. A phone that cannot run the face model now gets the failed screen after three
+  bad reads, where it used to ask for a face for ever. The comparison's weights come with the
+  camera, so a slow line no longer drops the card.
+
+  **"다른 사람을 찍었어요"** on the result takes that photo out of the comparison, the scan record,
+  the result, the labels and the crops, with an undo, and gives back the reading held before it
+  (`lib/leave-out.ts`). A photo advised to be retaken and the next one count as one.
+
+  **/privacy says what is kept.** The comparison's numbers are named, counted and can be deleted
+  on their own; check-in answers go with the shelf; the link sentence names what each kind of
+  link records; the clinic link no longer records the skin type; a language kept in a tab goes
+  with "모두 지우기".
+
+  **In-app browsers.** On an iPhone, some apps' browsers do not give a page the camera. The
+  refusal there now says to open the page in Safari or Chrome, in place of settings steps that
+  do not exist in that app (`lib/in-app.ts`). No real app was opened.
+
+  **Research.** No collection of real faces stands in for ten people on two days
+  (`docs/skin-dataset-survey.md`, last section; no licence tier changed).
+
+  **Review.** 22 findings on the finished diff, 21 confirmed, all fixed, then 8 more in the
+  last changes and these documents, all confirmed and fixed. The worst: a stranger's retaken
+  photo became the owner's saved result, and a staff device filed an answer given after the
+  reading as one given before it. One fix was itself wrong (a photo newer than the result
+  survived its delete) and was caught by the second pass. Three proposals were turned down: a
+  time limit on the camera prompt, answers kept in the address history, and a change in
+  `lib/consent.ts` where catching the error on /privacy was enough.
+
+  **Not changed:** the consent items and their audit trail, what is sent anywhere, the manifest's
+  `status` and `promotionGate`, the merchant hosts, `efficacyClean()`.
+
+  **Unverified:** real skin, real phones, real glasses and make-up, the six apps.
+
+  *Gates:* tsc clean, eslint 0 errors and the 2 old warnings, vitest 170 files and 1504 tests
+  passed, Playwright 657 passed (25.8m), Python `Ran 176 tests` OK, `Smoke test passed.` The run
+  before it stopped at 1 failed, 656 passed: a test about a tab the earlier version left open
+  did not expect a page view to date the tab, and now takes that date away first.
+  Rotation: the cycle 126 entry moved verbatim to the end of `docs/autopilot-changelog.md`,
+  after cycle 125.
+
 - 2026-12-27 (cycle 128) — **The owner asked how good the camera is, what sets ARU apart, and
   for a scan model of its own that collects data inside ARU and improves itself. ARU now has
   one. It says one thing, whether today's skin differs from the same person's earlier photos,
@@ -2667,66 +2580,3 @@ unchanged and complete — a cycle does not need to read it to do a cycle.
   rerun on the result.
   Rotation: the cycle 124 entry moved verbatim to the end of
   `docs/autopilot-changelog.md`, after cycle 123.
-
-- 2026-12-27 (cycle 126) — **The owner asked for ARU to be reviewed from scratch and
-  redesigned, design and UX included, into an app that could reach US$100K a month for
-  Korea, Japan, China, the US and others. Every consumer screen was rebuilt around a
-  five-question "what texture is my skin" test, in five languages. It earns nothing yet:
-  the affiliate account, the payment account and the analytics flag are still the
-  owner's.** The reasoning, the arithmetic (about 17,700 payers for $100K net, and a paid
-  install costs more than it returns, so arrivals have to come from sharing and search),
-  the first-100-people plan and the stop conditions are in
-  [`docs/redesign-2026-12.md`](redesign-2026-12.md), with each external figure marked as
-  read at source, seen only in a search excerpt, or estimated.
-
-  **New:** the test on `/survey` (three questions about how skin feels, then concerns and
-  ingredients to avoid) and eight types on three axes (`lib/texture-type.ts`,
-  `lib/texture-copy.ts`); 40 public type pages (`/t/<lang>/<type>`) with their own link
-  previews, which is where a share now lands; a comparison with the friend who sent the
-  link; `/log`, three taps a week with a shelf of what the visitor uses; a bottom tab bar;
-  the type first on `/report`, then products, then the routine. The texture pictures are
-  drawn by `scripts/textures/render.py` and the link previews by
-  `scripts/brand/render.mjs`; no generated-AI imagery.
-
-  **Removed:** `/api/reason`. It sent the skin type and concerns to ARU's server and on to
-  OpenAI with no consent step, could add no fact the catalogue row does not hold, and
-  changed a sentence while it was being read. `lib/recommend.ts` writes the reason in the
-  browser. Also gone: the handwriting font, the character art, the mood cards.
-
-  **Not changed:** the three consent items and their audit trail, what a consented photo
-  analysis sends, when the reminder email goes out, `efficacyClean()`, the no-score rule,
-  the merchant hosts and links, the ML pipeline.
-
-  **Review:** seven agents on the finished build (flow, failure and storage, accessibility,
-  and the copy in ja/zh and en/ar). The first two filed 13 findings, each reproduced by a
-  second agent; accessibility filed 9. Taken, among them: in-page links left a history
-  entry whose Back changed only the address; the tab bar's own link did nothing on the
-  products step; a second tap on share fell back to copying the link; a tab left open past
-  Sunday saved the new week's answer and then asked again; a started product could be
-  started again, moving its date; someone who said "shiny but tight" could be told their
-  skin was not tight; the 61st shelf item was the one dropped; the fixed bar covered the
-  focused control. 226 existing translations were corrected.
-  `tests/e2e/redesign-flow.spec.ts` holds 20 of these paths: all 20 failed on the build
-  that was reviewed and pass on the fixed one.
-
-  Seven more agents then ported the older browser specs to the new screens, each checking
-  that its guards still fail on the defect they were written for, and found more: /care and
-  /log opened part of the way down when entered from a scrolled page, below the first shop
-  button (`app/components/open-at-top.tsx`); the first shop button and the two buttons under
-  the result lay behind the tab bar at 390x664, an iPhone with Safari's bars showing; an
-  Arabic type page opened by an English reader had its arrow backwards and Korean letter
-  spacing; answers to the first quiz question wiped the concerns saved in an earlier tab;
-  switching the card's size while its picture was being made laid the wrong picture over
-  it; one null in the scan history took the whole report page; three cards' buttons did not
-  say which product they were for. All fixed, each with the spec that found it.
-
-  **Unverified:** a share and a saved image on a real iPhone, a capture on a real camera,
-  whether LINE's `openExternalBrowser=1` behaves as intended, and every assumption about
-  whether people will share a type at all.
-
-  *Gates:* on the final tree, `npm run smoke` gives `Test Files 160 passed (160) / Tests 1347
-  passed (1347)`, **625 passed (22.4m)**, `Ran 176 tests` **OK** and **Smoke test passed.**
-  tsc gives **0**. eslint gives `✖ 2 problems (0 errors, 2 warnings)`. Only docs changed
-  after the run, and vitest was rerun on the result.
-  Rotation: the cycle 123 entry moved verbatim to the end of
-  `docs/autopilot-changelog.md`, after cycle 122.

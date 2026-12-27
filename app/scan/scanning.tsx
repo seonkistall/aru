@@ -12,7 +12,7 @@ export function ScanSweep() {
   );
 }
 
-/** The four paced stages of the ~3.3s analysis. `step` is the current one, 0-based. */
+/** The four stages of the analysis, each on screen for at least 0.3 s. `step` is the current one, 0-based. */
 export function Scanning({ step }: { step: number }) {
   return (
     <div style={{ marginTop: 14 }}>

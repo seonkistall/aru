@@ -13,12 +13,15 @@ import type { SkinReads } from "@/lib/skin";
 // towards it, and a model cannot be shown to be better than the formula on answers copied
 // from the formula.
 export function Feedback({
+  ts,
   reads,
   cropDataUrl,
   captureMeta,
   blind = false,
   onAnswered,
 }: {
+  /** The photo's own time: "다른 사람을 찍었어요" finds the answer and the picture by it. */
+  ts: number;
   reads: SkinReads;
   cropDataUrl: string | null;
   captureMeta: SampleMeta | null;
@@ -61,7 +64,7 @@ export function Feedback({
           observations: troubleSeen ? { troubleSeen: true } : undefined,
         }
       : undefined;
-    const sample = { ts: Date.now(), features: reads.raw, labels: finalLabels, source, meta };
+    const sample = { ts, features: reads.raw, labels: finalLabels, source, meta };
     const result = commitFeedbackSample({ sample, cropDataUrl }, { saveLabel, saveCropSample, labelCount, cropSampleCount });
     setSaveResult(result);
     setCount(result.labelCount);

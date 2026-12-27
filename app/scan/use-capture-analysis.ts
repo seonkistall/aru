@@ -5,6 +5,7 @@ import { CONSENT_VERSION, getConsentEvents } from "@/lib/consent";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionRemove, sessionSet } from "@/lib/session-store";
 import { recordFunnelEvent } from "@/lib/funnel";
+import { photoTaken, type Taken } from "@/lib/leave-out";
 import { t } from "@/lib/i18n/core";
 import { labelCount, type SampleMeta } from "@/lib/labels";
 import { shouldKeepLearningCrop } from "@/lib/ml-collection";
@@ -66,12 +67,12 @@ type UseCaptureAnalysisOptions = {
   setCaptureMeta: Dispatch<SetStateAction<SampleMeta | null>>;
   setReads: Dispatch<SetStateAction<SkinReads | null>>;
   setUsual: Dispatch<SetStateAction<Comparison | null>>;
+  setTaken: Dispatch<SetStateAction<Taken | null>>;
 };
 
 /** Keeps this photo's numbers on the device and holds them against the ones before. Null
  *  when nothing could be kept, the model did not arrive, or it could not read this photo. */
-function keepAndCompare(model: ScanModelWeights | null, inputs: ReturnType<typeof scanInputs>): Comparison | null {
-  const ts = Date.now();
+function keepAndCompare(model: ScanModelWeights | null, inputs: ReturnType<typeof scanInputs>, ts: number): Comparison | null {
   if (!inputs || !rememberScan({ ts, ...inputs }) || !model) return null;
   // Up to now: a photo taken while the phone's clock ran ahead is not the latest one.
   const log = getScanMemory().filter((entry) => entry.ts <= ts).flatMap((entry) => readScan(model, entry) ?? []);
@@ -101,8 +102,10 @@ export function useCaptureAnalysis({
   setCaptureMeta,
   setReads,
   setUsual,
+  setTaken,
 }: UseCaptureAnalysisOptions) {
   const captureLockRef = useRef(false);
+  const takenRef = useRef<Taken | null>(null);
   const captureRunRef = useRef(0);
   const analyzeAbortRef = useRef<AbortController | null>(null);
 
@@ -141,7 +144,7 @@ export function useCaptureAnalysis({
 
     let stepStartedAt = performance.now();
     const advanceStep = async (step: number) => {
-      const waitMs = 825 - (performance.now() - stepStartedAt);
+      const waitMs = 300 - (performance.now() - stepStartedAt);
       if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
       if (cancelled()) return false;
       setAnalysisStep(step);
@@ -309,6 +312,9 @@ export function useCaptureAnalysis({
       });
 
       if (!(await advanceStep(4))) return;
+      const ts = Date.now();
+      takenRef.current = photoTaken(takenRef.current, ts, final.retakeRecommended);
+      setTaken(takenRef.current);
       try {
         sessionSet(
           DEVICE_DATA_KEY.scan,
@@ -319,7 +325,7 @@ export function useCaptureAnalysis({
             confidence: final.confidence,
             retakeRecommended: final.retakeRecommended,
             source: final.source,
-            ts: Date.now(),
+            ts,
           })
         );
         sessionSet(DEVICE_DATA_KEY.reads, JSON.stringify(final));
@@ -335,9 +341,9 @@ export function useCaptureAnalysis({
         redness: final.redness.level,
         pores: final.pores.level,
         confidence: final.confidence,
-        ts: Date.now(),
+        ts,
       });
-      setUsual(final.retakeRecommended ? null : keepAndCompare(ownModel, inputs));
+      setUsual(final.retakeRecommended ? null : keepAndCompare(ownModel, inputs, ts));
       setReads(final);
       stopCamera();
       setPhase("result");
@@ -370,6 +376,7 @@ export function useCaptureAnalysis({
     setPhase,
     setReads,
     setUsual,
+    setTaken,
     stopCamera,
     videoRef,
   ]);

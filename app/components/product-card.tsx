@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 // shown only as broad bands; current sale information stays with the merchant. The image
 // is a render of the product's texture, not a photo of the pack: ARU holds no licence to
 // the retailers' pack shots.
+import { useOnReturn } from "@/app/use-on-return";
 import { commerceOutHref } from "@/lib/commerce";
 import { firstShopLink, shopLinkLabel } from "@/lib/shop-link";
 import { CommerceDisclosure } from "./commerce-disclosure";
@@ -41,6 +42,15 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
       live = false;
     };
   }, [sku.id]);
+  // The start may have been recorded, or deleted, in another tab meanwhile.
+  useOnReturn(() => {
+    void getProductUses()
+      .then((uses) => {
+        const kept = uses.some((use) => use.sku_id === sku.id);
+        setUseStatus((now) => (kept ? (now === "saved" ? now : "started") : now === "error" ? now : "idle"));
+      })
+      .catch(() => {});
+  });
 
   // Three cards carry the same three controls, so each says which product it is for.
   const nameId = `product-name-${sku.id}`;

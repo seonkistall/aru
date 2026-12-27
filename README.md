@@ -361,10 +361,13 @@ visible".
     size, and exposure headroom (the share of the cheek patch with any channel at
     the 8-bit ceiling, which is what the redness and texture readings are computed
     from). Any one failing recommends a retake.
-11. Attribute confidence and environment signals combine into an overall
-    confidence. The user-facing confidence label reports how far the three
-    readings sit from their cut points; capture quality is shown separately, as a
-    per-signal checklist.
+11. Attribute confidence and environment signals combine into one internal number that
+    decides whether a retake is advised. No percentage is shown: it says how far the three
+    readings sit from their cut points, and nobody has measured how often they are right.
+    Capture quality is shown as a per-signal checklist.
+12. The face model and its runtime (7.1 MB on a first visit) start loading on the tap, while
+    the browser is still asking for the camera. A refusal the browser already holds, or data
+    saving turned on, downloads nothing early.
 
 ### Compared with your usual
 
@@ -372,15 +375,17 @@ Under the result, "평소와 비교" says whether today's skin differs from that
 earlier photos: more, less, the same, or cannot tell. It is the only place ARU's own scan
 model speaks, and it is on trial.
 
-- `lib/scan-model/` boils a photo down to 53 numbers and reads oil, redness and texture from
-  them as one weighted sum, in plain TypeScript on the device, with no download beyond its
-  weights file. Networks with hidden layers were taught on the same faces and did no better.
+- `lib/scan-model/` boils a photo down to 57 numbers and reads oil, redness and texture from
+  55 of them as one weighted sum, in plain TypeScript on the device, with no download beyond its
+  weights file. In round 1, with 53 numbers, networks with hidden layers were taught on the
+  same faces and did no better.
 - It was taught on rendered faces whose skin is known, because ARU owns no labelled photos.
   It therefore does **not** replace the published levels: those stay on the formula in
   `lib/skin.ts` until the gate in `public/models/visible-attributes/manifest.json` is met.
-- `lib/scan-memory.ts` keeps those 53 numbers for up to 200 scans in this browser, never a photo.
+- `lib/scan-memory.ts` keeps those 57 numbers for up to 200 scans in this browser, never a photo.
   It learns how much one person's own photos vary and only reports a change larger than
-  that. A photo in light unlike every earlier one is not compared, and the card says so.
+  that. A photo in light unlike every earlier one, or with glasses where they had none, is not
+  compared, and the card says so. Make-up still fools it, and the card says that too.
 - `npm run scan-model:improve` is one round of the model improving itself: draw new faces,
   teach a challenger, judge both on people neither has met, keep the better one, and add a
   line to `ml/scan-model/history.jsonl`. More faces of the same kind do not help, so a round

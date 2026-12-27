@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { loadScanModel, readScan, scanInputs } from "@/lib/scan-model";
-import { FEATURE_NAMES, FEATURE_VERSION, scanFeatures } from "@/lib/scan-model/features";
+import { captureLight, FEATURE_NAMES, FEATURE_VERSION, scanFeatures } from "@/lib/scan-model/features";
 import { MODEL_AXES, runScanModel, type ScanModelWeights } from "@/lib/scan-model/model";
 import { sameLight, type ScanMemoryEntry } from "@/lib/scan-memory";
 import weights from "@/lib/scan-model/weights.json";
-import { loadMesh, randomScene, renderScene, samePerson } from "../ml/scan-model/render.mjs";
+import { glassesFor, loadMesh, randomScene, renderScene, samePerson } from "../ml/scan-model/render.mjs";
 
 /**
  * The scan model as it ships: the weights in the repository, run by the code the browser
@@ -55,6 +55,18 @@ describe("the shipped weights", () => {
 });
 
 describe("what it reads", () => {
+  it("tells most glasses from the same face without them, and rougher skin from neither", () => {
+    const light = (over: object) => {
+      const { imageData, landmarks } = photo(over);
+      return captureLight(scanFeatures(imageData, landmarks)!);
+    };
+    const bare = light({});
+    const seen = [1, 2, 3, 4, 5, 6, 7, 8].filter((person) => !sameLight(bare, light({ glasses: glassesFor(person) })));
+    // A frame the colour of the skin draws no line. Most do.
+    expect(seen.length).toBeGreaterThanOrEqual(6);
+    expect(sameLight(bare, light({ texture: 0.8 }))).toBe(true);
+  });
+
   it("follows the skin on each axis", () => {
     for (const axis of MODEL_AXES) {
       const low = read({ [axis]: 0.1 }).value[axis];
@@ -69,6 +81,18 @@ describe("what it reads", () => {
     expect(Math.abs(side.value.texture - front.value.texture)).toBeLessThan(0.25);
     // And the memory would not hold these two photos against each other anyway.
     expect(sameLight(front.light, side.light)).toBe(false);
+  });
+
+  it("finds the glint on the nose wherever the lamp stands", () => {
+    const inputs = (over: object) => {
+      const { imageData, landmarks } = photo(over);
+      const row = scanFeatures(imageData, landmarks)!;
+      return (["nose.peak", "nose.white"] as const).map((name) => row[FEATURE_NAMES.indexOf(name)]);
+    };
+    for (const az of [-50, -25, 0, 25, 50]) {
+      const [dry, oily] = [0.1, 0.9].map((oil) => inputs({ oil, lights: lamp(az) }));
+      for (const k of [0, 1]) expect(oily[k] - dry[k], `lamp at ${az}`).toBeGreaterThan(0.1);
+    }
   });
 
   it("does not call a fringe oil", () => {

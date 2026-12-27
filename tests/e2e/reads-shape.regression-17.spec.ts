@@ -201,7 +201,8 @@ test("/report shows a structurally complete reading, and its scan moves the type
     await expect(camera.locator("dd").filter({ hasText: value })).toHaveCount(1);
   }
   await expect(camera).toContainText(VALID_READS.narrative);
-  await expect(camera).toContainText(`${Math.round(VALID_READS.confidence * 100)}%`);
+  // `confidence` is the distance from the cut points; on screen it read as "82% right".
+  await expect(camera).not.toContainText("%");
   await expectReport(page, VALID_SCAN);
   await context.close();
 });
