@@ -366,7 +366,7 @@ npm run dev
 | `REENGAGE_FROM` | 이메일 | server-only | 검증 도메인의 발신 주소 |
 | `REENGAGE_LINK_BASE` | 이메일 | server-only | Production 해지·체크인 base URL |
 | `UNSUBSCRIBE_SECRET` | 이메일 | server-only | 서명·검증용 secret |
-| `CRON_SECRET` | 이메일 cron | server-only | 발송 route 인증 |
+| `CRON_SECRET` | 이메일 cron, 매일 정리 작업 | server-only | 발송 route와 `/api/crops/expire`(만료된 연구 이미지, 50일 지난 이용 기록) 인증. 없으면 `/api/funnel`이 아무것도 저장하지 않음 |
 | `GEMINI_API_KEY` | 선택형 vision | server-only | `/api/analyze` Gemini provider |
 | `GEMINI_MODEL` | 선택형 vision | server-only | 미지정 시 `gemini-2.0-flash` |
 | `OPENAI_API_KEY` | 선택형 vision | server-only | OpenAI provider |

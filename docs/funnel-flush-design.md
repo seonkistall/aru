@@ -11,6 +11,10 @@ exists: `POST /api/funnel`, §8 below. The flush points at it and succeeds again
 real handler in a test. **The flag is still unset**, because the reason it is off was
 never the transport — it is §5, and that is still the owner's.
 
+**Updated 2026-12-27.** The owner approved a notice and what it promises is now built: §10.
+It replaces §2's gate, §5's paragraph and §6's checklist, which stay as the record of how
+it got here. **The flag is still unset, and the notice's facts are blank.**
+
 ## 1. The gap, verified rather than assumed
 
 `lib/funnel.ts`'s header says its events "leave the device solely through the gated
@@ -75,7 +79,7 @@ Cycle 6 kept the `GyeolSyncPayload` shape with those four arrays pinned literall
 empty, and `tests/funnel-flush.test.ts` seeds all four in storage first so the
 assertion fails if the builder is ever swapped. **Cycle 7 went one better**: now that
 the destination is `/api/funnel` rather than `/api/sync`, the body is
-`buildFunnelFlushBody` — `{ schemaVersion, clientGeneratedAt, events }` — which has no
+`buildFunnelFlushBody` — `{ schemaVersion, events }` — which has no
 field for a label, a crop, a pilot note or a consent event at all. Swapping in
 `buildLocalSyncPayload()` is a type error rather than a silently larger payload, and
 `/api/funnel` reads nothing but `events` on the other end.
@@ -243,6 +247,8 @@ The Korean line, and its four translations (`lib/i18n/{en,ja,zh,ar}.ts`, or
    would write. That is one layer short of a real round trip and is stated as such.
 
 Step 2 is the one that keeps the flag off, and it was never a technical step.
+
+**The current list is in §10.**
 
 ## 7. A defect found on the same path
 
@@ -532,3 +538,74 @@ and a test in `tests/funnel-aggregate.test.ts` fails if any file this cycle touc
 sets it. §5 is unchanged: the PIPA consent basis is the owner's decision, no consent
 kind was invented, and no consent flow was added. Building somewhere for the data to
 be read is not permission to start collecting it.
+
+## 10. The notice, and what makes each sentence of it true (2026-12-27)
+
+The owner approved the wording on /privacy and seven code changes under it. Measurement is
+off as shipped, and it takes two separate things to start: `NEXT_PUBLIC_FUNNEL_FLUSH=on`, and
+every fact in `lib/measurement-facts.ts`. With either missing, the browser sends nothing,
+`POST /api/funnel` answers 409 and /privacy says nothing is sent.
+
+`lib/measurement.ts` turns the two dates into three states. The server goes by midnight in
+Korea. A browser west of Korea also waits until the effective date has begun where it is, so
+that "only records made from that date on" holds for the visitor reading it:
+
+| State | From | /privacy | Home and `/t/{lang}` | Sending |
+|---|---|---|---|---|
+| off | until `noticeDate` | "지금은 이 기록을 외부로 보내지 않아요" | nothing | none |
+| announced | `noticeDate` | the notice, the off switch, the advance notice on top | the advance notice with a link to the switch | none |
+| on | `effectiveDate`, at least 7 days later | the notice and the switch; the sentences that were only true before are swapped | nothing | records made from that day on |
+
+| The notice says | What makes it true |
+|---|---|
+| Only records made from the effective date on | `pendingFunnelEvents(events, since)` in the browser, `redactFunnelEvent(event, now, since)` on the server, by the server's clock. A browser told 409 drops what it offered: a clock running days fast had made it think measurement had begun |
+| No photo reading, answer, type, pick or typed name | `FUNNEL_PROP_KEYS` is what is sent. `FUNNEL_DEVICE_ONLY_KEYS` is recorded and stays: `mode`, `retake`, `source`, `concerns`, `hasScan`, `scanApplied`, `picks` |
+| The visitor number stays in the browser | `SentFunnelEvent` has no field for it. The column is `not null`, so the route writes the constant `not-collected` |
+| Off means off, also after "delete everything", and what was recorded while off is never sent | `setUsageSending` / `usageSendingOff` in `lib/funnel-flush.ts`. The key `aru_usage_sending_v1` is outside `DEVICE_DATA_KEYS` on purpose. Switching on marks everything recorded so far as handled |
+| Deleted within 60 days of being stored | `/api/crops/expire` deletes `public-funnel` rows 50 days after `receivedAt`, daily. The route stores nothing while `CRON_SECRET` is missing, because that job could not run. A browser stops offering a record at the same age: one whose tab closed during a send offers it again on the next visit |
+| Which week it is since the first log | `log_saved { week }`, on the first save of a week only |
+
+**The week-four rate on /ops.** Of the browsers whose first weekly record fell in a given set of
+weeks, the share that logged in their fourth. Two head counts, `week = 1` and `week = 4` three
+weeks later; no row is read. The first number comes four whole weeks after the first Monday on
+or after the effective date. Rows live 50 days, so it covers the newest three or four weeks of
+newcomers and the older numbers have to be written down by hand. Nothing links the two records
+of one browser: somebody who switched sending on after their first week counts only in the
+fourth. This is the number `docs/redesign-2026-12.md` keeps or stops the weekly log on.
+
+### How to turn it on
+
+1. Get the answer to the two legal questions: whether Article 15(1)6 covers these records, and
+   which item of Article 28-8(1) covers the companies abroad. An answer that consent is needed
+   means this notice cannot be used.
+2. Write down, on one dated page, why the measurement is needed and what it costs a visitor.
+3. Fill in `lib/measurement-facts.ts`. `/ops` names whatever is still blank.
+
+   | Fact | Where to find it |
+   |---|---|
+   | `noticeDate`, `effectiveDate` | the day this is deployed, and at least 7 days later |
+   | `operator`, `officer`, `contactEmail` | the owner decides; the mailbox has to be read |
+   | `transferItem` | step 1 |
+   | `hostingCountries` | the region of the functions (Vercel > Settings > Functions) and the company's own country |
+   | `databaseCountry` | Supabase > Project Settings > General > Project region |
+   | `databaseLogCountries`, `databaseSupportCountries` | Supabase's data processing agreement |
+   | `hostingSubprocessors`, `databaseSubprocessors` | the two companies' subprocessor pages; open each before pasting it |
+
+4. Check that `CRON_SECRET` is set in Vercel, and in the log that `/api/crops/expire` ran.
+5. Set `NEXT_PUBLIC_FUNNEL_FLUSH=on` in Vercel and deploy on `noticeDate`. Sending starts by
+   itself on `effectiveDate`.
+6. The same day, change the Play Console answers (`docs/play-store/data-safety.md`, "측정을 켜는 날").
+7. After `effectiveDate`: one visit from a phone, then `/ops` shows rows under `public-funnel`.
+   No real Supabase has been written to from this repository's tests.
+
+**To stop:** remove the flag and deploy, and leave the facts filled in. Browsers stop at their
+next page load, the server refuses the rest at once, and the daily job keeps deleting what is
+there. Until the facts are blanked, /privacy keeps saying that sent records are deleted within 60
+days and whom to ask. Blank them 60 days after stopping, and change the Play Console answers back.
+
+**To change what is sent:** change the notice first, in five languages, and give it new dates.
+`tests/privacy-usage-notice.test.ts` fails if a kind or a key is sent that the notice does not name.
+
+`vercel.json` puts the functions in Seoul (`icn1`). A region the plan does not include fails the
+deployment before it builds ([Vercel documentation](https://vercel.com/docs/functions/configuring-functions/region),
+read as a search excerpt).

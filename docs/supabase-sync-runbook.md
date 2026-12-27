@@ -116,6 +116,11 @@ refuses every request until `CRON_SECRET` is set. It removes the image only: the
 `crop_samples` row stays, marked deleted. It does not cover a participant's deletion
 request, the audit trail of one, or rebuilding training manifests.
 
+The same job deletes consumer usage records: `funnel_events` rows with `metadata.source =
+'public-funnel'` whose `metadata.receivedAt` is 50 days old or more. The answer carries the count
+as `usageDeleted`. Rows an operator uploaded (`ops-local`) stay. The two halves do not wait for
+each other. `POST /api/funnel` stores nothing while `CRON_SECRET` is missing.
+
 Until this is fully wired, keep crop sync limited to controlled pilots.
 
 ## Official references checked

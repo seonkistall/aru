@@ -1,4 +1,5 @@
 import { FUNNEL_ORDER, funnelDropoff, summarizeFunnel, type FunnelCountable, type FunnelEventKind, type FunnelStage, type FunnelSummary } from "./funnel";
+import { USAGE_RETENTION_DAYS } from "./funnel-contract";
 import { SYNC_SOURCES, type SyncSource } from "./sync-payload";
 
 /**
@@ -46,7 +47,7 @@ export const FUNNEL_AGGREGATE_ROW_CAP = 5000;
  * `visitor_id` is absent deliberately and `props` is absent deliberately. Neither is
  * needed to count sessions per step, and both are the fields that would make a
  * per-visitor view possible from this data. `tests/funnel-aggregate.test.ts` fails if
- * either appears here.
+ * either appears here. The week-four rate filters on one prop and reads back only counts.
  */
 export const FUNNEL_AGGREGATE_COLUMNS = "kind, session_id, ts";
 
@@ -116,8 +117,52 @@ export type FunnelAggregate =
        * neither panel have to be visible somewhere or the panels look like the table.
        */
       unattributedRows: number | null;
+      /** Consumer browsers only; the operator's own device has no week-four rate to speak of. */
+      weekFour: WeekFourRate | null;
       sources: FunnelSourceAggregate[];
     };
+
+/**
+ * Of the browsers whose first weekly record fell in [from, to), how many logged again in
+ * their fourth week. `fourth` can pass `first`: nothing links the two records of one browser,
+ * so somebody who switched sending on after their first week is only in `fourth`.
+ */
+export type WeekFourRate = { from: number; to: number; readyAt: number; first: number; fourth: number };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+const KOREA_MS = 9 * 60 * 60 * 1000;
+
+/** Midnight in Korea on the Monday of that week. 1 January 1970 was a Thursday. */
+function koreanMonday(ts: number): number {
+  const day = Math.floor((ts + KOREA_MS) / DAY_MS);
+  return (day - ((day + 3) % 7)) * DAY_MS - KOREA_MS;
+}
+
+/**
+ * Which first weeks can be counted at `now`: whole weeks after sending started, whose records
+ * the daily deletion has not reached, and whose fourth week is over. That is three or four
+ * weeks of newcomers once measurement has run for seven. Before then `to <= from`, and
+ * `readyAt` is when the first group's fourth week ends.
+ *
+ * A browser counts its own calendar weeks and this counts Korean ones, so a record made
+ * around Sunday midnight elsewhere can land one group over.
+ */
+export function weekFourWindow(now: number, startsAt: number): { from: number; to: number; shift: number; readyAt: number } {
+  const earliest = Math.max(startsAt, now - USAGE_RETENTION_DAYS * DAY_MS);
+  const monday = koreanMonday(earliest);
+  const from = monday < earliest ? monday + WEEK_MS : monday;
+  return { from, to: koreanMonday(now) - 3 * WEEK_MS, shift: 3 * WEEK_MS, readyAt: from + 4 * WEEK_MS };
+}
+
+export const koreanDate = (at: number) => new Date(at + KOREA_MS).toISOString().slice(0, 10);
+
+/** The two counts side by side: neither is a part of the other (see WeekFourRate). */
+export function describeWeekFour({ from, to, readyAt, first, fourth }: WeekFourRate): string {
+  if (to <= from) return `— (first number on ${koreanDate(readyAt)})`;
+  const rate = first ? `${Math.round((fourth / first) * 100)}%` : "—";
+  return `${rate} (first week: ${first}, fourth week: ${fourth}; first weeks from ${koreanDate(from)} to ${koreanDate(to - 1)})`;
+}
 
 const KNOWN_KINDS = new Set<string>(FUNNEL_ORDER);
 

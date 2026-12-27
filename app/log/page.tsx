@@ -6,6 +6,7 @@ import { CheckIcon, CloseIcon } from "@/app/components/brand";
 import { TextureImage, texBg } from "@/app/components/texture-image";
 import { WeekChart, type StartMark } from "@/app/components/week-chart";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
+import { useMeasurement } from "@/app/use-measurement";
 import { useOnReturn } from "@/app/use-on-return";
 import { recordFunnelEvent } from "@/lib/funnel";
 import { checkinAnswered, checkinRound } from "@/lib/checkin-round";
@@ -20,6 +21,7 @@ import {
   getShelf,
   getSkinLog,
   loggedThisWeek,
+  logWeekNumber,
   removeShelfItem,
   saveSkinLog,
   SHELF_NAME_MAX,
@@ -52,6 +54,7 @@ function dateValue(ts: number): string {
 
 export default function SkinLog() {
   useFunnelPageView("log_viewed");
+  const { phase } = useMeasurement();
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState(0);
   const [base, setBase] = useState<TextureKey | null>(null);
@@ -143,7 +146,9 @@ export default function SkinLog() {
     if (week !== weekStart(now)) readClock();
     setAnswers(next);
     if (next.shine === undefined || next.thirst === undefined || next.quick === undefined) return;
-    const saved = saveSkinLog({ shine: next.shine, thirst: next.thirst, quick: next.quick, base, ts: clock() });
+    const before = getSkinLog();
+    const at = clock();
+    const saved = saveSkinLog({ shine: next.shine, thirst: next.thirst, quick: next.quick, base, ts: at });
     setSaveFailed(!saved);
     if (!saved) return;
     const updated = withCurrentType(getSkinLog(), clock(), base);
@@ -153,7 +158,10 @@ export default function SkinLog() {
     setEditing(false);
     setLog(updated);
     readClock();
-    recordFunnelEvent("log_saved", { weeks: updated.length });
+    // Once a week: correcting this week's answers is not another week logged. Counted with this
+    // week's row in, which is the first one when the rest are from a clock that ran ahead.
+    const nth = logWeekNumber(updated, at);
+    if (!loggedThisWeek(before, at)) recordFunnelEvent("log_saved", { week: nth });
     window.scrollTo({ top: 0 });
   }
 
@@ -261,7 +269,7 @@ export default function SkinLog() {
             {inAppBrowser() ? (
               // Such a browser may drop the calendar file without a word, and the link inside
               // it would open in another one, where this log is not.
-              <p className="body" style={{ marginTop: 6 }}>{t("지금은 앱 안에서 열린 브라우저예요. 기록이 여기에만 남으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요.")}</p>
+              <p className="body" style={{ marginTop: 6 }}>{t("지금은 앱 안에서 열린 브라우저예요. 다른 브라우저에서는 이 기록이 보이지 않으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요.")}</p>
             ) : (
               <>
                 <p className="body" style={{ marginTop: 6 }}>{t("내 캘린더에 매주 알림을 넣어 둘 수 있어요. 알림의 링크는 지금 이 브라우저에서 열어야 기록이 이어져요.")}</p>
@@ -323,7 +331,9 @@ export default function SkinLog() {
 
         <p className="small" style={{ marginTop: 44, display: "flex", gap: 8 }}>
           <CheckIcon size={18} />
-          {t("기록은 이 브라우저에만 저장돼요. 지우고 싶으면 개인정보 화면에서 언제든 지울 수 있어요.")}
+          {phase === "on"
+            ? t("남긴 답과 제품 이름은 이 브라우저에만 저장돼요. 지우고 싶으면 개인정보 화면에서 언제든 지울 수 있어요.")
+            : t("기록은 이 브라우저에만 저장돼요. 지우고 싶으면 개인정보 화면에서 언제든 지울 수 있어요.")}
         </p>
         <Link href="/privacy" className="link link-muted">{t("개인정보와 동의")}</Link>
       </div>

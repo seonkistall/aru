@@ -1,4 +1,5 @@
 {
+  "regions": ["icn1"],
   "crons": [
     { "path": "/api/reengage/run", "schedule": "0 9 * * *" },
     { "path": "/api/crops/expire", "schedule": "20 9 * * *" }

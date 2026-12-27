@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FUNNEL_ORDER, type FunnelEvent } from "@/lib/funnel";
 import { FUNNEL_INGEST_MAX_EVENTS, FUNNEL_INGEST_SCHEMA, FUNNEL_PROP_KEYS } from "@/lib/funnel-contract";
 import { flushFunnelEvents, FUNNEL_FLUSH_ENDPOINT, FUNNEL_FLUSH_FLAG } from "@/lib/funnel-flush";
+import { MEASUREMENT_FACTS } from "@/lib/measurement-facts";
 import { SYNC_SOURCES } from "@/lib/sync-payload";
+
+// As if the owner had filled the notice in; the shipped file is blank (tests/measurement.test.ts).
+vi.mock("@/lib/measurement-facts", () => import("./helpers/sample-measurement-facts"));
 
 /**
  * `POST /api/funnel` is the first unauthenticated write surface ARU has, so this file
@@ -44,6 +48,7 @@ const root = resolve(import.meta.dirname, "..");
 const originalEnv = { ...process.env };
 const ORIGIN = "https://aru.test";
 const HOST = "aru.test";
+const STARTS_AT = Date.parse(`${MEASUREMENT_FACTS.effectiveDate}T00:00:00+09:00`);
 
 /** Each test gets its own client key so the module-level limiter cannot leak between them. */
 let clientSeq = 0;
@@ -53,9 +58,12 @@ beforeEach(() => {
   store.error = null;
   store.writes = [];
   clientSeq += 1;
+  process.env[FUNNEL_FLUSH_FLAG] = "on";
+  process.env.CRON_SECRET = "a-secret-the-daily-deletion-runs-with";
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   process.env = { ...originalEnv };
   delete (globalThis as { window?: unknown }).window;
   delete (globalThis as { localStorage?: unknown }).localStorage;
@@ -89,7 +97,7 @@ function post(body: unknown, headers: Record<string, string> = {}, raw?: string)
 }
 
 function ingest(events: unknown[], headers?: Record<string, string>) {
-  return post({ schemaVersion: FUNNEL_INGEST_SCHEMA, clientGeneratedAt: Date.now(), events }, headers);
+  return post({ schemaVersion: FUNNEL_INGEST_SCHEMA, events }, headers);
 }
 
 function storedRows() {
@@ -177,6 +185,45 @@ describe("post from somewhere else", () => {
   });
 });
 
+describe("send while measurement is off", () => {
+  it("stores nothing until the deploy is switched on", async () => {
+    for (const value of [undefined, "true"]) {
+      if (value === undefined) delete process.env[FUNNEL_FLUSH_FLAG];
+      else process.env[FUNNEL_FLUSH_FLAG] = value;
+      expect((await funnelPost(ingest([event()]))).status).toBe(409);
+    }
+    expect(store.writes).toEqual([]);
+  });
+
+  it("answers before reading what was sent, and after refusing another site", async () => {
+    delete process.env[FUNNEL_FLUSH_FLAG];
+    expect((await funnelPost(post(null, {}, "not json"))).status).toBe(409);
+    expect((await funnelPost(ingest([event()], { origin: "https://evil.example" }))).status).toBe(403);
+  });
+
+  // The server's clock decides, so a device whose clock runs a day fast changes nothing.
+  it("stores nothing before the effective date, by the server's clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: STARTS_AT - 1 });
+    expect((await funnelPost(ingest([event({ ts: STARTS_AT + 1000 })]))).status).toBe(409);
+    expect(store.writes).toEqual([]);
+    vi.setSystemTime(STARTS_AT);
+    expect((await funnelPost(ingest([event({ ts: STARTS_AT })]))).status).toBe(202);
+  });
+
+  it("drops a record made before the effective date", async () => {
+    const response = await funnelPost(ingest([event({ id: "before", ts: STARTS_AT - 1 }), event({ id: "after", ts: STARTS_AT })]));
+    expect(await response.json()).toMatchObject({ accepted: 1, dropped: 1 });
+    expect(storedRows().map((row) => row.id)).toEqual(["after"]);
+  });
+
+  // The notice promises deletion within 60 days, and the job that does it needs this.
+  it("stores nothing that no job would delete", async () => {
+    delete process.env.CRON_SECRET;
+    expect((await funnelPost(ingest([event()]))).status).toBe(503);
+    expect(store.writes).toEqual([]);
+  });
+});
+
 describe("send something that is not a funnel event array", () => {
   it("refuses invalid JSON", async () => {
     expect((await funnelPost(post(null, {}, "{not json"))).status).toBe(400);
@@ -187,8 +234,10 @@ describe("send something that is not a funnel event array", () => {
   });
 
   it("refuses an unknown schemaVersion", async () => {
-    const response = await funnelPost(post({ schemaVersion: "2026-07-04.sync.v2", events: [event()] }));
-    expect(response.status).toBe(400);
+    // The second is this route's own first version, which carried the visitor number.
+    for (const schemaVersion of ["2026-07-04.sync.v2", "2026-09-17.funnel.v1", undefined]) {
+      expect((await funnelPost(post({ schemaVersion, events: [event()] }))).status, String(schemaVersion)).toBe(400);
+    }
     expect(store.writes).toEqual([]);
   });
 
@@ -288,9 +337,9 @@ describe("send a kind or a prop key the client would never send", () => {
   // Both columns are `not null` and "" satisfies that, so an empty id would be stored
   // rather than rejected — a row in no funnel, counting towards no ratio, inflating
   // the event total of every query that does not think to exclude it.
-  it("drops an event with no visitor or session id", async () => {
+  it("drops an event with no session id", async () => {
     const response = await funnelPost(ingest([
-      event({ id: "no-visitor", visitorId: "" }),
+      event({ id: "empty-session", sessionId: "" }),
       event({ id: "no-session", sessionId: undefined as never }),
       event({ id: "complete" }),
     ]));
@@ -323,6 +372,13 @@ describe("forge another visitor, or another writer", () => {
     expect(metadata.source).not.toBe("ops-local");
     expect(metadata.receivedAt).toBeGreaterThanOrEqual(before);
     expect(SYNC_SOURCES).toContain(metadata.source);
+  });
+
+  // /privacy: the visitor number stays in the browser. A page could still post one.
+  it("stores no visitor number, even one a caller sends", async () => {
+    await funnelPost(ingest([event({ visitorId: "visitor-of-somebody" })]));
+    expect(storedRows()[0].visitor_id).toBe("not-collected");
+    expect(JSON.stringify(store.writes)).not.toContain("visitor-of-somebody");
   });
 
   it("uses a marker /api/sync does not, so the two populations stay separable", () => {
@@ -387,11 +443,10 @@ describe("the flush, end to end against the real handler", () => {
     };
     (globalThis as { window?: unknown }).window = { localStorage: storage };
     (globalThis as { localStorage?: unknown }).localStorage = storage;
-    process.env[FUNNEL_FLUSH_FLAG] = "on";
 
     const seen: string[] = [];
     const result = await flushFunnelEvents({
-      events: [event({ id: "flushed-1" }), event({ id: "flushed-2", kind: "care_viewed", props: undefined })],
+      events: [event({ id: "flushed-1", ts: Date.now() }), event({ id: "flushed-2", kind: "care_viewed", props: undefined, ts: Date.now() })],
       fetchImpl: (async (url: string, init: RequestInit) => {
         seen.push(url);
         return funnelPost(new Request(`https://aru.test${url}`, {

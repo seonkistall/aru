@@ -77,6 +77,12 @@ export function loggedThisWeek(log: SkinLogEntry[], now: number): SkinLogEntry |
   return rowOfWeek(log, weekStart(now));
 }
 
+/** Which week `now` is, counted from the first one logged: 1 in that week, 4 three weeks on. */
+export function logWeekNumber(log: SkinLogEntry[], now: number): number {
+  // Rounded: a week that crosses a clock change is an hour short or long.
+  return log.length ? Math.round((weekStart(now) - weekStart(log[0].ts)) / WEEK_MS) + 1 : 1;
+}
+
 function rowOfWeek(log: SkinLogEntry[], week: number): SkinLogEntry | null {
   return log.find((row) => weekStart(row.ts) === week) ?? null;
 }

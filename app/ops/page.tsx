@@ -6,7 +6,9 @@ import { describeCommerceOverrideIssue, type CommerceOverrideIssue } from "@/lib
 import { CONSENT_VERSION, consentEventCount, exportConsentEvents, latestConsent } from "@/lib/consent";
 import { exportCropSamples, getCropSamples, type CropSample } from "@/lib/crops";
 import { exportFunnelEvents, funnelDropoff, summarizeFunnel, type FunnelStage, type FunnelSummary } from "@/lib/funnel";
-import type { FunnelAggregate, FunnelSourceAggregate } from "@/lib/funnel-aggregate";
+import { describeWeekFour, koreanDate, type FunnelAggregate, type FunnelSourceAggregate } from "@/lib/funnel-aggregate";
+import { USAGE_RETENTION_DAYS } from "@/lib/funnel-contract";
+import { measurementNotice, measurementSwitchedOn, missingFacts } from "@/lib/measurement";
 import { exportLabels, labelCount } from "@/lib/labels";
 import { getMlReadiness } from "@/lib/ml-readiness";
 import { exportPilotNotes, getPilotNotes, isPilotParticipantId, normalizeParticipantId, PILOT_PARTICIPANT_IDS, summarizePilotNotes } from "@/lib/pilot";
@@ -519,9 +521,17 @@ const SOURCE_NOTES: Record<SyncSource, { title: string; note: string }> = {
   },
   "public-funnel": {
     title: "public-funnel",
-    note: "Unauthenticated browser writes to POST /api/funnel. visitor_id, session_id and ts are device-generated and unverifiable — a population, not evidence about any one visitor.",
+    note: "Unauthenticated browser writes to POST /api/funnel. session_id and ts are device-generated and unverifiable, and visitor_id is a constant: a population, not evidence about any one visitor.",
   },
 };
+
+/** Whether browsers send usage records to this deploy, and if not, what is missing. */
+function describeMeasurement() {
+  if (!measurementSwitchedOn()) return "Measurement is off (NEXT_PUBLIC_FUNNEL_FLUSH is not \"on\"), so no browser posts to /api/funnel.";
+  const notice = measurementNotice();
+  if (!notice) return `Measurement is off: lib/measurement-facts.ts still needs ${missingFacts().join(", ")}.`;
+  return `Measurement is switched on. Browsers send records made from ${koreanDate(notice.startsAt)} on. If none are stored after that date, check CRON_SECRET: /api/funnel stores nothing without it.`;
+}
 
 function ServerFunnelPanel({ aggregate, loading }: { aggregate: FunnelAggregate | null; loading: boolean }) {
   if (loading) return <p style={bodyText}>Reading /api/funnel…</p>;
@@ -541,7 +551,7 @@ function ServerFunnelPanel({ aggregate, loading }: { aggregate: FunnelAggregate 
             than "this deploy has no database". */}
         <p style={bodyText}>
           {notConfigured
-            ? "This is not a count of zero. No Supabase env is set on this deploy, so there is no table to read — and NEXT_PUBLIC_FUNNEL_FLUSH is unset, so no browser is writing to one either."
+            ? `This is not a count of zero. No Supabase env is set on this deploy, so there is no table to read. ${describeMeasurement()}`
             : "Supabase env is set but the query errored. Check the service role key and that supabase/schema.sql has been applied to this project."}
         </p>
       </>
@@ -560,10 +570,13 @@ function ServerFunnelPanel({ aggregate, loading }: { aggregate: FunnelAggregate 
       </div>
       {empty && (
         <p style={bodyText}>
-          The table is reachable and empty. Nothing has been written yet: NEXT_PUBLIC_FUNNEL_FLUSH is unset, so no
-          browser posts to /api/funnel, and no operator has run a non-dry-run sync from this screen.
+          The table is reachable and empty: no record from a browser has been stored and no operator has run a
+          non-dry-run sync from this screen.
         </p>
       )}
+      <p style={bodyText}>{describeMeasurement()}</p>
+      {/* The one number that decides whether the weekly log stays (docs/redesign-2026-12.md). */}
+      <Row label="Logged again in week 4" value={aggregate.weekFour ? describeWeekFour(aggregate.weekFour) : measurementNotice() ? "— (the count failed)" : "— (measurement is off)"} />
       <div style={{ ...twoColumnGrid, marginTop: 12 }}>
         {aggregate.sources.map((source) => (
           <SourceCard key={source.source} source={source} />
@@ -572,6 +585,7 @@ function ServerFunnelPanel({ aggregate, loading }: { aggregate: FunnelAggregate 
       <p style={mutedText}>
         Counted per source and never added together — see the comment on funnel_events.metadata in supabase/schema.sql.
         Aggregate counts only: this read never selects visitor_id, so no per-visitor timeline can be built from it.
+        Records browsers sent are deleted {USAGE_RETENTION_DAYS} days after they arrive.
         Read at {new Date(aggregate.readAt).toLocaleString()}; at most {aggregate.rowCap} rows per source.
       </p>
     </>

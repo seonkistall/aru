@@ -71,9 +71,9 @@ create table if not exists pilot_notes (
   user_id uuid references auth.users (id) default auth.uid()
 );
 
--- Privacy-clean funnel analytics. Anonymous visitor/session ids only (random,
--- not derived from any user attribute); no images, no free text. Used to track
--- scan and survey journey diagnostics. Synced via /api/sync.
+-- Privacy-clean funnel analytics. Random ids only (not derived from any user attribute);
+-- no images, no free text. Used to track scan and survey journey diagnostics. Written by
+-- /api/sync and /api/funnel; the daily job deletes the latter's rows after 50 days.
 create table if not exists funnel_events (
   id text primary key,
   kind text not null,          -- FUNNEL_ORDER in lib/funnel.ts is the source of truth; no CHECK here
@@ -83,7 +83,7 @@ create table if not exists funnel_events (
                                -- scan_started | scan_completed | survey_viewed | survey_completed |
                                -- reco_viewed | care_viewed | checkin_opened | log_viewed | log_saved |
                                -- share_clicked | commerce_clicked
-  visitor_id text not null,   -- device-generated and, on a public-funnel row, unverifiable
+  visitor_id text not null,   -- random and device-generated; 'not-collected' on a public-funnel row
   session_id text not null,
   props jsonb,
   metadata jsonb,              -- { source, receivedAt? }. source is SYNC_SOURCES in
@@ -91,7 +91,7 @@ create table if not exists funnel_events (
                                -- uploading their own device's log through POST /api/sync
                                -- behind SUPABASE_SYNC_TOKEN; 'public-funnel' is the
                                -- unauthenticated browser ingest at POST /api/funnel,
-                               -- whose visitor_id/session_id/ts nobody can vouch for
+                               -- whose session_id/ts nobody can vouch for
                                -- (receivedAt is ARU's own clock for exactly that reason).
                                -- The marker is written by the route, never taken from the
                                -- request body. Do NOT pool the two in an analysis.

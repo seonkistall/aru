@@ -39,6 +39,10 @@ async function seed(page: Page, { lang = "en", log = [] as object[], result = tr
 const group = (page: Page, i: number) => page.locator("main").getByRole("group").nth(i).getByRole("button");
 const row = (weeksAgo: number, over: object = {}) => ({ base: "dew", shine: 1, thirst: 1, quick: 1, ts: Date.now() - weeksAgo * 7 * DAY, ...over });
 
+/** What the usage records on this device say about saving the log. */
+const savedWeeks = (page: Page) =>
+  page.evaluate(() => (JSON.parse(localStorage.getItem("aru_funnel_events_v1") ?? "[]") as { kind: string; props?: object }[]).filter((event) => event.kind === "log_saved").map((event) => event.props));
+
 test("three taps save the week, name it, move focus to it and send nothing", async ({ page }) => {
   const posted: string[] = [];
   page.on("request", (request) => request.method() !== "GET" && posted.push(request.url()));
@@ -64,7 +68,25 @@ test("three taps save the week, name it, move focus to it and send nothing", asy
   for (const i of [0, 1, 2]) await group(page, i).nth(1).click();
   await expect(page.getByTestId("week-result").getByRole("heading", { level: 1 })).toHaveText(en(TEXTURE_COPY.dew.name));
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("aru_skin_log_v1") ?? "[]").length)).toBe(1);
+  // Correcting the week is not another week logged.
+  expect(await savedWeeks(page)).toEqual([{ week: 1 }]);
   expect(posted).toEqual([]);
+});
+
+test("a log saved three weeks after the first one is counted as week 4, with none in between", async ({ page }) => {
+  await seed(page, { log: [row(3)] });
+  await page.goto("/log");
+  for (const i of [0, 1, 2]) await group(page, i).nth(1).click();
+  await expect(page.getByTestId("week-result")).toBeVisible();
+  expect(await savedWeeks(page)).toEqual([{ week: 4 }]);
+});
+
+test("a log made while the device's clock was two weeks ahead does not make this week the minus first", async ({ page }) => {
+  await seed(page, { log: [row(-2)] });
+  await page.goto("/log");
+  for (const i of [0, 1, 2]) await group(page, i).nth(1).click();
+  await expect(page.getByTestId("week-result")).toBeVisible();
+  expect(await savedWeeks(page)).toEqual([{ week: 1 }]);
 });
 
 test("a half-given answer survives a language switch", async ({ page }) => {
@@ -144,7 +166,7 @@ test.describe("inside an app's own browser", () => {
   test("the reminder is not a file: the log says where it is kept", async ({ page }) => {
     await seed(page, { log: [row(0)] });
     await page.goto("/log");
-    await expect(page.getByText(en("지금은 앱 안에서 열린 브라우저예요. 기록이 여기에만 남으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요."))).toBeVisible();
+    await expect(page.getByText(en("지금은 앱 안에서 열린 브라우저예요. 다른 브라우저에서는 이 기록이 보이지 않으니, 다음 주에도 같은 앱에서 이 페이지를 열어 주세요."))).toBeVisible();
     await expect(page.getByRole("button", { name: en("캘린더에 추가하기") })).toHaveCount(0);
   });
 

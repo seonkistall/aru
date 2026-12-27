@@ -7,6 +7,7 @@ import {
   getShelf,
   getSkinLog,
   loggedThisWeek,
+  logWeekNumber,
   removeShelfItem,
   saveSkinLog,
   SHELF_NAME_MAX,
@@ -173,5 +174,19 @@ describe("the calendar file", () => {
     expect(ics.split("\r\n").every((line) => !line.includes("\n"))).toBe(true);
     expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
     expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
+  });
+});
+
+describe("which week of the log it is", () => {
+  it("counts calendar weeks from the first one logged, whatever was skipped between", () => {
+    expect(logWeekNumber([], wednesday)).toBe(1);
+    const log = [entry(wednesday)];
+    const monday = weekStart(wednesday);
+    expect(logWeekNumber(log, monday)).toBe(1);
+    expect(logWeekNumber(log, monday + 7 * DAY - 1)).toBe(1);
+    expect(logWeekNumber(log, monday + 7 * DAY)).toBe(2);
+    // The fourth week, with the second and third never logged.
+    expect(logWeekNumber(log, monday + 21 * DAY)).toBe(4);
+    expect(logWeekNumber([entry(wednesday), entry(wednesday + 14 * DAY)], monday + 28 * DAY - 1)).toBe(4);
   });
 });

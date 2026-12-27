@@ -25,3 +25,8 @@ export function cronAuthorized(request: Request, env: Record<string, string | un
   const expected = createHash("sha256").update(`Bearer ${secret}`, "utf8").digest();
   return timingSafeEqual(supplied, expected);
 }
+
+/** Whether the daily jobs can run at all on this deployment. */
+export function cronConfigured(env: Record<string, string | undefined> = process.env) {
+  return Boolean(env.CRON_SECRET);
+}

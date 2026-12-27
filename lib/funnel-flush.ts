@@ -1,34 +1,32 @@
-import { DEVICE_DATA_KEY } from "./device-data";
+import { DEVICE_DATA_KEY, USAGE_SENDING_KEY } from "./device-data";
 import {
+  FUNNEL_DEVICE_ONLY_KEYS,
   FUNNEL_INGEST_MAX_EVENTS,
   FUNNEL_INGEST_SCHEMA,
+  FUNNEL_NOT_MEASURING,
   FUNNEL_PROP_KEYS,
   redactFunnelEvent,
+  USAGE_RETENTION_DAYS,
   type FunnelIngestSchemaVersion,
+  type SentFunnelEvent,
 } from "./funnel-contract";
 import { getFunnelEvents, type FunnelEvent } from "./funnel";
+import { measurementNotice, startsHere } from "./measurement";
 
 /**
  * Send funnel events off the device, once somebody deliberately turns it on.
  *
- * `lib/funnel.ts` has recorded to localStorage since it was written and its header
- * says the events "leave the device solely through the gated /api/sync pipeline".
- * The pipeline is real — `lib/sync-payload.ts` carries `funnelEvents`, the route
- * upserts them, `supabase/schema.sql` has the table — but nothing ever POSTed it
- * except a human sitting on `/ops`, which is 404'd in production by `proxy.ts` and
- * needs `SUPABASE_SYNC_TOKEN` typed in. So every real user's funnel data has been
- * written to their own browser and read by nobody.
+ * `lib/funnel.ts` records to localStorage. The only other way those records leave a browser
+ * is an operator pressing sync on `/ops`, which is 404'd in production by `proxy.ts` and
+ * needs `SUPABASE_SYNC_TOKEN` typed in. This module is the automatic one, and it is off.
  *
- * This module is that missing call site. It is **off by default** and changes
- * nothing in any browser until `NEXT_PUBLIC_FUNNEL_FLUSH=on` is set, in the same
- * style as `NEXT_PUBLIC_COMMERCE_AFFILIATE`.
+ * It sends only while all of these hold, and each is a sentence in the notice on /privacy:
+ * the owner switched measurement on and filled in every fact the notice states
+ * (`lib/measurement.ts`), the effective date has come, this browser has not switched it off,
+ * and the record was made on or after that date and not while it was switched off.
  *
- * READ `docs/funnel-flush-design.md` BEFORE TURNING IT ON. Cycle 6 shipped this
- * pointed at `/api/sync`, which a browser cannot authenticate to; cycle 7 built
- * `POST /api/funnel` — unauthenticated, rate-limited, origin-guarded, funnel-only —
- * and this now posts there instead. The transport working is **not** permission to
- * switch the flag on: §5 of that doc leaves the PIPA consent basis open, and it is
- * an owner decision, not a loop decision.
+ * READ `docs/funnel-flush-design.md` BEFORE TURNING IT ON. The transport working is not
+ * permission: §5 and §10 of that doc list what only the owner can answer.
  */
 
 export const FUNNEL_FLUSH_FLAG = "NEXT_PUBLIC_FUNNEL_FLUSH";
@@ -49,27 +47,52 @@ export const FUNNEL_FLUSH_ENDPOINT = "/api/funnel";
 export const FUNNEL_FLUSH_MAX_EVENTS = FUNNEL_INGEST_MAX_EVENTS;
 
 /** Re-exported so existing importers keep one source of truth — see `lib/funnel-contract.ts`. */
-export { FUNNEL_PROP_KEYS, redactFunnelEvent };
+export { FUNNEL_DEVICE_ONLY_KEYS, FUNNEL_PROP_KEYS, redactFunnelEvent };
 
 const CURSOR_KEY = DEVICE_DATA_KEY.funnelFlushed;
 
+/** This browser was switched off on /privacy. A browser that refuses storage holds no
+ *  records either, so nothing is sent from it and it counts as off. */
+export function usageSendingOff(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(USAGE_SENDING_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
+
 /**
- * Whether funnel events may leave the device automatically.
+ * The switch on /privacy. Returns whether the browser kept it, so the page never shows a
+ * choice that did not take.
  *
- * Same shape as `affiliateDisclosureActive()`: an exact `"on"`, so `true`, `1` or a
- * stray whitespace value cannot switch on an egress path by accident. The privacy
- * copy on `/privacy` is driven by this same function, so the page cannot describe a
- * transfer that is not happening, nor stay silent about one that is.
- *
- * The literal `process.env.NEXT_PUBLIC_FUNNEL_FLUSH` is load-bearing and must not be
- * rewritten as `process.env[FUNNEL_FLUSH_FLAG]`. Next inlines public env through
- * webpack's DefinePlugin, keyed on that exact expression — `getNextPublicEnvironmentVariables`
- * in `next/dist/lib/static-env.js` builds the key as `` `process.env.${key}` `` — so the
- * dynamic form is never replaced, reads `undefined` in every browser, and the flag
- * could not be switched on at all. `tests/funnel-flush.test.ts` pins the literal.
+ * Switching on retires everything recorded so far: what was made while it was off is not
+ * sent later. By id and not by time, because a clock set back in between would let some of
+ * it through. If the ids cannot be saved, it stays off.
  */
-export function funnelFlushActive(): boolean {
-  return process.env.NEXT_PUBLIC_FUNNEL_FLUSH === "on";
+export function setUsageSending(on: boolean): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (!on) localStorage.setItem(USAGE_SENDING_KEY, "off");
+    else if (markFunnelEventsFlushed(getFunnelEvents().map((event) => event?.id))) localStorage.removeItem(USAGE_SENDING_KEY);
+    return usageSendingOff() !== on;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The oldest record that may leave this browser now, or null when none may.
+ *
+ * Not older than the server keeps them: a tab closed during a send never hears the answer, so
+ * the same record is offered again on the next visit, and after the daily deletion the server
+ * would store it a second time.
+ */
+function sendingSince(now: number): number | null {
+  const notice = measurementNotice();
+  if (!notice || usageSendingOff()) return null;
+  const start = startsHere(notice);
+  return now >= start ? Math.max(start, now - USAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000) : null;
 }
 
 /**
@@ -85,17 +108,15 @@ export function funnelFlushActive(): boolean {
  */
 export type FunnelFlushBody = {
   schemaVersion: FunnelIngestSchemaVersion;
-  clientGeneratedAt: number;
-  events: FunnelEvent[];
+  events: SentFunnelEvent[];
 };
 
 export function buildFunnelFlushBody(events: FunnelEvent[], now = Date.now()): FunnelFlushBody {
   return {
     schemaVersion: FUNNEL_INGEST_SCHEMA,
-    clientGeneratedAt: now,
     events: events
       .map((event) => redactFunnelEvent(event, now))
-      .filter((event): event is FunnelEvent => event !== null)
+      .filter((event): event is SentFunnelEvent => event !== null)
       .slice(0, FUNNEL_FLUSH_MAX_EVENTS),
   };
 }
@@ -111,15 +132,18 @@ function readCursor(): Set<string> {
 }
 
 /**
- * Events recorded on this device that no server has acknowledged.
+ * Events recorded on this device since `since` that no server has acknowledged.
+ *
+ * Older ones are left out here rather than retired: a full log of them would otherwise fill
+ * the first ten sends with nothing.
  *
  * The cursor is a set of ids rather than a high-water timestamp because the event log
  * is capped at `MAX_EVENTS` and trimmed from the front, so a timestamp cursor would
  * silently skip whatever was trimmed between two flushes.
  */
-export function pendingFunnelEvents(events: FunnelEvent[] = getFunnelEvents()): FunnelEvent[] {
+export function pendingFunnelEvents(events: FunnelEvent[] = getFunnelEvents(), since = 0): FunnelEvent[] {
   const sent = readCursor();
-  return events.filter((event) => !sent.has(event.id));
+  return events.filter((event) => event?.ts >= since && !sent.has(event.id));
 }
 
 /**
@@ -136,14 +160,15 @@ export function pendingFunnelEvents(events: FunnelEvent[] = getFunnelEvents()): 
  *   reached the cursor at all, and being undeliverable it would be re-offered,
  *   re-dropped and re-offered again forever.
  *
- * Only ever called after a 2xx, or when the redactor left nothing to send. This is
+ * Only ever called after a 2xx, when the server says measurement is off, when the redactor
+ * left nothing to send, or when the visitor switches sending back on. Returns whether the browser kept them. This is
  * also why the transport is `fetch` with `keepalive` and not `navigator.sendBeacon`:
  * sendBeacon reports only whether the request was queued, never what the server said,
  * so a beacon flush would advance this cursor over a 401 and destroy exactly the
  * events it was meant to deliver.
  */
-export function markFunnelEventsFlushed(ids: string[]): void {
-  if (typeof window === "undefined") return;
+export function markFunnelEventsFlushed(ids: string[]): boolean {
+  if (typeof window === "undefined") return false;
   try {
     const sent = readCursor();
     for (const id of ids) sent.add(id);
@@ -151,15 +176,17 @@ export function markFunnelEventsFlushed(ids: string[]): void {
     // older than the trimmed log can never be offered again.
     const kept = [...sent].slice(-2000);
     localStorage.setItem(CURSOR_KEY, JSON.stringify(kept));
+    return true;
   } catch {
     // A refused write means the next flush re-sends; the route ignores an id it has
     // already stored, so a duplicate is a no-op server-side. Losing the cursor is
     // safe, losing events is not.
+    return false;
   }
 }
 
 export type FunnelFlushOutcome =
-  | "disabled" // the flag is off — no request was made
+  | "disabled" // not switched on, not started yet, or switched off here — no request was made
   | "empty" // nothing pending, or nothing pending survived redaction
   | "sent"
   | "rejected" // the server answered, and said no
@@ -182,13 +209,15 @@ export async function flushFunnelEvents(options: {
   events?: FunnelEvent[];
   now?: number;
 } = {}): Promise<FunnelFlushResult> {
-  if (!funnelFlushActive()) return { outcome: "disabled", attempted: 0 };
+  const now = options.now ?? Date.now();
+  const since = sendingSince(now);
+  if (since === null) return { outcome: "disabled", attempted: 0 };
 
-  const pending = pendingFunnelEvents(options.events).slice(0, FUNNEL_FLUSH_MAX_EVENTS);
+  const pending = pendingFunnelEvents(options.events, since).slice(0, FUNNEL_FLUSH_MAX_EVENTS);
   if (!pending.length) return { outcome: "empty", attempted: 0 };
 
   const attemptedIds = pending.map((event) => event.id);
-  const body = buildFunnelFlushBody(pending, options.now);
+  const body = buildFunnelFlushBody(pending, now);
   if (!body.events.length) {
     // Nothing survived redaction, so there is nothing a server could accept. Retire
     // the ids rather than offering them again on every page-hide forever.
@@ -206,6 +235,7 @@ export async function flushFunnelEvents(options: {
       body: JSON.stringify(body),
       keepalive: true,
     });
+    if (response.status === FUNNEL_NOT_MEASURING) markFunnelEventsFlushed(attemptedIds);
     if (!response.ok) return { outcome: "rejected", attempted: pending.length, status: response.status };
     markFunnelEventsFlushed(attemptedIds);
     return { outcome: "sent", attempted: pending.length, status: response.status };

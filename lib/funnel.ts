@@ -1,11 +1,12 @@
 import { DEVICE_DATA_KEY } from "./device-data";
 import { dropDeleted, sessionGet, sessionSet } from "./session-store";
 
-// Privacy-clean funnel analytics. First-party, on-device only: events live in
-// localStorage and leave the device solely through the gated /api/sync pipeline
-// (same as consent/pilot data). NO selfies, NO free text, NO identifiers beyond
-// a random anonymous visitor/session id. Props are coerced to primitives so a
-// caller can never accidentally log PII or a large blob.
+// Privacy-clean funnel analytics. First-party: events live in localStorage. They leave
+// the device when an operator syncs their own from /ops, and, once the owner switches
+// measurement on, part of each is sent by lib/funnel-flush.ts; what that part is stands in
+// lib/funnel-contract.ts and on /privacy. NO selfies, NO free text, NO identifiers beyond
+// a random visitor/session id. Props are coerced to primitives so a caller can never
+// accidentally log PII or a large blob.
 //
 // Purpose: diagnose where sessions leave the scan and survey journeys. A
 // commerce click is only an outbound action; it does not prove a purchase,
@@ -47,8 +48,8 @@ export type FunnelEventKind =
   // /checkin mount — the landing page for every re-engagement email, and the only
   // measure of whether those emails bring anyone back.
   | "checkin_opened"
-  // The weekly log. `log_saved` carries how many weeks this device has on record, which
-  // is the only measure of whether anyone comes back in week 2 and week 4.
+  // The weekly log. `log_saved` is recorded on the first save of a week and carries which
+  // week it is since the first one logged, the only measure of who comes back in week 4.
   | "log_viewed"
   | "log_saved"
   | "share_clicked"
