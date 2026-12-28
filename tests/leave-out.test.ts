@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { getCropSamples, saveCropSample } from "@/lib/crops";
 import { getLabels, saveLabel } from "@/lib/labels";
-import { leaveOut, photoTaken, type Taken } from "@/lib/leave-out";
+import { leaveOut, photoTaken, setAside, type Taken } from "@/lib/leave-out";
 import { getScanHistory, pushScanHistory } from "@/lib/scan-history";
 import { getScanMemory, rememberScan } from "@/lib/scan-memory";
 import { sessionGet, sessionSet } from "@/lib/session-store";
@@ -54,6 +54,16 @@ describe("a photo of somebody else", () => {
     vi.stubGlobal("sessionStorage", session);
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it("of the owner in other make-up leaves the comparison alone, and can come back", () => {
+    scan(1, 1);
+    const { ts } = scan(2, 2);
+    const before = kept();
+    const back = setAside(ts);
+    expect(kept()).toEqual({ ...before, memory: [1] });
+    back();
+    expect(kept()).toEqual(before);
+  });
 
   it("leaves everything as it was before the photo, the owner's reading included", () => {
     scan(1, 1);

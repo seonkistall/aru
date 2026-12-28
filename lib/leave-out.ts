@@ -42,6 +42,13 @@ function takeOut<Row extends { ts: number }>(key: string, rows: Row[], times: nu
   return gone;
 }
 
+/** Takes these photos out of the comparison only: make-up or glasses worn on one of the days
+ *  read as a change in the skin. Returns the way back. */
+export function setAside(ts: number[]): () => void {
+  const compared = takeOut(DEVICE_DATA_KEY.scanMemory, getScanMemory(), ts);
+  return () => compared.forEach(rememberScan);
+}
+
 /**
  * Takes a photo of somebody else out of everything that speaks of the person this phone
  * belongs to: the comparison, the scan strip, the reading their result opens with, and the
@@ -53,13 +60,13 @@ function takeOut<Row extends { ts: number }>(key: string, rows: Row[], times: nu
  */
 export function leaveOut({ ts, before }: Taken): () => void {
   const reading = readingHeld();
-  const compared = takeOut(DEVICE_DATA_KEY.scanMemory, getScanMemory(), ts);
+  const compare = setAside(ts);
   const shown = takeOut(DEVICE_DATA_KEY.scanHistory, getScanHistory(), ts);
   const answers = takeOut(DEVICE_DATA_KEY.labels, getLabels(), ts);
   const crops = takeOut(DEVICE_DATA_KEY.cropSamples, getCropSamples(), ts);
   holdReading(before);
   return () => {
-    compared.forEach(rememberScan);
+    compare();
     shown.forEach(pushScanHistory);
     answers.forEach((row) => saveLabel(row));
     crops.forEach((row) => saveCropSample(row));

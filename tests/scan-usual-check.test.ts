@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Feedback } from "@/app/scan/feedback";
 import { UsualCheck } from "@/app/scan/usual-check";
 import type { Comparison } from "@/lib/scan-memory";
@@ -30,6 +30,18 @@ describe("the comparison with someone's own photos", () => {
     const html = (verdict: "up" | "same" | "down") => card({ state: "compared", from: 1, to: 2, axes: { oil: axis("same"), redness: axis(verdict), texture: axis("same") } });
     for (const verdict of ["up", "down"] as const) expect(html(verdict)).toContain("화장이나 안경이 평소와 다르면");
     expect(html("same")).not.toContain("화장이나 안경이");
+  });
+
+  it("offers to set the photo aside when it counts for something", () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify([{ ts: 7, version: "v", row: [1] }]) });
+    const shown = (usual: Comparison) => renderToStaticMarkup(createElement(UsualCheck, { usual, times: [7] }));
+    expect(shown({ state: "first" })).toContain("화장이나 안경이 평소와 달라요");
+    expect(shown({ state: "compared", from: 1, to: 2, axes: { oil: axis("same"), redness: axis("down"), texture: axis("same") } })).toContain("이 사진은 비교에서 빼기");
+    expect(shown({ state: "light" })).not.toContain("<button");
+    // Already out of the store: the card says so instead of comparing.
+    expect(renderToStaticMarkup(createElement(UsualCheck, { usual: { state: "first" }, times: [8] }))).toContain("비교에서 뺐어요");
+    vi.unstubAllGlobals();
   });
 
   it("always says the model is on trial and takes every photo for the same person", () => {

@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n/core";
 import { coverCropFractions, faceBox, isNormalizedBox, rawFaceSize } from "@/lib/scan-geometry";
+import { getScanMemory, type CaptureLight } from "@/lib/scan-memory";
 import { buildCameraQualityDebug, frameMovement, scanCaptureReady, type CameraAttempt } from "./camera-quality";
 import { exposureStats } from "./capture-analysis";
 import { computeGuideZones } from "./guide";
 import { createLandmarkerWorker, type LandmarkerWorker } from "./landmarker-client";
+import { HINT_FRAME, keptLights, PLACE_HINT_TEXT, placeHint, type PlaceHint } from "./place-hint";
 import {
   DEFAULT_SKIN_ROI_THRESHOLDS,
   evaluateSkinRoiQuality,
@@ -18,6 +20,10 @@ import type { VideoFaceLandmarker } from "./use-landmarker";
 type RefValue<T> = { current: T };
 type FaceCenter = { x: number; y: number; t: number };
 type CropSizes = { ai?: string; learning?: string; model?: string };
+
+/** Good readings in a row before the countdown: more when there is something to put right first. */
+const READY_AFTER = 2;
+const READY_AFTER_HINT = 6;
 
 type UseQualityLoopOptions = {
   active: boolean;
@@ -65,6 +71,8 @@ export function useQualityLoop({
   const capturingRef = useRef(false);
   const autoCaptureRef = useRef(true);
   const prevQualityKeyRef = useRef("");
+  const keptLightsRef = useRef<CaptureLight[]>([]);
+  const hintRef = useRef<PlaceHint | null>(null);
 
   const [quality, setQuality] = useState<Quality>(initialQuality);
   const [autoCapture, setAutoCapture] = useState(true);
@@ -90,7 +98,7 @@ export function useQualityLoop({
     setCountdownSafe(null);
   }, [setCountdownSafe]);
 
-  const handleAutoTick = useCallback((pass: boolean) => {
+  const handleAutoTick = useCallback((pass: boolean, readyAfter = READY_AFTER) => {
     if (!autoCaptureRef.current || capturingRef.current) return;
     if (!pass) {
       resetAutoCaptureProgress();
@@ -100,7 +108,7 @@ export function useQualityLoop({
     passStreakRef.current += 1;
     const current = countdownRef.current;
     if (current === null) {
-      if (passStreakRef.current >= 2) setCountdownSafe(3);
+      if (passStreakRef.current >= readyAfter) setCountdownSafe(3);
     } else if (current > 1) {
       setCountdownSafe(current - 1);
     } else {
@@ -201,6 +209,12 @@ export function useQualityLoop({
     const nextZones = computeGuideZones(face, video.videoWidth, video.videoHeight);
     const skinReady = skinQuality.regionsReady && skinQuality.sharp;
     const pass = scanCaptureReady({ face: true, centered, distance, brightness, noGlare, steady, skinReady }, Boolean(nextZones));
+    // Read again every third time: it takes a larger copy of the picture than the gate does.
+    if (!pass) hintRef.current = null;
+    else if (passStreakRef.current % 3 === 0) {
+      const larger = readFrame(Math.min(HINT_FRAME, Math.max(video.videoWidth, video.videoHeight)));
+      hintRef.current = larger && placeHint(larger.ctx.getImageData(0, 0, larger.w, larger.h), face, keptLightsRef.current, video.videoWidth / larger.w);
+    }
     const score = 1 + (distance ? 1 : 0) + (brightness ? 1 : 0) + (noGlare ? 1 : 0) + (steady ? 1 : 0) + (centered ? 1 : 0);
     const message = !distance
       ? rawSize <= profile.minFaceSize
@@ -218,10 +232,10 @@ export function useQualityLoop({
                 ? t("얼굴을 안내선 중앙에 맞춰주세요.")
                 : !steady
                   ? t("화면이 흔들리고 있어요. 잠시 그대로 있어주세요.")
-                  : t("좋아요. 잠시 그대로 있어주세요.");
+                  : t(hintRef.current ? PLACE_HINT_TEXT[hintRef.current] : "좋아요. 잠시 그대로 있어주세요.");
 
     commitQuality({ face: true, centered, distance, brightness, noGlare, steady, skinReady, score, message });
-    handleAutoTick(pass);
+    handleAutoTick(pass, hintRef.current ? READY_AFTER_HINT : READY_AFTER);
     setZones(nextZones);
     if (debugRef.current) {
       setDebugInfo({
@@ -274,6 +288,8 @@ export function useQualityLoop({
   useEffect(() => {
     if (!active) return;
     let mounted = true;
+    keptLightsRef.current = keptLights(getScanMemory(), Date.now());
+    hintRef.current = null;
     if (useWorkerRef.current && !workerRef.current) {
       workerRef.current = createLandmarkerWorker();
       if (workerRef.current) forceCpuDelegate();
