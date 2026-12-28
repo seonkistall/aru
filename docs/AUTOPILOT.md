@@ -173,11 +173,12 @@ better than four half-finished ones.
 
    Then one round of ARU's own scan model improving itself. Change **one** thing that limits
    it: an input in `lib/scan-model/features.ts`, a kind of face, light or phone that
-   `ml/scan-model/render.mjs` cannot draw yet, or a label export the owner has handed over
-   (`--labels <export>`, and from then on every export so far in every round). Then run
+   `ml/scan-model/render.mjs` cannot draw yet, a way of teaching in `ml/scan-model/train.mjs`,
+   or a label export or measurement file the owner has handed over (`--labels <export>`,
+   `--measurements <csv>`, and from then on every one so far in every round). Then run
    `npm run scan-model:improve` once, on the final code. It
-   draws new faces, teaches a challenger and keeps it only if it beats today's model on
-   people neither has met. With nothing new to try, skip the round: more faces of the same
+   draws new faces, teaches a challenger and keeps it only if it beats today's model, and
+   today's way of teaching on the same new faces, on people neither has met. With nothing new to try, skip the round: more faces of the same
    kind were measured and change nothing. Commit `ml/scan-model/history.jsonl` every time and
    `lib/scan-model/weights.json` when it changed. Never repeat a round until it passes; that is
    how a lucky model gets in. What a round can and cannot show is in
@@ -258,10 +259,10 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   Take one, then run the round (step 4 of a cycle). Oil was done in round 2 (cycle 129). Left:
   make-up on one day reads as less redness to two in three; texture is found for 60% after eight
   weeks, and for 12% of people who always wear glasses; a full beard is not drawn (stubble is, on one face in five);
-  scores by skin tone are not reported; a round judges bare faces and any condition together, so
-  a model that is worse on bare faces can be kept; and teaching the same inputs on new faces wins
-  a round by luck now and then (8 to 66 of 200 simulated rounds), so a challenger should also
-  beat today's inputs taught on its own faces. `docs/scan-model.md`.
+  and a round judges bare faces and any condition together, so a model that is worse on bare
+  faces can be kept. Round 3 (2026-12-29) added the control arm and the scores by skin tone, and
+  taught the change between two days. A person can now take a make-up day out of the comparison
+  themselves. `docs/scan-model.md`.
 - [OWNER] **Ten people, two days.** Filed 2026-12-27 (cycle 129). Nobody has checked the
   comparison on a real face, and no existing photo collection can stand in for it
   (`docs/skin-dataset-survey.md`, last section). Each of ten people who agreed takes three
