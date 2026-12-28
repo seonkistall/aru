@@ -844,7 +844,7 @@ export const EN: Record<string, string> = {
   "촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.": "The photo wasn't clear enough, so your picks won't use it. Take another and they can.",
   "우리 둘 비교하기": "Compare the two of us",
   "사용 시작은 버튼을 누른 브라우저에만 저장돼요. 다른 곳에서 눌렀다면 거기에서 열어 주세요.": "Your start date is saved only in the browser where you tapped the button. If that was a different one, open this page there.",
-  "창을 마주 보고, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.": "Face a window, without makeup or glasses. Light from one side, makeup and glasses can change the result.",
+  "앞머리를 넘기고 창을 마주 보며, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.": "Keep hair off your forehead and face a window, without makeup or glasses. Light from one side, makeup and glasses can change the result.",
   "왼쪽 볼": "Left cheek",
   "오른쪽 볼": "Right cheek",
   "이마": "Forehead",

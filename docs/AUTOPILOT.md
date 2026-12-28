@@ -286,8 +286,10 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   needs a few real selfies by a window.
 - [OWNER] **The pores cut points need real faces.** Filed 2026-12-27 (cycle 128). Since each cheek
   is read alone, every rendered face reads 결 매끈.
-- [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
-  2026-12-27 (cycle 128). `lib/scan-model/features.ts` leaves it out; `lib/skin.ts` does not.
+- [x] [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
+  2026-12-27 (cycle 128), done 2026-12-29. A fringe moved the published oil level for 48% of
+  drawn people and now moves it for 20%. Left: check `underHair` on real fringes, brows and
+  hairlines, which nobody has done.
 - [AI] **The manifest's gate asks for age-band coverage and nothing records an age band.** Filed
   2026-12-27 (cycle 128). No amount of pilot data can pass it as things stand.
 - [OWNER] **Three answers decide whether the scan model learns from people.** Filed 2026-12-27

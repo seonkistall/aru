@@ -439,7 +439,7 @@ export default function Scan() {
             </li>
             <li style={factRow}>
               <SunIcon />
-              <span>{t("창을 마주 보고, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
+              <span>{t("앞머리를 넘기고 창을 마주 보며, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
             </li>
             <li style={factRow}>
               <DeviceIcon />

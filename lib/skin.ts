@@ -7,6 +7,7 @@
  */
 
 import { getLang, t } from "./i18n/core";
+import { underHair } from "./scan-model/features";
 
 export type SkinLevel = 0 | 1 | 2;
 export type SkinAttr = "oil" | "redness" | "pores";
@@ -135,6 +136,7 @@ const CHEEKS = [50, 101, 118, 117, 116, 205, 36, 280, 330, 347, 346, 345, 425, 2
 const FOREHEAD = [9, 8, 107, 336, 151, 10, 67, 297];
 const LEFT_CHEEK = [50, 101, 118, 117, 116, 205, 36];
 const RIGHT_CHEEK = [280, 330, 347, 346, 345, 425, 266];
+const NOSE = TZONE.filter((index) => !FOREHEAD.includes(index));
 const CHIN = [18, 200, 199, 175, 152, 83, 313];
 
 // Landmarks whose neighbourhood is not skin. Brows, lashes, lid shadow, lips and
@@ -178,10 +180,13 @@ export const VISIBLE_MODEL_CONTRACT = {
   // Bumped 12-27: `cov` is measured on each cheek and no longer over both as one patch,
   // so light from one side is not in it. In even light the two agree; a face lit from one
   // side reads lower than before. Measurements in docs/scan-model.md.
-  // Note the six "Bumped" lines describe fallbackVersion below, not
+  // Bumped 12-29: forehead points under hair are left out of `shine`, `relRedness`,
+  // `toneSpread` and `roughnessRatio`. A face with a bare forehead reads the same as before;
+  // one with a fringe read less oil and more redness. Measurements in docs/scan-model.md.
+  // Note the seven "Bumped" lines describe fallbackVersion below, not
   // inputSchemaVersion above: the crop contract the model consumes is unchanged, the
   // derived feature values are not. Keep the manifest's copy in step.
-  fallbackVersion: "roi-calibrated-2026-12-27",
+  fallbackVersion: "roi-calibrated-2026-12-29",
   targetModel: "mobilenetv3-small-visible-attributes",
 };
 
@@ -1161,10 +1166,16 @@ function cheekTexture(both: RegionStats, sides: (RegionStats | null)[]): number 
 
 export function extractRawFeatures(imageData: ImageData, landmarks: LM[]): SkinRawFeatures | null {
   const { data, width: w, height: h } = imageData;
-  const tzone = sampleRegion(data, w, h, landmarks, TZONE);
+  // Hair over the forehead is not skin. The points it leaves bare stand in for the covered
+  // ones, or the nose does when it covers all of them, so the T-zone keeps the make-up its cut
+  // points were set on. With nothing covered this is exactly TZONE. docs/scan-model.md.
+  const hidden = underHair(imageData, landmarks, FOREHEAD);
+  const bare = FOREHEAD.filter((index) => !hidden.has(index));
+  const upper = FOREHEAD.map((_, i) => (bare.length ? bare[i % bare.length] : NOSE[i % NOSE.length]));
+  const tzone = sampleRegion(data, w, h, landmarks, [...upper, ...NOSE]);
   const cheeks = sampleRegion(data, w, h, landmarks, CHEEKS);
   if (!tzone || !cheeks || tzone.n < 40 || cheeks.n < 40) return null;
-  const forehead = sampleRegion(data, w, h, landmarks, FOREHEAD);
+  const forehead = bare.length ? sampleRegion(data, w, h, landmarks, upper) : null;
   const leftCheek = sampleRegion(data, w, h, landmarks, LEFT_CHEEK);
   const rightCheek = sampleRegion(data, w, h, landmarks, RIGHT_CHEEK);
   const chin = sampleRegion(data, w, h, landmarks, CHIN);

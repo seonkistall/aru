@@ -254,6 +254,29 @@ function readNose({ data, width, height }: FeatureFrame, [a, b, c, d]: readonly 
   return { peak: top(lum) - sorted(lum)[Math.floor(lum.length * 0.7)], white: Math.log(0.08 + Math.max(0, white) / level) };
 }
 
+/** What tells hair from skin: the brightness and the detail of the face below the forehead. */
+const skinOf = (rest: readonly Patch[]) => ({ lum: median(rest.map((patch) => patch.lum)), fine: median(rest.map((patch) => patch.fine)) });
+const showsSkin = (patch: Patch, skin: { lum: number; fine: number }) => patch.lum > skin.lum - HAIR_DARKER && patch.fine < skin.fine + HAIR_BUSIER;
+
+/**
+ * Which of these points of the forehead lie under hair, for the published reading (lib/skin.ts).
+ * That one samples nine pixels around a point, so this looks at a patch of one pixel to a cell:
+ * a wider one also took in what lies beside the forehead.
+ */
+export function underHair(frame: FeatureFrame, landmarks: readonly Point[], points: readonly number[]): Set<number> {
+  const read = (index: number) => {
+    const point = landmarks[index];
+    return point ? readPatch(frame, point.x * frame.width, point.y * frame.height, CELLS) : null;
+  };
+  const rest = KEYS.filter((key) => key !== "forehead").flatMap((key) => REGIONS[key].flatMap((index) => read(index) ?? []));
+  if (!rest.length) return new Set();
+  const skin = skinOf(rest);
+  return new Set(points.filter((index) => {
+    const patch = read(index);
+    return patch !== null && !showsSkin(patch, skin);
+  }));
+}
+
 /** One row of numbers for one frame, or null when the face is too small or not fully in it. */
 export function scanFeatures(frame: FeatureFrame, landmarks: readonly Point[]): number[] | null {
   const { width, height } = frame;
@@ -278,8 +301,8 @@ export function scanFeatures(frame: FeatureFrame, landmarks: readonly Point[]): 
     if (found[key].length < 2) return null;
   }
   const rest = KEYS.filter((key) => key !== "forehead").flatMap((key) => found[key]);
-  const usual = { lum: median(rest.map((patch) => patch.lum)), fine: median(rest.map((patch) => patch.fine)) };
-  const bare = found.forehead.filter((patch) => patch.lum > usual.lum - HAIR_DARKER && patch.fine < usual.fine + HAIR_BUSIER);
+  const skin = skinOf(rest);
+  const bare = found.forehead.filter((patch) => showsSkin(patch, skin));
   // A fringe over all of it leaves the nose to speak for the middle of the face.
   found.forehead = bare.length ? bare : found.nose;
 
