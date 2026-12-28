@@ -132,7 +132,7 @@ export default function PilotPage() {
             <p style={sectionLabel}>session</p>
             <label style={labelStyle}>Participant ID</label>
             <input value={participant} onChange={(event) => setParticipant(event.target.value)} placeholder="P001" style={inputStyle} />
-            {!validParticipant && <p style={errorText}>Use P001 through P030.</p>}
+            {!validParticipant && <p style={errorText}>Use P001 through P030, or P101 through P999 for a partner study.</p>}
             {validParticipant && duplicateCount > 0 && <p style={mutedText}>Existing records for this participant: {duplicateCount}</p>}
 
             <label style={labelStyle}>Round</label>

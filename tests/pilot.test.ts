@@ -9,7 +9,7 @@ describe("normalizeParticipantId", () => {
   });
 });
 
-describe("isPilotParticipantId (P001-P030 only)", () => {
+describe("isPilotParticipantId (P001-P030, and P101-P999 for a partner study)", () => {
   it("accepts the full in-range roster", () => {
     for (const n of [1, 9, 10, 19, 20, 29, 30]) {
       expect(isPilotParticipantId(`P${String(n).padStart(3, "0")}`), `P00${n}`).toBe(true);
@@ -21,5 +21,10 @@ describe("isPilotParticipantId (P001-P030 only)", () => {
     expect(isPilotParticipantId("P045")).toBe(false);
     expect(isPilotParticipantId("P099")).toBe(false);
     expect(isPilotParticipantId("P000")).toBe(false);
+  });
+
+  it("takes a partner's numbers, which never overlap the pilot's", () => {
+    for (const id of ["P101", "p140", "P999"]) expect(isPilotParticipantId(id), id).toBe(true);
+    for (const id of ["P100", "P1000", "101"]) expect(isPilotParticipantId(id), id).toBe(false);
   });
 });

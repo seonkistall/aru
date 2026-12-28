@@ -1,0 +1,125 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { FEATURE_NAMES, FEATURE_VERSION } from "@/lib/scan-model/features";
+import { isPilotParticipantId } from "@/lib/pilot";
+import { joinVisits, measuredAnswers, readMeasurements, readPhotos } from "../ml/scan-model/instruments.mjs";
+import { PEOPLE_NEEDED } from "../ml/scan-model/labels.mjs";
+import { random } from "../ml/scan-model/random.mjs";
+import { agreement, assess, peopleNeeded, repeatability } from "../ml/scan-model/validity.mjs";
+
+/** What a partner is told about the model has to be right before anyone is measured. */
+const HEAD = "participant_id,visit,measured_at,oil,redness,texture,may_train";
+const TEN = "2027-01-15T10:00:00+09:00";
+const HOUR = 60 * 60 * 1000;
+let folder = "";
+afterEach(() => {
+  if (folder) rmSync(folder, { recursive: true });
+  folder = "";
+});
+const photosOf = (rows: object[]) => {
+  folder = mkdtempSync(join(tmpdir(), "aru-poc-"));
+  const file = join(folder, "gyeol-labels.jsonl");
+  writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n"));
+  return readPhotos([file, file]);
+};
+const photo = (participantId: string, ts: number, meta: object = {}) => ({ id: `${participantId}-${ts}`, ts, features: { shine: 0.1, relRedness: 0.02, cov: 0.1, toneIta: 35 }, meta: { participantId, scanInputs: { version: FEATURE_VERSION, row: FEATURE_NAMES.map(() => 0.1) }, ...meta } });
+
+describe("the partner's file", () => {
+  it("is the template in docs/poc, and its people are ones the app can register", () => {
+    const rows = readMeasurements(readFileSync("docs/poc/instrument-template.csv", "utf8"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(isPilotParticipantId(row.person), row.person).toBe(true);
+  });
+
+  it("stops at a line that cannot be trusted, and says which", () => {
+    const line = (over: Record<string, string>) => `${HEAD}\n${Object.values({ id: "P101", visit: "1", at: TEN, oil: "1", redness: "2", texture: "3", train: "no", ...over }).join(",")}`;
+    expect(readMeasurements(line({ redness: "" }))[0].measured).toEqual([1, null, 3]);
+    for (const wrong of [{ id: "Kim" }, { at: "2027-01-15 10:00" }, { oil: "high" }, { train: "" }] as Record<string, string>[]) expect(() => readMeasurements(line(wrong)), JSON.stringify(wrong)).toThrow(/line 2/);
+    expect(() => readMeasurements(`${line({})}\n${line({}).split("\n")[1]}`)).toThrow(/line 3/);
+    expect(() => readMeasurements(HEAD.replace(",may_train", ""))).toThrow(/may_train/);
+  });
+
+  it("stands beside the photos of the same person and visit only, each once", () => {
+    const at = Date.parse(TEN);
+    const photos = photosOf([photo("P101", at + HOUR), photo("P101", at + 3 * HOUR), photo("P102", at), photo("P101", at - HOUR, { retakeRecommended: true })]);
+    const [visit] = joinVisits(readMeasurements(`${HEAD}\nP101,1,${TEN},1,2,3,no`), photos);
+    expect(visit.photos.map((row: { ts: number; x: number[] | null }) => [row.ts - at, Boolean(row.x)])).toEqual([[-HOUR, false], [HOUR, true]]);
+  });
+});
+
+describe("measurements as lessons", () => {
+  const study = (people: number, train: string) => {
+    const at = Date.parse(TEN);
+    const ids = Array.from({ length: people }, (_, i) => `P${101 + i}`);
+    return joinVisits(readMeasurements([HEAD, ...ids.map((id, i) => `${id},1,${TEN},${i * 10},${i},5,${train}`)].join("\n")), photosOf(ids.map((id) => photo(id, at))));
+  };
+
+  it("never come from people whose agreement does not cover it, nor from too few", () => {
+    expect(measuredAnswers(study(40, "no"))).toEqual({ people: 0, teach: [], check: [] });
+    expect(measuredAnswers(study(PEOPLE_NEEDED - 1, "yes")).teach).toEqual([]);
+  });
+
+  it("are places among the people measured, whatever the unit, and nobody is on both sides", () => {
+    const { teach, check } = measuredAnswers(study(40, "yes"));
+    expect(teach.length + check.length).toBe(40);
+    const all = [...teach, ...check].sort((a, b) => a.person.localeCompare(b.person));
+    expect(all[0].y[0]).toBeCloseTo(0.0125, 6);
+    expect(all[39].y[0]).toBeCloseTo(0.9875, 6);
+    // Everyone measured the same says nothing: the middle.
+    expect(all[7].y[2]).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe("the arithmetic of the report", () => {
+  it("gives the published ICC(1,1) for Shrout and Fleiss's example", () => {
+    expect(repeatability([[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]])!.icc).toBeCloseTo(0.17, 2);
+  });
+
+  it("asks for more people the weaker the agreement, and never promises the impossible", () => {
+    expect(peopleNeeded(0.8, 0.3)!).toBeLessThan(peopleNeeded(0.5, 0.3)!);
+    expect(peopleNeeded(0.3, 0.3)).toBeNull();
+  });
+
+  it("has a range that holds the truth and not zero for a real agreement", () => {
+    const dice = random(4);
+    const points = Array.from({ length: 80 }, () => {
+      const skin = dice.normal();
+      return [skin + dice.normal() * 0.5, skin + dice.normal() * 0.5];
+    });
+    const { range } = agreement(points, 1);
+    expect(range![0]).toBeGreaterThan(0.5);
+    expect(range![1]).toBeLessThan(0.95);
+  });
+});
+
+describe("the verdict", () => {
+  const rules = { people: 30, repeat: 0.75, agree: 0.3, follow: 0.2 };
+  const dice = random(6);
+  const visits = (people: number, noise: number) => Array.from({ length: people }, (_, i) => {
+    const skin = [0, 1, 2].map(() => dice.next());
+    return [0, 1].map((visit) => {
+      const now = skin.map((v) => v + visit * (dice.next() - 0.5));
+      const taken = () => ({ x: now.map((v) => v + dice.normal() * noise), formula: { index: [dice.next(), dice.next(), dice.next()] }, ita: 35 });
+      return { person: `P${101 + i}`, visit: String(visit), measured: now.map((v) => v * 50), photos: [taken(), taken()] };
+    });
+  }).flat();
+  const read = (photo: { x: number[] | null }) => photo.x;
+  const formula = (photo: { formula: { index: number[] } }) => photo.formula.index;
+
+  it("passes a reader that follows the instrument and fails one that does not", () => {
+    expect(Object.values(assess(visits(40, 0.05), read, formula, rules).axes.oil.verdict)).toEqual(["pass", "pass", "pass", "pass"]);
+    expect(Object.values(assess(visits(40, 3), read, formula, rules).axes.oil.verdict)).not.toContain("pass");
+  });
+
+  it("is withheld below the number of people the plan asks for, however good it looks", () => {
+    expect(assess(visits(20, 0.05), read, formula, rules).axes.oil.verdict).toEqual({ repeat: "pass", agree: "too few", follow: "too few", beats: "too few" });
+  });
+
+  it("does not call a skin tone with too few people evaluated", () => {
+    const { tone } = assess(visits(40, 0.05), read, formula, rules).axes.redness;
+    expect(tone.intermediate.rho).toBeGreaterThan(0.8);
+    expect(tone.brown_dark).toEqual({ people: 0, rho: null, range: null });
+  });
+});
