@@ -191,7 +191,8 @@ better than four half-finished ones.
    that fails without the fix.
 7. **Land it.** `npm run smoke` green → commit → push a branch → open a PR →
    merge it → write a dated entry under "Recent cycles" and update the BACKLOG →
-   update `README.md` if anything a reader would care about changed.
+   update `README.md` and `README.ko.md` if anything a reader would care about changed, and
+   `docs/engineering-guide.md` if anything a developer would.
 8. **Rotate, so this file stays readable.** This is not optional housekeeping; it is
    what stops step 1 costing more every cycle. After writing the entry:
    - **"Recent cycles" holds three entries.** Move the fourth-oldest to the bottom of
