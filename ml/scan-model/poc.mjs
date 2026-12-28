@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 import "./app-modules.mjs";
 import { MODEL_AXES } from "../../lib/scan-model/model.ts";
 import { formulaReader, modelReader } from "./evaluate.mjs";
-import { joinVisits, readMeasurements, readPhotos } from "./instruments.mjs";
+import { joinVisits, readMeasurements, readPhotos, readPlan } from "./instruments.mjs";
 import { checks } from "./labels.mjs";
 import { random } from "./random.mjs";
 
@@ -54,7 +54,7 @@ async function rehearsal(count) {
 }
 
 const planText = readFileSync(options.plan ?? PLAN, "utf8");
-const plan = JSON.parse(planText);
+const plan = readPlan(planText);
 const rehearsed = options.rehearse !== undefined;
 if (!rehearsed && !(options.plan && options.measurements && options.labels.length)) throw new Error("Give --plan, --measurements and --labels, or --rehearse with a number of drawn people.");
 
@@ -74,12 +74,15 @@ const table = (head, rows) => [`| ${head.join(" | ")} |`, `|${head.map(() => "--
 const axes = MODEL_AXES.map((axis) => [NAMES[axis], result.axes[axis], plan.instruments[axis]]);
 const verdicts = axes.flatMap(([, axis]) => Object.values(axis.verdict));
 const overall = verdicts.includes("too few") ? "판정 보류 (인원 부족)" : verdicts.includes("fail") ? "일부 미달" : "모두 통과";
+// Said beside the verdict and not only in the table: a pass over everyone is not one for each tone.
+const bands = Object.keys(result.axes.oil.tone);
+const judged = bands.filter((band) => MODEL_AXES.every((axis) => result.axes[axis].tone[band].rho !== null)).length;
 
 const report = [
   `# ${rehearsed ? "가상 리허설: " : ""}${plan.study} 검증 보고서`,
   "",
   ...(rehearsed ? ["> **실제 사람의 결과가 아닙니다.** 컴퓨터로 그린 얼굴과 지어낸 측정값으로 보고서 양식과 계산을 시험한 것입니다. 성능 근거로 인용하지 마세요.", ""] : []),
-  `- 판정: **${overall}**`,
+  `- 판정: **${overall}**. 피부톤은 ${bands.length}개 구간 가운데 ${judged}개만 평가했습니다${judged < bands.length ? " (나머지 구간에는 이 판정을 적용할 수 없습니다)" : ""}.`,
   `- 모델: ${model.version} (사진에서 읽은 숫자로 계산, 화장품용 참고 지표이며 진단이 아님)`,
   `- 계획서 지문: \`${createHash("sha256").update(planText).digest("hex").slice(0, 16)}\` (측정 전에 정한 기준이 바뀌지 않았는지 확인하는 값)`,
   `- 참가자 ${result.people}명, 방문 ${result.visits}회, 사진 ${result.photos}장 가운데 읽을 수 있는 사진 ${result.usable}장${result.unmatched ? `, 사진이 없는 방문 ${result.unmatched}회` : ""}`,

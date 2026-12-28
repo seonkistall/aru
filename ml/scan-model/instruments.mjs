@@ -59,6 +59,14 @@ export function readPhotos(files) {
   });
 }
 
+/** The plan both sides agreed on. A mark that is missing would let anything pass, so it stops here. */
+export function readPlan(text) {
+  const plan = JSON.parse(text);
+  for (const mark of ["people", "repeat", "agree", "follow"]) if (!Number.isFinite(plan.passMarks?.[mark])) throw new Error(`The plan has no number for passMarks.${mark}`);
+  for (const axis of MODEL_AXES) for (const word of ["name", "unit"]) if (!plan.instruments?.[axis]?.[word]) throw new Error(`The plan has no instruments.${axis}.${word}`);
+  return plan;
+}
+
 /** One entry per measured visit with the photos taken around it, oldest first. */
 export function joinVisits(measurements, photos) {
   return [...measurements].sort((a, b) => a.at - b.at).map((visit) => ({ ...visit, photos: photos.filter((photo) => photo.person === visit.person && Math.abs(photo.ts - visit.at) <= WINDOW_MS) }));

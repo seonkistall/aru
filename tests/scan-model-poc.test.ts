@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FEATURE_NAMES, FEATURE_VERSION } from "@/lib/scan-model/features";
 import { isPilotParticipantId } from "@/lib/pilot";
-import { joinVisits, measuredAnswers, readMeasurements, readPhotos } from "../ml/scan-model/instruments.mjs";
+import { joinVisits, measuredAnswers, readMeasurements, readPhotos, readPlan } from "../ml/scan-model/instruments.mjs";
 import { PEOPLE_NEEDED } from "../ml/scan-model/labels.mjs";
 import { random } from "../ml/scan-model/random.mjs";
 import { agreement, assess, peopleNeeded, repeatability } from "../ml/scan-model/validity.mjs";
@@ -46,6 +46,15 @@ describe("the partner's file", () => {
     const photos = photosOf([photo("P101", at + HOUR), photo("P101", at + 3 * HOUR), photo("P102", at), photo("P101", at - HOUR, { retakeRecommended: true })]);
     const [visit] = joinVisits(readMeasurements(`${HEAD}\nP101,1,${TEN},1,2,3,no`), photos);
     expect(visit.photos.map((row: { ts: number; x: number[] | null }) => [row.ts - at, Boolean(row.x)])).toEqual([[-HOUR, false], [HOUR, true]]);
+  });
+});
+
+describe("the plan", () => {
+  it("stops without a pass mark, which would otherwise let anything through", () => {
+    const text = readFileSync("docs/poc/plan.example.json", "utf8");
+    const plan = readPlan(text);
+    expect(() => readPlan(JSON.stringify({ ...plan, passMarks: { ...plan.passMarks, people: undefined } }))).toThrow(/passMarks.people/);
+    expect(() => readPlan(JSON.stringify({ ...plan, instruments: {} }))).toThrow(/instruments.oil/);
   });
 });
 
