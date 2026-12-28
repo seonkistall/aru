@@ -6,15 +6,16 @@ import { availableParallelism } from "node:os";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import "./app-modules.mjs";
 import { scanFeatures } from "../../lib/scan-model/features.ts";
-import { anotherDay, changedSkin, glassesFor, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
+import { anotherDay, changedSkin, driftedSkin, glassesFor, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
 
 /**
- * @param {"taught" | "people" | "diaries"} job faces to learn from, people photographed five
- *   times, or people who scan once a week in the same place
+ * @param {"taught" | "people" | "diaries"} job faces to learn from, each on two days in one place,
+ *   people photographed five times, or people who scan once a week in the same place
  * @returns {Promise<object[]>} one row for each
  */
 export async function faces(job, from, count) {
-  const cores = Math.max(1, availableParallelism());
+  // SCAN_MODEL_CORES leaves some of the machine to whoever is using it.
+  const cores = Math.max(1, Number(process.env.SCAN_MODEL_CORES) || availableParallelism());
   const share = Math.ceil(count / cores);
   const parts = await Promise.all(
     Array.from({ length: cores }, (_, i) => [from + i * share, Math.min(from + count, from + (i + 1) * share)])
@@ -51,9 +52,11 @@ async function work({ job, from, to }) {
   if (job === "taught") {
     for (let i = from; i < to; i += 1) {
       const scene = randomScene(i, "taught");
-      const frame = renderScene(mesh, scene);
-      const x = short(scanFeatures(frame, frame.landmarks));
-      if (x) rows.push({ x, y: [scene.oil, scene.redness, scene.texture] });
+      const days = [scene, driftedSkin(anotherDay(scene, i), i)].map((day, shot) => {
+        const frame = renderScene(mesh, day, { shot: shot * 2 });
+        return { x: short(scanFeatures(frame, frame.landmarks)), y: [day.oil, day.redness, day.texture] };
+      });
+      if (days.every((day) => day.x)) rows.push(days);
     }
     return rows;
   }
@@ -92,7 +95,7 @@ async function work({ job, from, to }) {
       changed: [changedSkin(later, STEP), 3],
       elsewhere: [samePhone(home, samePerson(who, randomScene(person * 10 + 3, "unseen"))), 4],
     };
-    const row = { person, y: [who.oil, who.redness, who.texture], moved: [who.oil, who.redness, who.texture].map((v) => (v > 0.5 ? -STEP : STEP)) };
+    const row = { person, melanin: who.melanin, y: [who.oil, who.redness, who.texture], moved: [who.oil, who.redness, who.texture].map((v) => (v > 0.5 ? -STEP : STEP)) };
     for (const [name, [scene, shot]] of Object.entries(pictures)) {
       const frame = renderScene(mesh, scene, { shot });
       row[name] = { x: short(scanFeatures(frame, frame.landmarks)), formula: formula(frame) };

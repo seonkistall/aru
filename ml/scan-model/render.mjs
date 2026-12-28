@@ -203,6 +203,18 @@ export function changedSkin(scene, step) {
   return { ...scene, oil: move(scene.oil), redness: move(scene.redness), texture: move(scene.texture) };
 }
 
+/** The same picture with the skin as it may be another day: each axis on its own stays, or moves
+ *  either way. On its own, so no axis can be read off another. */
+export function driftedSkin(scene, seed) {
+  const { next, range } = random(seed * 97 + 13);
+  const move = (value) => {
+    if (next() < 0.34) return value;
+    const step = range(0.1, 0.5) * (next() < 0.5 ? -1 : 1);
+    return value + step < 0 || value + step > 1 ? value - step : value + step;
+  };
+  return { ...scene, oil: move(scene.oil), redness: move(scene.redness), texture: move(scene.texture) };
+}
+
 const TO_SRGB = Float32Array.from({ length: 4097 }, (_, i) => {
   const v = i / 4096;
   return v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
