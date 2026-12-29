@@ -45,9 +45,10 @@ const SESSION_KEY = DEVICE_DATA_KEY.pilotSession;
 // the store cannot be the thing that fills, and exportPilotNotes() is the way out before
 // it bites.
 const MAX_PILOT_NOTES = 500;
-// Exactly P001-P030. The old 0[0-9][1-9] left the tens digit unconstrained and
-// also matched P031-P099, inflating the pilot participant count on ops typos.
-const PARTICIPANT_RE = /^P(00[1-9]|0[12][0-9]|030)$/;
+// Our own pilot is exactly P001-P030, and a partner's study P101-P999. The old 0[0-9][1-9]
+// left the tens digit unconstrained and also matched P031-P099, inflating the pilot
+// participant count on ops typos.
+const PARTICIPANT_RE = /^P(00[1-9]|0[12][0-9]|030|(?!100)[1-9]\d{2})$/;
 
 function uid() {
   return typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);

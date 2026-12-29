@@ -1,0 +1,11 @@
+{
+  "study": "ARU 스캔 모델 POC (예시)",
+  "partner": "기관 이름",
+  "writtenOn": "YYYY-MM-DD",
+  "instruments": {
+    "oil": { "name": "Sebumeter", "unit": "µg/cm²", "site": "이마·코", "higherMeans": "유분이 많음" },
+    "redness": { "name": "Mexameter 홍반지수", "unit": "EI", "site": "양 볼 평균", "higherMeans": "더 붉음" },
+    "texture": { "name": "3D 피부 표면 분석기 Ra", "unit": "µm", "site": "양 볼 평균", "higherMeans": "더 거칢" }
+  },
+  "passMarks": { "people": 40, "repeat": 0.75, "agree": 0.3, "follow": 0.2 }
+}

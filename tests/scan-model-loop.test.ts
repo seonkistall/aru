@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FEATURE_NAMES, FEATURE_VERSION } from "@/lib/scan-model/features";
-import { answerErrors, changeErrors, compare, decide, spearman } from "../ml/scan-model/evaluate.mjs";
+import { answerErrors, byTone, changeErrors, compare, decide, spearman } from "../ml/scan-model/evaluate.mjs";
 import { PEOPLE_NEEDED, readLabels } from "../ml/scan-model/labels.mjs";
 import { random } from "../ml/scan-model/random.mjs";
-import { train } from "../ml/scan-model/train.mjs";
+import { chooseRecipe, FIRST_RECIPE, lessons, train } from "../ml/scan-model/train.mjs";
 import { runScanModel } from "@/lib/scan-model/model";
 
 /** The rules that decide whether a new model takes over (ml/scan-model/loop.mjs). */
@@ -55,13 +55,35 @@ describe("who wins", () => {
   const same = { gain: 0, low: -0.005, high: 0.005, better: false };
   const worse = { gain: -0.01, low: -0.015, high: -0.005, better: false };
   const errors = (oil: number, redness = 0.05) => ({ oil: { error: oil }, redness: { error: redness }, texture: { error: 0.09 } });
-  const round = (over: object) => ({ drawn: better, real: null, next: errors(0.12), now: errors(0.14), ...over });
+  const quiet = { oil: 0, redness: 0.02, texture: 0.05 };
+  const tones = { light: better, middle: same, dark: same };
+  const round = (over: object) => ({ drawn: better, alike: better, real: null, tones, bare: same, falseAlarm: quiet, next: errors(0.12), now: errors(0.14), ...over });
 
   it("real people outrank drawn ones, both ways", () => {
     expect(decide(round({ drawn: worse, real: better, next: errors(0.12, 0.08) }), []).kept).toBe(true);
     expect(decide(round({ real: worse }), []).kept).toBe(false);
     expect(decide(round({ real: same }), []).kept).toBe(true);
     expect(decide(round({ drawn: same }), []).kept).toBe(false);
+  });
+
+  it("not when today's recipe does as well on the same faces: that is a lucky draw of faces", () => {
+    expect(decide(round({ alike: same }), []).kept).toBe(false);
+    // The first model has no recipe before it.
+    expect(decide(round({ alike: null }), []).kept).toBe(true);
+    // Real people have the last word on it.
+    expect(decide(round({ alike: same, real: better }), []).kept).toBe(true);
+  });
+
+  it("not when one skin tone pays for it", () => {
+    expect(decide(round({ tones: { ...tones, dark: worse } }), []).why).toBe("worse for dark skin");
+    // Learning what hair or a beard looks like must not be paid for by faces without any.
+    expect(decide(round({ bare: worse }), []).why).toBe("worse on bare faces");
+  });
+
+  it("never when it tells people their skin changed and it did not, whoever it is better for", () => {
+    const loud = { ...quiet, redness: 0.06 };
+    expect(decide(round({ falseAlarm: loud }), []).kept).toBe(false);
+    expect(decide(round({ falseAlarm: loud, real: better }), []).kept).toBe(false);
   });
 
   it("a gain on one axis does not pay for a loss on another, nor a little of it every round", () => {
@@ -109,6 +131,17 @@ describe("what a challenger is scored on", () => {
   });
 });
 
+describe("skin tones", () => {
+  it("are each held against today's model on their own people", () => {
+    const people = [0.1, 0.5, 0.9].flatMap((melanin) => Array.from({ length: 30 }, () => ({ melanin })));
+    const now = people.map(() => 0.1);
+    const next = people.map(({ melanin }) => (melanin > 0.8 ? 0.12 : 0.08));
+    const tones = byTone(people, now, next, 1);
+    expect(Object.values(tones).map((row) => row.people)).toEqual([30, 30, 30]);
+    expect([tones.light.better, tones.middle.better, tones.dark.high < 0]).toEqual([true, true, true]);
+  });
+});
+
 describe("answers from real people", () => {
   const later = (first: { ts: number }, hours: number, row: object) => ({ ...row, ts: first.ts + hours * HOUR });
 
@@ -133,7 +166,12 @@ describe("answers from real people", () => {
       label("P008", { scanInputs: { version: FEATURE_VERSION, row: inputs().row.slice(1) } }),
     ]);
     expect(known).toBe(2);
-    expect(skipped).toEqual({ repeated: 0, noPerson: 1, afterReading: 2, noAnswer: 1, noPhoto: 3 });
+    expect(skipped).toEqual({ repeated: 0, noPerson: 1, partner: 0, afterReading: 2, noAnswer: 1, noPhoto: 3 });
+  });
+
+  it("never teach when they come from a partner's study, which asks for that permission separately", () => {
+    const { people: known, teach, check, skipped } = exported(Array.from({ length: 40 }, (_, i) => label(`P${101 + i}`)));
+    expect([known, teach.length, check.length, skipped.partner]).toEqual([0, 0, 0, 40]);
   });
 
   it("go with the visit's next photo when the first was too poor to read", () => {
@@ -190,6 +228,29 @@ describe("the trainer", () => {
   it("learns from rows that answer only some of the questions", () => {
     const partial = rows.map((row, i) => ({ ...row, y: i % 2 ? [row.y[0], null, row.y[2]] : row.y }));
     for (const value of agreement(train(partial))) expect(value).toBeGreaterThan(0.9);
+  });
+
+  it("learns the change and not the person, when told what changed between two days", () => {
+    // Input 0 moves with the skin. Input 1 also says who it is, which one picture cannot tell apart.
+    const pairs = Array.from({ length: 300 }, () => {
+      const [skin, step, who] = [dice.next(), dice.range(-0.4, 0.4), dice.normal()];
+      const day = (value: number) => ({ x: FEATURE_NAMES.map((_, i) => (i === 0 ? value + who * 0.3 + dice.normal() * 0.02 : i === 1 ? who * 0.7 + dice.normal() * 0.6 : dice.normal())), y: [value, value, value] });
+      return [day(skin), day(skin + step)];
+    });
+    const missed = (recipe: typeof FIRST_RECIPE) => {
+      const model = train(lessons(pairs, recipe), recipe);
+      return pairs.reduce((sum, [a, b]) => sum + Math.abs(runScanModel(model as never, b.x).value.oil - runScanModel(model as never, a.x).value.oil - (b.y[0] - a.y[0])), 0) / pairs.length;
+    };
+    expect(missed({ ...FIRST_RECIPE, changes: 16 })).toBeLessThan(missed(FIRST_RECIPE) / 2);
+    const { recipe, tried } = chooseRecipe(pairs);
+    expect(recipe.changes).toBeGreaterThan(0);
+    expect(Math.min(...tried.map((row: { error: number }) => row.error))).toBe(tried.find((row: { ridge: number; changes: number }) => row.ridge === recipe.ridge && row.changes === recipe.changes)!.error);
+  });
+
+  it("can be held to the inputs an earlier model read, for the control", () => {
+    const model = train(rows, { ...FIRST_RECIPE, inputs: 5 });
+    expect([model.mean.length, model.weights.oil.length]).toEqual([5, 5]);
+    expect(agreement(model)[0]).toBeGreaterThan(0.95);
   });
 
   it("listens to an answer as much as its weight says", () => {

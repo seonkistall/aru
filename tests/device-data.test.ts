@@ -31,6 +31,7 @@ const expected = [
   "aru_skin_log_v1",
   "aru_shelf_v1",
   "aru_friend_type_v1",
+  "aru_reloaded_v1",
   "aru_device_start_v1",
   "aru_tab_start_v1",
 ];

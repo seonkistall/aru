@@ -173,11 +173,12 @@ better than four half-finished ones.
 
    Then one round of ARU's own scan model improving itself. Change **one** thing that limits
    it: an input in `lib/scan-model/features.ts`, a kind of face, light or phone that
-   `ml/scan-model/render.mjs` cannot draw yet, or a label export the owner has handed over
-   (`--labels <export>`, and from then on every export so far in every round). Then run
+   `ml/scan-model/render.mjs` cannot draw yet, a way of teaching in `ml/scan-model/train.mjs`,
+   or a label export or measurement file the owner has handed over (`--labels <export>`,
+   `--measurements <csv>`, and from then on every one so far in every round). Then run
    `npm run scan-model:improve` once, on the final code. It
-   draws new faces, teaches a challenger and keeps it only if it beats today's model on
-   people neither has met. With nothing new to try, skip the round: more faces of the same
+   draws new faces, teaches a challenger and keeps it only if it beats today's model, and
+   today's way of teaching on the same new faces, on people neither has met. With nothing new to try, skip the round: more faces of the same
    kind were measured and change nothing. Commit `ml/scan-model/history.jsonl` every time and
    `lib/scan-model/weights.json` when it changed. Never repeat a round until it passes; that is
    how a lucky model gets in. What a round can and cannot show is in
@@ -190,7 +191,8 @@ better than four half-finished ones.
    that fails without the fix.
 7. **Land it.** `npm run smoke` green → commit → push a branch → open a PR →
    merge it → write a dated entry under "Recent cycles" and update the BACKLOG →
-   update `README.md` if anything a reader would care about changed.
+   update `README.md` and `README.ko.md` if anything a reader would care about changed, and
+   `docs/engineering-guide.md` if anything a developer would.
 8. **Rotate, so this file stays readable.** This is not optional housekeeping; it is
    what stops step 1 costing more every cycle. After writing the entry:
    - **"Recent cycles" holds three entries.** Move the fourth-oldest to the bottom of
@@ -258,10 +260,10 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   Take one, then run the round (step 4 of a cycle). Oil was done in round 2 (cycle 129). Left:
   make-up on one day reads as less redness to two in three; texture is found for 60% after eight
   weeks, and for 12% of people who always wear glasses; a full beard is not drawn (stubble is, on one face in five);
-  scores by skin tone are not reported; a round judges bare faces and any condition together, so
-  a model that is worse on bare faces can be kept; and teaching the same inputs on new faces wins
-  a round by luck now and then (8 to 66 of 200 simulated rounds), so a challenger should also
-  beat today's inputs taught on its own faces. `docs/scan-model.md`.
+  Round 3 (2026-12-29) added the control arm and the scores by skin tone, and
+  taught the change between two days. Since then a round also turns down a model that is worse on
+  faces with nothing on them (scan-3 is better than scan-2 there too, on 67 of 200 new people). A person can now take a make-up day out of the comparison
+  themselves. `docs/scan-model.md`.
 - [OWNER] **Ten people, two days.** Filed 2026-12-27 (cycle 129). Nobody has checked the
   comparison on a real face, and no existing photo collection can stand in for it
   (`docs/skin-dataset-survey.md`, last section). Each of ten people who agreed takes three
@@ -276,18 +278,24 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   In the same visit, see whether the camera opens at all: in a browser that never answers, or
   answers without a picture, the camera button does nothing (made with a fake camera; no source
   shows a real app doing it, and a time limit made things worse for someone slow to answer).
-- [AI] **A second open window writes the usage record again about 0.1 s after "delete
-  everything".** Filed 2026-12-27 (cycle 129). Only when both windows are visible at once.
+- [x] [AI] **A second open window writes the usage record again about 0.1 s after "delete
+  everything".** Filed 2026-12-27 (cycle 129), done 2026-12-29. That window still loads itself
+  again, and is counted only once someone presses something in it.
 - [AI] **Side light and a turned head pass the capture gate.** Filed 2026-12-27 (cycle 128).
   Nothing compares the two cheeks: 54 of 60 rendered photos passed, at every window angle.
   The scan copy no longer claims otherwise. A check needs a threshold, and the threshold
   needs a few real selfies by a window.
 - [OWNER] **The pores cut points need real faces.** Filed 2026-12-27 (cycle 128). Since each cheek
   is read alone, every rendered face reads 결 매끈.
-- [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
-  2026-12-27 (cycle 128). `lib/scan-model/features.ts` leaves it out; `lib/skin.ts` does not.
-- [AI] **The manifest's gate asks for age-band coverage and nothing records an age band.** Filed
-  2026-12-27 (cycle 128). No amount of pilot data can pass it as things stand.
+- [x] [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
+  2026-12-27 (cycle 128), done 2026-12-29. A fringe moved the published oil level for 48% of
+  drawn people and now moves it for 20%. Left: check `underHair` on real fringes, brows and
+  hairlines. One public-domain portrait came out right; that is all anyone has looked at.
+- [~] [AI+OWNER] **The manifest's gate asks for age-band coverage and nothing in the app records an
+  age band.** Filed 2026-12-27 (cycle 128). A partner's measurement file has the column and its
+  report the table since 2026-12-29 (`docs/poc/README.md`), under the partner's own consent form.
+  ARU's own pilot still cannot pass: asking there needs the `learning_crop` text to say so, which
+  belongs to the owner's answers in the next item.
 - [OWNER] **Three answers decide whether the scan model learns from people.** Filed 2026-12-27
   (cycle 128). Whether the `learning_crop` consent text should name the numbers read from the
   photo (a new `CONSENT_VERSION`); a pilot of 30 people who answer before seeing a reading

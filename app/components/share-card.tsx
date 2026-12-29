@@ -72,7 +72,7 @@ const SETTING: Record<Lang, { tracking: string | number; leading: number; pull: 
   en: { tracking: "-0.045em", leading: 1, pull: "-0.045em", gap: 8 },
   ja: { tracking: "-0.02em", leading: 1.12, pull: "-0.03em", gap: 13 },
   zh: { tracking: "-0.02em", leading: 1.12, pull: 0, gap: 13 },
-  ar: { tracking: 0, leading: 1.34, pull: 0, gap: 14 },
+  ar: { tracking: 0, leading: 1.34, pull: 0, gap: 18 },
 };
 
 /** Sets the name as large as its box allows. Measured, because each phone draws Japanese,

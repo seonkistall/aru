@@ -213,8 +213,39 @@ export function recordFunnelEvent(kind: FunnelEventKind, props?: FunnelProps): F
 const pageViewPath = { current: null as string | null };
 const pageViewedHere = new Set<FunnelEventKind>();
 
+// This page came up by itself, after another window deleted the device's data. Nobody opened
+// it, and recording a view would put a visitor id back on the device just cleared. Holds until
+// someone presses something, and not only on this path: /report without a result goes on to
+// /survey by itself.
+let openedByNobody = false;
+
+/** Loads the page again without the view that a visitor's own reload records. */
+export function reloadUnseen(): void {
+  try {
+    // Not `sessionSet`, which would date the device it finds empty.
+    sessionStorage.setItem(DEVICE_DATA_KEY.reloaded, "1");
+  } catch {
+    // Refused, and then no other window's deletion is heard of either.
+  }
+  window.location.reload();
+}
+
+function takeReloaded(): boolean {
+  try {
+    const reloaded = sessionStorage.getItem(DEVICE_DATA_KEY.reloaded) !== null;
+    if (reloaded) sessionStorage.removeItem(DEVICE_DATA_KEY.reloaded);
+    return reloaded;
+  } catch {
+    return false;
+  }
+}
+
 function enterPageViewPath(path: string) {
   if (pageViewPath.current !== path) {
+    if (pageViewPath.current === null && takeReloaded()) {
+      openedByNobody = true;
+      window.addEventListener("click", () => void (openedByNobody = false), { capture: true, once: true });
+    }
     pageViewPath.current = path;
     pageViewedHere.clear();
   }
@@ -244,7 +275,7 @@ export function recordPageView(kind: FunnelEventKind, props?: FunnelProps): Funn
     /* same defensive posture as recordFunnelEvent: analytics never breaks a render */
   }
   enterPageViewPath(path);
-  if (pageViewedHere.has(kind)) return null;
+  if (openedByNobody || pageViewedHere.has(kind)) return null;
   pageViewedHere.add(kind);
   return recordFunnelEvent(kind, props);
 }

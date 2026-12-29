@@ -97,7 +97,7 @@ type SkinModule = { analyzeSkin: typeof analyzeSkin };
 async function builds(): Promise<[SkinModule, SkinModule]> {
   if (!SKIN.includes(A_STAR_WRITE)) throw new Error("the a* write moved; this file perturbs nothing");
   mkdirSync(DIR, { recursive: true });
-  const relative = (text: string) => text.replace('from "./i18n/core"', 'from "../../lib/i18n/core"');
+  const relative = (text: string) => text.replaceAll('from "./', 'from "../../lib/');
   // A fresh copy of the shipped file too, so both sides go through V8's tiers alike
   // and neither is the statically imported module other suites have already driven.
   writeFileSync(`${DIR}/shipped.ts`, relative(SKIN));

@@ -112,7 +112,7 @@ overclaim, in a category defined by overclaiming.
 | 3 | Project description | Section 1 of this document |
 | 4 | Public YouTube demo under 3 minutes | Published: <https://youtu.be/oc-ccLo-yn0> (scripts: [EN](DEMO-SCRIPT.md) / [KO](DEMO-SCRIPT-KO.md)) |
 | 5 | Judgeable repository | Public: <https://github.com/seonkistall/aru-buildweek> — 25 branches, full history including every `codex/` session branch |
-| 6 | README and run instructions | [README.md](../../README.md) — install, run, env vars, tests. Runs with no keys and no sample data |
+| 6 | README and run instructions | [README.md](../../README.md) — what it is and how to run it; env vars and tests in the [engineering guide](../engineering-guide.md). Runs with no keys and no sample data |
 | 7 | Codex usage and key decisions | [BUILDLOG.md](../../BUILDLOG.md), including an explicit tooling disclosure |
 | 8 | `/feedback` session ID | Submitted with the Devpost entry |
 | 9 | Developer Tool extras | Not applicable (Apps track) |

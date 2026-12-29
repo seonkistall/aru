@@ -8,6 +8,9 @@
  * Each person is on one side for good, chosen by their id: half teach, half check. So nobody
  * who teaches a model is ever used to judge one, in this run or any later one. An export holds
  * everything still on the device, so two exports overlap; an answer found twice counts once.
+ *
+ * People of a partner's study (P101 and up) are left out. They agreed to be measured; whether
+ * they also teach is written beside each measurement (instruments.mjs).
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,10 +23,13 @@ const LABELS = ["oil", "redness", "pores"];
  *  be read, so this is lower than the 30 that the published levels wait for
  *  (public/models/visible-attributes/manifest.json). */
 export const PEOPLE_NEEDED = 20;
+/** A number our own pilot does not give out (lib/pilot.ts). */
+const ofPartner = (participant) => /^P[1-9]/.test(participant);
 /** Photos within this long of a person's first are one visit. */
 const VISIT_MS = 12 * 60 * 60 * 1000;
 
-const checks = (participant) => createHash("sha256").update(`scan-model:${participant}`).digest()[0] % 2 === 0;
+/** Whether a person only ever judges models and never teaches one. */
+export const checks = (participant) => createHash("sha256").update(`scan-model:${participant}`).digest()[0] % 2 === 0;
 
 /** Rows made before an input was added are shorter and still count; the loop fills them in. */
 function readable({ meta }) {
@@ -33,7 +39,7 @@ function readable({ meta }) {
 
 export function readLabels(files) {
   const rows = files.flatMap((file) => readFileSync(file, "utf8").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line)));
-  const skipped = { repeated: 0, noPerson: 0, afterReading: 0, noAnswer: 0, noPhoto: 0 };
+  const skipped = { repeated: 0, noPerson: 0, partner: 0, afterReading: 0, noAnswer: 0, noPhoto: 0 };
   const visits = new Map();
   const seen = new Set();
   for (const row of rows.sort((a, b) => a.ts - b.ts)) {
@@ -41,6 +47,7 @@ export function readLabels(files) {
     const name = row.id ?? `${person} ${row.ts}`;
     if (seen.has(name)) skipped.repeated += 1;
     else if (!person) skipped.noPerson += 1;
+    else if (ofPartner(person)) skipped.partner += 1;
     else {
       const theirs = visits.get(person) ?? [];
       const latest = theirs.at(-1);

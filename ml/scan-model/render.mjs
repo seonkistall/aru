@@ -166,6 +166,9 @@ export function randomScene(seed, family) {
   };
 }
 
+/** Nothing on this person's face. A thing drawn on a face from now on has to be named here too. */
+export const isBare = ({ fringe, sides, stubble, glasses }) => !fringe && !sides && !stubble && !glasses;
+
 /** The same person's skin and head in another picture's light, framing and camera. */
 export function samePerson(person, light) {
   const { oil, redness, texture, melanin, shape, freckles, fringe, sides, hair, stubble, spots, seed } = person;
@@ -200,6 +203,18 @@ export function anotherDay(scene, seed) {
 /** The same person and picture with the skin moved by `step`, away from the nearer end. */
 export function changedSkin(scene, step) {
   const move = (value) => (value > 0.5 ? value - step : value + step);
+  return { ...scene, oil: move(scene.oil), redness: move(scene.redness), texture: move(scene.texture) };
+}
+
+/** The same picture with the skin as it may be another day: each axis on its own stays, or moves
+ *  either way. On its own, so no axis can be read off another. */
+export function driftedSkin(scene, seed) {
+  const { next, range } = random(seed * 97 + 13);
+  const move = (value) => {
+    if (next() < 0.34) return value;
+    const step = range(0.1, 0.5) * (next() < 0.5 ? -1 : 1);
+    return value + step < 0 || value + step > 1 ? value - step : value + step;
+  };
   return { ...scene, oil: move(scene.oil), redness: move(scene.redness), texture: move(scene.texture) };
 }
 

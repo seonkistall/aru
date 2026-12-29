@@ -439,7 +439,7 @@ export default function Scan() {
             </li>
             <li style={factRow}>
               <SunIcon />
-              <span>{t("창을 마주 보고, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
+              <span>{t("앞머리를 넘기고 창을 마주 보며, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
             </li>
             <li style={factRow}>
               <DeviceIcon />
@@ -496,7 +496,7 @@ export default function Scan() {
             <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
               <span className="tnum" style={{ display: "grid", placeItems: "center", width: 112, height: 112, borderRadius: 56, background: "rgb(20 23 26 / 0.74)", color: "var(--paper)", fontSize: 60, fontWeight: 700, lineHeight: 1 }}>{countdown}</span>
               <div style={frameNote}>
-                <p style={frameNoteText}>{t("좋아요. 잠시 그대로 있어주세요.")}</p>
+                <p style={frameNoteText}>{quality.message}</p>
               </div>
             </div>
           )}
@@ -602,7 +602,7 @@ export default function Scan() {
           {!askFirst && (
             <>
               <ResultCard reads={reads} leftOut={leftOut} />
-              {usual && !leftOut && <UsualCheck usual={usual} />}
+              {usual && !leftOut && <UsualCheck key={taken?.ts.at(-1)} usual={usual} times={taken?.ts} />}
               {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
               {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
                   only in lib/session-store.ts's in-memory Map, which a full page load empties

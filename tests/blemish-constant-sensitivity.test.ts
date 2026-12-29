@@ -54,7 +54,7 @@ function variant(name: string, constant: string | null, value: number | null): P
     source = source.replace(new RegExp(`\\n  ${constant}: [0-9.]+,`), `\n  ${constant}: ${value},`);
   }
   mkdirSync(DIR, { recursive: true });
-  writeFileSync(`${DIR}/${name}.ts`, source.replace('from "./i18n/core"', 'from "../../lib/i18n/core"'));
+  writeFileSync(`${DIR}/${name}.ts`, source.replaceAll('from "./', 'from "../../lib/'));
   // Variable specifier behind @vite-ignore for the reason the two other scratch-build
   // suites give: a literal would make `npx tsc --noEmit` resolve a module that only
   // exists while this file runs.

@@ -12,7 +12,7 @@ const root = resolve(import.meta.dirname, "..");
  */
 
 function markdownFiles(): string[] {
-  const found = ["README.md", "AGENTS.md", "CLAUDE.md", "AUTOPILOT.md"].filter((file) =>
+  const found = ["README.md", "README.ko.md", "AGENTS.md", "CLAUDE.md", "AUTOPILOT.md"].filter((file) =>
     existsSync(resolve(root, file)),
   );
   const walk = (dir: string) => {
