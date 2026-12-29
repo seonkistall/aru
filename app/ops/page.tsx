@@ -300,6 +300,10 @@ export default function OpsPage() {
               </div>
             ))}
           </div>
+          <p style={mutedText}>
+            The last bar counts only shop clicks from visits that also opened the report. Clicks under the photo are in the
+            figure above.
+          </p>
           <div style={{ marginTop: 12 }}>
             <Row label="Sessions" value={`${snapshot.funnel.sessions}`} />
             <Row label="Home viewed" value={`${snapshot.funnel.steps.home_viewed}`} />

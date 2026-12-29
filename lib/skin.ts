@@ -681,7 +681,9 @@ export function headlineFor(oil: Bucket, redness: Bucket, pores: Bucket) {
   if (oil.level >= 2 && pores.level >= 1) return "T존 유분과 피부결을 함께 볼게요";
   if (oil.level >= 2) return "T존 유분이 도드라져 보여요";
   if (pores.level >= 2) return "볼 쪽 피부결이 또렷하게 보여요";
-  return "피부 컨디션이 비교적 안정적이에요";
+  if (redness.level >= 1) return "볼 쪽에 옅은 붉은기가 보여요";
+  if (pores.level >= 1) return "볼 쪽 피부결이 조금 보여요";
+  return "이 사진에서는 도드라지는 곳이 없어요";
 }
 
 function narrativeParts(oil: Bucket, redness: Bucket, pores: Bucket) {

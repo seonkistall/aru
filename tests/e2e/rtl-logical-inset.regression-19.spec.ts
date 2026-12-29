@@ -249,7 +249,8 @@ for (const lang of ["ar", "en"] as const) {
   test(`the pre-camera intro puts each icon before its line and starts the line beside it ${where}`, async ({ browser }) => {
     const { context, page } = await open(browser, lang, "/scan");
     await expect(page.getByTestId("scan-start")).toBeVisible();
-    const rows = await page.locator("main ul > li").evaluateAll((items, ar) =>
+    // The last list. The one before it names the dabs on the drawn face, inside the card.
+    const rows = await page.locator("main ul").last().locator("> li").evaluateAll((items, ar) =>
       items.map((row) => {
         const width = document.documentElement.clientWidth;
         const [icon, text] = [...row.children] as HTMLElement[];
@@ -270,7 +271,7 @@ for (const lang of ["ar", "en"] as const) {
         };
       }), rtl);
 
-    expect(rows, "the intro should still list its three points").toHaveLength(3);
+    expect(rows, "the intro should still list its two points").toHaveLength(2);
     for (const row of rows) {
       expect(row.align, "the scan intro list aligned to the physical left").toBe("start");
       expect(row.iconIn, "an icon left the reading start of its line").toBe(20);

@@ -33,13 +33,15 @@ function consumerScreens(dir = resolve(root, "app")): string[] {
 }
 
 describe("mobile journey layout contract", () => {
-  it("offers the test before the page explains itself", () => {
+  it("offers the camera and the test before the page explains itself", () => {
     const home = source("app/page.tsx");
     const hero = home.indexOf("<Hero ");
     const firstSection = home.indexOf("<section style={section}>");
     expect(hero).toBeGreaterThan(-1);
     expect(firstSection).toBeGreaterThan(hero);
-    expect(home.slice(home.indexOf("function Hero("))).toContain('data-primary-action="quiz"');
+    const act = home.slice(home.indexOf("function Hero("));
+    expect(act).toContain('href="/scan" data-primary-action="scan"');
+    expect(act).toContain('href="/survey" data-testid="hero-quiz"');
   });
 
   it("marks one primary action per state of the landing page", () => {

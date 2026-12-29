@@ -47,9 +47,9 @@ const READS = {
   extras: [],
 } as unknown as SkinReads;
 
-function render() {
+function render(used = true) {
   runtime.index = 0;
-  return renderToStaticMarkup(ResultCard({ reads: READS }) as ReactElement);
+  return renderToStaticMarkup(ResultCard({ reads: READS, used }) as ReactElement);
 }
 
 afterEach(() => {
@@ -85,5 +85,9 @@ describe("the /scan reading", () => {
     expect(card).not.toMatch(/\d\s*%/);
     expect(card).not.toContain("신뢰도");
     expect(card).toContain("촬영 조건이 좋아서 추천에도 함께 반영할게요.");
+    // A good photo in which nothing stands out moves no pick.
+    const unused = render(false);
+    expect(unused).not.toContain("추천에도 함께 반영할게요");
+    expect(unused).toContain("사진에서 뚜렷하게 보이는 항목이 적어서 내 답변을 중심으로 살펴볼게요.");
   });
 });

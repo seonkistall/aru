@@ -148,9 +148,9 @@ for (const lang of LANGS) {
     await start(page, lang);
 
     await page.goto("/");
-    // On the first screen, before the button it is a reason to press.
+    // On the first screen, with the button it is a reason to press.
     await expect(sentence(page, promise.noPhoto)).toBeInViewport();
-    await expect(page.locator('[data-primary-action="quiz"]')).toBeInViewport();
+    await expect(page.getByTestId("hero-quiz")).toBeInViewport();
     await expect(sentence(page, promise.notADiagnosis)).toBeVisible();
 
     await page.goto(`/t/${lang}/dew`);
@@ -199,18 +199,20 @@ for (const lang of LANGS) {
   const text = (key: string, vars?: Record<string, string | number>) => say(lang, key, vars);
   const name = say(lang, MY_TYPE.name);
 
-  test(`${lang}: home asks the question, offers the test, then explains itself`, async ({ page }) => {
+  test(`${lang}: home asks the question, offers the camera and the test, then explains itself`, async ({ page }) => {
     await start(page, lang);
     await page.goto("/");
 
-    await expect(h1(page)).toHaveText(text("내 피부는 어떤 제형일까?"));
+    await expect(h1(page)).toHaveText(text("오늘 내 얼굴엔 뭘 바를까?"));
     const primary = page.locator("[data-primary-action]");
     await expect(primary).toHaveCount(1);
-    await expect(primary).toHaveAccessibleName(text("내 제형 찾기"));
-    await expect(primary).toHaveAttribute("href", "/survey");
+    await expect(primary).toHaveAccessibleName(text("얼굴 찍고 제품 찾기"));
+    await expect(primary).toHaveAttribute("href", "/scan");
+    await expect(page.getByRole("link", { name: text("사진 없이 질문 5개로 찾기"), exact: true })).toHaveAttribute("href", "/survey");
+    await expect(page.getByRole("link", { name: text("내 제형 찾기"), exact: true })).toHaveAttribute("href", "/survey");
     await expect(page.getByRole("main").getByRole("link", { name: text("카메라로 피부 보기"), exact: true }).first()).toHaveAttribute("href", "/scan");
     await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText([
-      text("여덟 가지 제형"),
+      text("내 피부는 어떤 제형일까?"),
       text("일주일에 한 번, 10초면 기록돼요"),
       text("카메라 촬영은 선택이에요"),
       text("추천 순위는 팔지 않아요"),

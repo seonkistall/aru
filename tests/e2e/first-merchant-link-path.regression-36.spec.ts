@@ -178,7 +178,7 @@ for (const lang of LANGS) {
     await ready(page, lang);
     screens.push("/");
     // `/scan` is the other entry and it is longer, so this one is the floor.
-    await press("/ → /survey", page.locator('[data-primary-action="quiz"]'));
+    await press("/ → /survey", page.getByTestId("hero-quiz"));
     await page.waitForURL("**/survey");
 
     // The least each question accepts, as many times as there are questions: an answer where

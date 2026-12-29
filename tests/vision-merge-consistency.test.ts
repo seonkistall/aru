@@ -54,7 +54,7 @@ describe("mergeVisionAnalysis keeps the report agreeing with itself", () => {
     expect(next.redness.level).toBe(2);
     expect(next.headline).toBe(headlineFor(next.oil, next.redness, next.pores));
     // The specific contradiction that shipped.
-    expect(next.headline).not.toBe("피부 컨디션이 비교적 안정적이에요");
+    expect(next.headline).not.toBe(headlineFor(calmBase().oil, calmBase().redness, calmBase().pores));
   });
 
   it("rewrites the narrative, so ko and en do not describe different faces", () => {

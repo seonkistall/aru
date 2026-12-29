@@ -7,8 +7,10 @@ import { ReturnPanel } from "./components/return-panel";
 import { MoodFromLink } from "./components/mood-from-link";
 import { useFunnelPageView } from "./use-funnel-page-view";
 import { useOnReturn } from "./use-on-return";
+import { DrawnFace } from "./components/drawn-face";
 import { TextureImage, texBg } from "./components/texture-image";
 import { ArrowIcon } from "./components/brand";
+import { SPOT, type Spot } from "@/lib/face-map";
 import { TEXTURE_KEYS, type TextureKey } from "@/lib/texture-type";
 import { TEXTURE_COPY } from "@/lib/texture-copy";
 import { loadLastResult, type LastResult } from "@/lib/last-result";
@@ -17,7 +19,7 @@ import { getLang, t } from "@/lib/i18n/core";
 
 export default function Home() {
   useFunnelPageView("home_viewed");
-  const [shown, setShown] = useState<TextureKey>("dew");
+  const [shown, setShown] = useState<Spot>("redness");
   const [last, setLast] = useState<LastResult | null>(null);
 
   useEffect(() => {
@@ -36,7 +38,7 @@ export default function Home() {
         <MoodFromLink />
 
         <section style={section}>
-          <h2 className="d2">{t("여덟 가지 제형")}</h2>
+          <h2 className="d2">{t("내 피부는 어떤 제형일까?")}</h2>
           <p className="body" style={{ marginTop: 10 }}>{t("윤기, 당김, 반응. 세 가지를 조합해서 이름을 붙였어요. 더 좋은 타입은 없어요.")}</p>
           <ul className="type-grid" style={{ marginInline: "calc(var(--gutter) * -1)" }}>
             {TEXTURE_KEYS.map((key) => (
@@ -48,6 +50,7 @@ export default function Home() {
               </li>
             ))}
           </ul>
+          <Link href="/survey" className="btn btn-ink" style={{ marginTop: 18 }}>{t("내 제형 찾기")} <ArrowIcon size={20} /></Link>
         </section>
 
         <section style={section}>
@@ -90,37 +93,35 @@ export default function Home() {
 }
 
 const section: React.CSSProperties = { padding: "56px 0 0" };
+const underButtons: React.CSSProperties = { margin: 0, fontSize: 13.5, lineHeight: 1.5, textAlign: "center", color: "var(--ink)" };
 
-/** One full block of colour with the texture running off it. Tapping a swatch changes the
- *  block; nothing moves on its own. */
-function Hero({ shown, onShow }: { shown: TextureKey; onShow: (key: TextureKey) => void }) {
+/** A face with a dab on each place the camera reads. Tapping one says what is read there and
+ *  what it changes; nothing moves on its own. */
+function Hero({ shown, onShow }: { shown: Spot; onShow: (spot: Spot) => void }) {
+  const { place, label, first, texture } = SPOT[shown];
+  const block = { background: texBg(texture), "--block": texBg(texture), transition: "background-color .35s ease", overflow: "hidden" } as React.CSSProperties;
   return (
-    <section className="under-header" style={{ background: texBg(shown), transition: "background-color .35s ease", overflow: "hidden" }}>
+    <section className="under-header" style={block}>
       <div className="hero-grid">
         <div className="hero-copy">
-          <h1 className="d1">{t("내 피부는 어떤 제형일까?")}</h1>
-          <p style={{ fontSize: 17, lineHeight: 1.55, marginTop: 14, color: "var(--ink)", maxWidth: 420 }}>{t("질문 5개면 알 수 있어요. 가입도, 사진도 필요 없어요.")}</p>
+          <h1 className="d1">{t("오늘 내 얼굴엔 뭘 바를까?")}</h1>
+          <p style={{ fontSize: 17, lineHeight: 1.5, marginTop: 12, color: "var(--ink)", maxWidth: 420 }}>{t("얼굴을 찍으면 이마와 볼을 따로 보고, 맞는 제품까지 골라 드려요.")}</p>
         </div>
-        <div className="hero-art">
-          <TextureImage key={shown} k={shown} eager style={{ animation: "aru-press .5s cubic-bezier(.2,.7,.2,1)" }} />
+        <div className="hero-art" role="group" aria-label={t("카메라가 보는 곳")}>
+          <DrawnFace shown={shown} onPick={onShow} />
         </div>
         <div className="hero-act">
-          <p aria-live="polite" style={{ fontSize: 15, lineHeight: 1.45, color: "var(--ink)", minHeight: 44 }}>
-            <b>{t(TEXTURE_COPY[shown].name)}</b>
+          <p aria-live="polite" className="hero-note">
+            <b>{t(place)} · {t(label)}</b>
             <br />
-            {t(TEXTURE_COPY[shown].line)}
+            {t(first)}
           </p>
-          <div role="group" aria-label={t("제형 미리 보기")} className="swatches">
-            {TEXTURE_KEYS.map((key) => (
-              <button key={key} type="button" aria-pressed={key === shown} aria-label={t(TEXTURE_COPY[key].name)} onClick={() => onShow(key)} style={{ background: texBg(key) }}>
-                <TextureImage k={key} small eager={key === "dew"} />
-              </button>
-            ))}
-          </div>
-          <Link href="/survey" data-primary-action="quiz" className="btn btn-ink">
-            {t("내 제형 찾기")} <ArrowIcon size={20} />
+          <Link href="/scan" data-primary-action="scan" className="btn btn-ink">
+            {t("얼굴 찍고 제품 찾기")} <ArrowIcon size={20} />
           </Link>
-          <Link href="/scan" className="link" style={{ justifyContent: "center", width: "100%" }}>{t("카메라로 피부 보기")}</Link>
+          <Link href="/survey" data-testid="hero-quiz" className="btn btn-paper" style={{ marginTop: 8 }}>{t("사진 없이 질문 5개로 찾기")}</Link>
+          <p style={{ ...underButtons, marginTop: 10 }}>{t("질문 5개면 알 수 있어요. 가입도, 사진도 필요 없어요.")}</p>
+          <p style={underButtons}>{t("사진은 기기에서 확인하고, 동의 없이 저장하지 않아요.")}</p>
         </div>
       </div>
     </section>

@@ -48,7 +48,7 @@ test("the needles tell the four dictionaries apart", () => {
 });
 
 /** The landing page's heading, as its message id. */
-const HEADING = "내 피부는 어떤 제형일까?";
+const HEADING = "오늘 내 얼굴엔 뭘 바를까?";
 
 test("a first visit downloads the English dictionary and no other", async ({ page }) => {
   const seen = await fetchedDictionaries(page, null);

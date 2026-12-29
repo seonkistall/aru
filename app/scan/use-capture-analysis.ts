@@ -34,6 +34,7 @@ import {
   type GuideState,
 } from "./capture-analysis";
 import { resolveCaptureConsent } from "./consent-authorization";
+import { faceShot, type FaceShot } from "./face-shot";
 import { CAPTURE_PROFILES, type CaptureMode, type Landmark, type Quality } from "./types";
 import type { VideoFaceLandmarker } from "./use-landmarker";
 
@@ -69,6 +70,7 @@ type UseCaptureAnalysisOptions = {
   setReads: Dispatch<SetStateAction<SkinReads | null>>;
   setUsual: Dispatch<SetStateAction<Comparison | null>>;
   setTaken: Dispatch<SetStateAction<Taken | null>>;
+  setFace: Dispatch<SetStateAction<FaceShot | null>>;
 };
 
 /** Keeps this photo's numbers on the device and holds them against the ones before. Null
@@ -104,6 +106,7 @@ export function useCaptureAnalysis({
   setReads,
   setUsual,
   setTaken,
+  setFace,
 }: UseCaptureAnalysisOptions) {
   const captureLockRef = useRef(false);
   const takenRef = useRef<Taken | null>(null);
@@ -254,6 +257,9 @@ export function useCaptureAnalysis({
         setPhase("noface");
         return;
       }
+      // The burst drew two more frames over the first, which is the one to show.
+      ctx.putImageData(imageData, 0, 0);
+      const face = faceShot(canvas, faces[0]);
       if (!(await advanceStep(2))) return;
       if (!(await advanceStep(3))) return;
 
@@ -346,6 +352,7 @@ export function useCaptureAnalysis({
       });
       setUsual(canCompare(final.signals) ? keepAndCompare(ownModel, inputs, ts) : null);
       setReads(final);
+      setFace(face);
       stopCamera();
       setPhase("result");
     } catch (error) {
@@ -378,6 +385,7 @@ export function useCaptureAnalysis({
     setReads,
     setUsual,
     setTaken,
+    setFace,
     stopCamera,
     videoRef,
   ]);

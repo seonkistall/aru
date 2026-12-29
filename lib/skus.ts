@@ -48,6 +48,7 @@ export type Sku = {
   price: number;
   volume?: string;
   forTypes: SkinType[];
+  /** What it is mainly for comes first (`pickForConcern` goes by the order). */
   concerns: Concern[];
   ingredientKeys: string[];
   keyIngredients: string[]; // derived display names (kept for existing readers)

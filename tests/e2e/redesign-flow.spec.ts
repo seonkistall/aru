@@ -132,6 +132,32 @@ test.describe("/report", () => {
     expect(shares).toBe(1);
   });
 
+  test("the products say what the photo had to do with them", async ({ page }) => {
+    await seed(page, { session: { gyeol_scan: { oil: 1, redness: 2, pores: 0, confidence: 0.8, retakeRecommended: false, source: "roi-calibrated", ts: Date.now() } } });
+    await page.goto("/report");
+    await openReportTab(page, 1);
+    const strip = page.getByTestId("photo-strip");
+    // Oil was only slight, and the picks do not go by that.
+    await expect(strip).toContainText("양볼 · 붉은기");
+    await expect(strip).not.toContainText("유분");
+    for (const card of await page.getByTestId("product-card").all()) {
+      const matched = (await card.innerText()).includes("카메라에서 본 붉은기");
+      await expect(card.getByTestId("seen-in-photo")).toHaveCount(matched ? 1 : 0);
+    }
+    await expect(page.getByTestId("seen-in-photo").first()).toBeVisible();
+  });
+
+  test("without a photo the products come first and the way to add one after them", async ({ page }) => {
+    await seed(page);
+    await page.goto("/report");
+    await openReportTab(page, 1);
+    await expect(page.getByTestId("seen-in-photo")).toHaveCount(0);
+    const strip = page.getByTestId("photo-strip");
+    await expect(strip.getByRole("link")).toHaveAttribute("href", "/scan");
+    const last = (await page.getByTestId("product-card").last().boundingBox())!;
+    expect((await strip.boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height);
+  });
+
   test("a product already started says so, and pressing it does not move the start", async ({ page }) => {
     await seed(page);
     await page.goto("/report");

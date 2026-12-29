@@ -64,7 +64,7 @@ import { expectQuizStep, openReportTab, quizAction } from "./support/quiz";
  * counted then; 466 characters, the same as a cold `/scan`). Its rows are the ones
  * `/report` renders in `CameraReading`, plus the full `retakeReasons` list where `/report`
  * shows the first three. Its heading is `reads.headline`, which since the redesign no
- * other screen shows, so the dictionaries are asked for the five `headlineFor` branches
+ * other screen shows, so the dictionaries are asked for the seven `headlineFor` branches
  * directly at the end of this file. `buildReportTrust`'s middle case (photo not used, no
  * retake asked) is not swept either: `retakeRecommendedFor` and `shouldApplyScan` share
  * their threshold, so no reading the product makes lands there. Also not swept: the LLM
@@ -174,7 +174,7 @@ function readsFor(oil: SkinLevel, redness: SkinLevel, pores: SkinLevel, i: numbe
 }
 // All nine SKIN_LABELS values, and one reading per headlineFor branch:
 //   (2,2,2) redness>=2 · (2,0,1) oil>=2 && pores>=1 · (2,0,0) oil>=2
-//   (0,0,2) pores>=2   · (0,0,0) and (1,1,1) the settled branch
+//   (0,0,2) pores>=2   · (1,1,1) redness 1 · (1,0,1) pores 1 · (0,0,0) nothing
 const READS: ReadsFixture[] = [
   readsFor(2, 2, 2, 0),
   readsFor(2, 0, 1, 1),
@@ -182,6 +182,7 @@ const READS: ReadsFixture[] = [
   readsFor(0, 0, 2, 0),
   readsFor(1, 1, 1, 1),
   readsFor(0, 0, 0, 2),
+  readsFor(1, 0, 1, 0),
 ];
 const scanFor = (reads: ReadsFixture) => ({
   oil: reads.oil.level,
@@ -758,7 +759,7 @@ for (const locale of LOCALES) {
 
 test("the headline of /scan's result card has a translation for every reading", () => {
   const headlines = new Set(READS.map((reads) => headlineFor(reads.oil, reads.redness, reads.pores)));
-  expect(headlines.size).toBe(5);
+  expect(headlines.size).toBe(7);
   for (const locale of LOCALES) {
     for (const headline of headlines) expect(tIn(locale, headline), `${locale}: ${headline}`).not.toMatch(HANGUL);
   }

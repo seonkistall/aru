@@ -16,10 +16,12 @@ import { shouldShowFeedback } from "@/lib/ml-collection";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet } from "@/lib/session-store";
-import { hasLastResult } from "@/lib/last-result";
+import { latestResult } from "@/lib/resume-last-result";
 import { inAppBrowser } from "@/lib/in-app";
-import { isSurvey } from "@/lib/recommend";
-import { ArrowIcon, CameraIcon, SunIcon } from "@/app/components/brand";
+import { isSurvey, type Survey } from "@/lib/recommend";
+import { SPOT, SPOTS, todaysPoint } from "@/lib/face-map";
+import { ArrowIcon, SunIcon } from "@/app/components/brand";
+import { Dab, DrawnFace } from "@/app/components/drawn-face";
 import type { LandmarkerWorker } from "./landmarker-client";
 import { useLandmarker } from "./use-landmarker";
 import { useQualityLoop } from "./use-quality-loop";
@@ -35,7 +37,9 @@ import {
   type CaptureMode,
 } from "./types";
 import { CameraGuide, GuideOval, QualityPanel, ScanModePicker } from "./guide";
+import type { FaceShot } from "./face-shot";
 import { ResultCard } from "./result-card";
+import { TodaysPoint } from "./todays-point";
 import { UsualCheck } from "./usual-check";
 import { SomeoneElse } from "./someone-else";
 import { Feedback } from "./feedback";
@@ -49,16 +53,17 @@ type Phase = "init" | "ready" | "analyzing" | "result" | "noface" | "denied" | "
 
 const CONSENT_STORAGE_ERROR = "동의 기록을 저장하지 못했어요. 브라우저 저장공간을 확인한 뒤 다시 시도해 주세요.";
 
-/** Whether /report has answers to show this photo with. The same order as loadInitialView
- *  there: this tab's survey, then the saved result. Without either it opens /survey. */
-function hasAnswers(): boolean {
+/** The answers /report will show this photo with, by its own rule (`resumeLastResult`): the
+ *  later of this tab's and the saved ones, which may name an ingredient to avoid that the
+ *  older ones do not. Without any, or with a broken survey in this tab, it opens /survey. */
+function answersNow(): Survey | null {
   const raw = sessionGet(DEVICE_DATA_KEY.survey);
-  if (!raw) return hasLastResult();
   try {
-    return isSurvey(JSON.parse(raw));
+    if (raw !== null && !isSurvey(JSON.parse(raw))) return null;
   } catch {
-    return false;
+    return null;
   }
+  return latestResult()?.survey ?? null;
 }
 
 /** Whether this person read an earlier result today, on this page or before a reload. The
@@ -103,7 +108,8 @@ export default function Scan() {
   // Staff mode: a reading has been on screen, so later answers are not blind (askFirst below).
   const [seenReading, setSeenReading] = useState(false);
   const [err, setErr] = useState("");
-  const [answered, setAnswered] = useState(false);
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [face, setFace] = useState<FaceShot | null>(null);
   const [consent, setConsent] = useState(false);
   const [datasetConsent, setDatasetConsent] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("balanced");
@@ -116,7 +122,7 @@ export default function Scan() {
     if (phase !== "analyzing") return;
     // Read while the photo is analysed, so the result opens with its buttons settled.
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
-    setAnswered(hasAnswers());
+    setSurvey(answersNow());
     // The options sit below the shutter, and auto capture can fire while they are on screen.
     window.scrollTo({ top: 0 });
   }, [phase]);
@@ -197,6 +203,7 @@ export default function Scan() {
     try {
       setErr("");
       setReads(null);
+      setFace(null);
       setCropDataUrl(null);
       setCaptureMeta(null);
       resetQualityLoop();
@@ -297,6 +304,7 @@ export default function Scan() {
     setReads,
     setUsual,
     setTaken,
+    setFace,
   });
 
   // "noface" holds the stream too: its 다시 시도 returns to "ready" on the same stream, and
@@ -424,6 +432,9 @@ export default function Scan() {
     }`;
   else if (phase === "unsupported") announcement = t("이 브라우저에서는 카메라를 사용할 수 없어요.");
 
+  // Never in staff mode: a study takes its photos without a product or a shop in between.
+  const point = reads ? todaysPoint({ oil: reads.oil.level, redness: reads.redness.level, pores: reads.pores.level, confidence: reads.confidence, retakeRecommended: reads.retakeRecommended }) : null;
+
   const controls = (
     <ScanControls
       aiConsent={consent}
@@ -444,11 +455,19 @@ export default function Scan() {
         <>
           <h1 className="d2">{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>
           <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 가이드에 맞추면 밝기와 얼굴 위치를 확인한 뒤 자동으로 촬영해요.")}</p>
-          <ul style={{ listStyle: "none", margin: "30px 0 0", padding: "0 0 32px", display: "grid", gap: 20 }}>
-            <li style={factRow}>
-              <CameraIcon />
-              <span>{t("이마와 양볼에서 유분, 붉은기, 결을 봐요.")}</span>
-            </li>
+          <div style={readsHere}>
+            {/* Smaller on a narrow phone, where the longest name needs the width. */}
+            <div style={{ height: "clamp(100px, 108vw - 245px, 176px)", flexShrink: 0, alignSelf: "flex-end" }}><DrawnFace /></div>
+            <ul style={{ listStyle: "none", margin: 0, padding: "0 0 14px", display: "grid", gap: 12 }}>
+              {SPOTS.map((spot) => (
+                <li key={spot} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 15.5, lineHeight: 1.35, color: "var(--ink)" }}>
+                  <Dab spot={spot} size={24} />
+                  <span><span style={{ display: "block", fontSize: 13 }}>{t(SPOT[spot].place)}</span><b>{t(SPOT[spot].label)}</b></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ul style={{ listStyle: "none", margin: "22px 0 0", padding: "0 0 28px", display: "grid", gap: 16 }}>
             <li style={factRow}>
               <SunIcon />
               <span>{t("앞머리를 넘기고 창을 마주 보며, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
@@ -615,18 +634,18 @@ export default function Scan() {
         <>
           {!askFirst && (
             <>
-              <ResultCard reads={reads} leftOut={leftOut} />
-              {usual && !leftOut && <UsualCheck key={taken?.ts.at(-1)} usual={usual} times={taken?.ts} />}
-              {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
+              {/* A study's phone goes from one person to the next, so it shows nobody's face. */}
+              <ResultCard reads={reads} used={point !== null} leftOut={leftOut} face={staffMode ? null : face} point={leftOut ? null : point}>
+              {point && !leftOut && !staffMode && <TodaysPoint point={point} reads={reads} survey={survey} />}
               {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
                   only in lib/session-store.ts's in-memory Map, which a full page load empties
                   before the next screen can read it. A new reading already reset the report to
                   its first step (use-capture-analysis.ts). */}
               <div className="stack" style={{ marginTop: 20, gap: 8 }}>
                 {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
-                {answered ? (
+                {survey ? (
                   <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
-                    {reads.retakeRecommended || leftOut ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
+                    {!point || leftOut ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
                   </Link>
                 ) : (
                   <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
@@ -635,6 +654,9 @@ export default function Scan() {
                 )}
                 {!reads.retakeRecommended && <button type="button" className="btn btn-line" onClick={reset}>{t("다시 찍기")}</button>}
               </div>
+              {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
+              </ResultCard>
+              {usual && !leftOut && <UsualCheck key={taken?.ts.at(-1)} usual={usual} times={taken?.ts} />}
               <p className="small" style={{ marginTop: 16 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
               {staffMode && getCurrentPilotSession() && (
                 <details style={{ marginTop: 12, fontSize: 14, color: "var(--text-muted)" }}>
@@ -661,6 +683,8 @@ tzoneL / cheekL = ${reads.raw.tzoneL.toFixed(0)} / ${reads.raw.cheekL.toFixed(0)
   );
 }
 
+/** The face and what is read on it, on the colour of the first reading. */
+const readsHere = { display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 20, paddingTop: 14, paddingInline: "4px 14px", borderRadius: 16, overflow: "hidden", background: "var(--tex-cream)", "--block": "var(--tex-cream)" } as CSSProperties;
 const factRow: CSSProperties = { display: "flex", gap: 14, fontSize: 16, lineHeight: 1.5, color: "var(--ink)", textWrap: "pretty" };
 /** The way back to the camera, under the sentence that says what stopped it. */
 const recover: CSSProperties = { marginTop: 28 };

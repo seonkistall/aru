@@ -1,12 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CheckIcon } from "@/app/components/brand";
 import { getLang, t } from "@/lib/i18n/core";
+import type { Spot } from "@/lib/face-map";
 import { localizedNarrative, type SkinReads } from "@/lib/skin";
+import { FacePhoto } from "./face-photo";
+import type { FaceShot } from "./face-shot";
 
 const LOCALES: Record<string, string> = { ko: "ko-KR", en: "en-US", ja: "ja-JP", zh: "zh-CN", ar: "ar" };
 
-/** What the photo showed, right after it was read. The headline is the screen's h1. */
-export function ResultCard({ reads, leftOut = false }: { reads: SkinReads; leftOut?: boolean }) {
+/** What the photo showed, right after it was read. The headline is the screen's h1. What to do
+ *  with it (`children`) comes before the readings one by one. `used` is whether anything in the
+ *  photo will move the picks. */
+export function ResultCard({ reads, used, leftOut = false, face = null, point = null, children }: { reads: SkinReads; used: boolean; leftOut?: boolean; face?: FaceShot | null; point?: Spot | null; children?: ReactNode }) {
   // The moment this reading was shown, held for the card's life: read in the render body it
   // moved with every re-render of /scan, so one after midnight re-dated the reading. A new
   // scan unmounts this card (the result phase ends), so each reading gets its own.
@@ -24,11 +29,21 @@ export function ResultCard({ reads, leftOut = false }: { reads: SkinReads; leftO
 
   return (
     <div style={{ animation: "aru-rise .4s ease both" }}>
+      {face && <FacePhoto face={face} reads={reads} point={point} />}
       <p className="small tnum" style={{ marginBottom: 6 }}>{dateLine} · {timeLine}</p>
       <h1 className="d2" style={{ whiteSpace: "pre-line" }}>{t(reads.headline)}</h1>
       <p className="body" style={{ marginTop: 10 }}>{localizedNarrative(reads)}</p>
+      {reads.retakeRecommended && !leftOut && <p className="small" style={{ marginTop: 12 }}>{t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")}</p>}
+      {reads.retakeReasons.length > 0 && (
+        <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0, fontSize: 14.5, lineHeight: 1.55, color: "var(--alert)" }}>
+          {reads.retakeReasons.map((reason) => (
+            <li key={reason}>{t(reason)}</li>
+          ))}
+        </ul>
+      )}
+      {children}
 
-      <dl style={{ margin: "18px 0 0", borderTop: "1px solid var(--line)" }}>
+      <dl style={{ margin: "32px 0 0", borderTop: "1px solid var(--line)" }}>
         {rows.map((row) => (
           <div key={row.label} style={{ display: "grid", gridTemplateColumns: "1fr auto", columnGap: 10, padding: "11px 0", borderBottom: "1px solid var(--line)" }}>
             <dt style={{ fontSize: 15, lineHeight: 1.5, color: "var(--ink)" }}>{t(row.label)}</dt>
@@ -42,18 +57,7 @@ export function ResultCard({ reads, leftOut = false }: { reads: SkinReads; leftO
       </dl>
       {/* No figure for how sure this is: `reads.confidence` is how far the three readings sit from
           their own cut points, and nobody has measured how often they are right. */}
-      {!leftOut && <p className="small" style={{ marginTop: 12 }}>
-        {reads.retakeRecommended
-          ? t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")
-          : t("촬영 조건이 좋아서 추천에도 함께 반영할게요.")}
-      </p>}
-      {reads.retakeReasons.length > 0 && (
-        <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0, fontSize: 14.5, lineHeight: 1.55, color: "var(--alert)" }}>
-          {reads.retakeReasons.map((reason) => (
-            <li key={reason}>{t(reason)}</li>
-          ))}
-        </ul>
-      )}
+      {!leftOut && !reads.retakeRecommended && <p className="small" style={{ marginTop: 12 }}>{used ? t("촬영 조건이 좋아서 추천에도 함께 반영할게요.") : t("사진에서 뚜렷하게 보이는 항목이 적어서 내 답변을 중심으로 살펴볼게요.")}</p>}
 
       <details style={{ marginTop: 4 }}>
         <summary style={{ minHeight: "var(--tap-min)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>
