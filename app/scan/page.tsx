@@ -47,6 +47,7 @@ import { ScanSweep, Scanning } from "./scanning";
 import { ScanControls } from "./scan-controls";
 import { DeviceIcon } from "./icons";
 import { InfoSheet } from "./info-sheet";
+import { QuestionsInstead, WithoutCamera } from "./without-camera";
 import { cameraFrame, debugStyle, frameNote, frameNoteText, liveColumn, videoStyle } from "./scan-styles";
 
 type Phase = "init" | "ready" | "analyzing" | "result" | "noface" | "denied" | "unsupported" | "interrupted";
@@ -571,6 +572,7 @@ export default function Scan() {
           <button type="button" data-testid="scan-capture" className="btn btn-ink" onClick={capture} disabled={phase === "analyzing" || !canCapture || guideState !== "ready"}>
             {t(scanCaptureButtonLabel({ phase, countdown, guideReady: guideState === "ready", canCapture, zonesReady }))}
           </button>
+          {guideState !== "failed" && !staffMode && <QuestionsInstead blocked={phase === "ready" && (!canCapture || err !== "")} />}
         </div>
       )}
 
@@ -600,8 +602,14 @@ export default function Scan() {
               </span>
             )}
           </p>
-          <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
-          {questionsLink}
+          {deniedReason === "permission" && inAppBrowser() && !staffMode ? (
+            <WithoutCamera onRetry={() => void startCamera()} />
+          ) : (
+            <>
+              <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
+              {questionsLink}
+            </>
+          )}
         </>
       )}
       {phase === "interrupted" && (
@@ -628,7 +636,7 @@ export default function Scan() {
         <>
           <h1 className="d2">{t("이 브라우저에서는 카메라를 사용할 수 없어요.")}</h1>
           <p className="body" style={{ marginTop: 10 }}>{openElsewhere}</p>
-          {!partnerStudy && <Link href="/survey" className="btn btn-ink" style={recover}>{t("카메라 없이 질문 5개로 시작하기")}</Link>}
+          {staffMode ? questionsLink : <WithoutCamera />}
         </>
       )}
 

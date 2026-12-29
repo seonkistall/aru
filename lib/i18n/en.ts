@@ -837,6 +837,8 @@ export const EN: Record<string, string> = {
   "한 번만 더 찍어 볼까요?": "Let's try that once more",
   "Safari나 Chrome에서 열면 촬영할 수 있어요.": "Open this page in Safari or Chrome to use the camera.",
   "Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.": "Open this page in Safari or Chrome to use the camera. You can also get your result from the questions alone.",
+  "이 페이지 주소 복사하기": "Copy this page's address",
+  "주소를 복사했어요. Safari나 Chrome의 주소창에 붙여 넣어 주세요.": "Address copied. Paste it into the address bar in Safari or Chrome.",
   "카메라를 켜는 중이에요": "Turning the camera on",
   "이 사진까지 반영한 결과 보기": "See my result with this photo",
   "질문 5개에 답하고 결과 보기": "Continue with 5 questions",
