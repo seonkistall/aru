@@ -53,6 +53,17 @@ describe("scan orchestration seams", () => {
     expect(page).toContain("face={staffMode ? null : face}");
   });
 
+  // The main button after a study's photo opened the consumer questions, and it stood above the
+  // question about that photo, whose answer a study cannot do without.
+  it("sends a study on to the next photo, after the question about this one", () => {
+    const page = readFileSync(resolve(root, "app/scan/page.tsx"), "utf8");
+    const result = page.slice(page.indexOf('{phase === "result" && reads && ('));
+    const next = result.indexOf("{staffMode && !askFirst && (");
+    expect(next).toBeGreaterThan(result.indexOf("<Feedback "));
+    expect(result.slice(next)).toMatch(/className="btn btn-ink" onClick=\{reset\}>\{t\("다시 찍기"\)\}[\s\S]*\{!partnerStudy && \(\s*<Link /);
+    expect(result).toMatch(/\{!staffMode && <div className="stack"[\s\S]*href="\/report"[\s\S]*href="\/survey"[\s\S]*<\/div>\}/);
+  });
+
   // Answers given in another tab since this one was opened may name an ingredient to avoid.
   // /report takes the later ones (tests/resume-last-result.test.ts), so the product under the
   // photo has to go by them too.

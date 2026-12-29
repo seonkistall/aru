@@ -10,8 +10,9 @@ const LOCALES: Record<string, string> = { ko: "ko-KR", en: "en-US", ja: "ja-JP",
 
 /** What the photo showed, right after it was read. The headline is the screen's h1. What to do
  *  with it (`children`) comes before the readings one by one. `used` is whether anything in the
- *  photo will move the picks. */
-export function ResultCard({ reads, used, leftOut = false, face = null, point = null, children }: { reads: SkinReads; used: boolean; leftOut?: boolean; face?: FaceShot | null; point?: Spot | null; children?: ReactNode }) {
+ *  photo will move the picks, and null when no picks follow: it is somebody else's, or a
+ *  partner's study. */
+export function ResultCard({ reads, used, face = null, point = null, children }: { reads: SkinReads; used: boolean | null; face?: FaceShot | null; point?: Spot | null; children?: ReactNode }) {
   // The moment this reading was shown, held for the card's life: read in the render body it
   // moved with every re-render of /scan, so one after midnight re-dated the reading. A new
   // scan unmounts this card (the result phase ends), so each reading gets its own.
@@ -33,7 +34,7 @@ export function ResultCard({ reads, used, leftOut = false, face = null, point = 
       <p className="small tnum" style={{ marginBottom: 6 }}>{dateLine} · {timeLine}</p>
       <h1 className="d2" style={{ whiteSpace: "pre-line" }}>{t(reads.headline)}</h1>
       <p className="body" style={{ marginTop: 10 }}>{localizedNarrative(reads)}</p>
-      {reads.retakeRecommended && !leftOut && <p className="small" style={{ marginTop: 12 }}>{t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")}</p>}
+      {reads.retakeRecommended && used !== null && <p className="small" style={{ marginTop: 12 }}>{t("촬영 조건이 부족해서 이번 사진은 추천에 쓰지 않을게요. 다시 찍으면 함께 볼 수 있어요.")}</p>}
       {reads.retakeReasons.length > 0 && (
         <ul style={{ listStyle: "none", margin: "12px 0 0", padding: 0, fontSize: 14.5, lineHeight: 1.55, color: "var(--alert)" }}>
           {reads.retakeReasons.map((reason) => (
@@ -57,7 +58,7 @@ export function ResultCard({ reads, used, leftOut = false, face = null, point = 
       </dl>
       {/* No figure for how sure this is: `reads.confidence` is how far the three readings sit from
           their own cut points, and nobody has measured how often they are right. */}
-      {!leftOut && !reads.retakeRecommended && <p className="small" style={{ marginTop: 12 }}>{used ? t("촬영 조건이 좋아서 추천에도 함께 반영할게요.") : t("사진에서 뚜렷하게 보이는 항목이 적어서 내 답변을 중심으로 살펴볼게요.")}</p>}
+      {used !== null && !reads.retakeRecommended && <p className="small" style={{ marginTop: 12 }}>{used ? t("촬영 조건이 좋아서 추천에도 함께 반영할게요.") : t("사진에서 뚜렷하게 보이는 항목이 적어서 내 답변을 중심으로 살펴볼게요.")}</p>}
 
       <details style={{ marginTop: 4 }}>
         <summary style={{ minHeight: "var(--tap-min)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, fontSize: 15, fontWeight: 600, color: "var(--ink)" }}>

@@ -835,6 +835,7 @@ export const EN: Record<string, string> = {
   "카메라 화면을 열지 못했어요": "The camera view didn't open",
   "주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.": "Allow the camera for this site from the address bar or your phone's settings, then try again.",
   "한 번만 더 찍어 볼까요?": "Let's try that once more",
+  "Safari나 Chrome에서 열면 촬영할 수 있어요.": "Open this page in Safari or Chrome to use the camera.",
   "Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.": "Open this page in Safari or Chrome to use the camera. You can also get your result from the questions alone.",
   "카메라를 켜는 중이에요": "Turning the camera on",
   "이 사진까지 반영한 결과 보기": "See my result with this photo",
