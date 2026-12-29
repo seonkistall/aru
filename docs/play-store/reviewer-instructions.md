@@ -20,7 +20,7 @@ This path is fully functional without granting camera permission, creating an ac
 
 ## Optional camera path
 
-1. From Home, select **Scan my face for products** (얼굴 찍고 제품 찾기).
+1. Tap the ARU logo at the top to go Home, then select the **Scan** (촬영) tab at the bottom. If Home has no tabs (a first launch, or after deleting the data), select **Scan my face for products** (얼굴 찍고 제품 찾기) instead.
 2. Read the pre-capture explanation, then select **Check my skin with the camera** (카메라로 살펴보기).
 3. Chrome requests camera access for `https://aru-beauty.vercel.app`; the Android wrapper itself declares no native camera permission.
 4. Use the front camera in portrait orientation. The preview is mirrored for the user. Hold the face inside the guide in soft, even light.

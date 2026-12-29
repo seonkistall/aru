@@ -185,8 +185,8 @@ straight back to the result when they were already answered`
 9. The result writes the three readings (oil, redness, pores/texture) on the photo
    where they were taken, and makes the strongest signal the picks use today's focus
    (`lib/face-map.ts`). `pickForConcern` chooses the product under it: with answers it
-   keeps to the skin type, the avoided ingredients and the price range, and when nothing
-   fits it shows none. The photo (`app/scan/face-shot.ts`) is held in page memory only.
+   keeps to the avoided ingredients and the price range and puts products for the skin
+   type first, and when nothing is left it shows none. The photo (`app/scan/face-shot.ts`) is held in page memory only.
 
 Camera denial, an unsupported browser, a model-loading failure or low light all
 land on the questions, and a result without a photo never invents scan evidence.

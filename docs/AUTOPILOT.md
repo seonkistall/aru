@@ -315,8 +315,8 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   and whether consumers are ever asked to send theirs, which needs its own consent text.
 - [OWNER] **One share and one saved image on a real iPhone, and one capture on a real
   phone camera.** Filed 2026-12-27 (cycle 126). Headless Chromium stands in for all three
-  here. The Japanese share link carries LINE's `openExternalBrowser=1`; its documentation
-  could not be opened from this container, so that is unverified too.
+  here. The Japanese share link carries LINE's `openExternalBrowser=1`, which LINE's own
+  documentation describes (seen in a search result on 2026-12-29); no phone has tried it.
 - [AI] **Three type and category pairs have no catalogue product of their own.** Filed
   2026-12-27 (cycle 126): oily skin with essence, sensitive skin with eye cream, normal
   skin with mask. The category is shown anyway and the reason under each says it is not made
