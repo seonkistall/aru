@@ -10,7 +10,7 @@ import { random } from "../ml/scan-model/random.mjs";
 import { agreement, assess, peopleNeeded, repeatability } from "../ml/scan-model/validity.mjs";
 
 /** What a partner is told about the model has to be right before anyone is measured. */
-const HEAD = "participant_id,visit,measured_at,oil,redness,texture,may_train";
+const HEAD = "participant_id,visit,measured_at,age_band,oil,redness,texture,may_train";
 const TEN = "2027-01-15T10:00:00+09:00";
 const HOUR = 60 * 60 * 1000;
 let folder = "";
@@ -34,9 +34,10 @@ describe("the partner's file", () => {
   });
 
   it("stops at a line that cannot be trusted, and says which", () => {
-    const line = (over: Record<string, string>) => `${HEAD}\n${Object.values({ id: "P101", visit: "1", at: TEN, oil: "1", redness: "2", texture: "3", train: "no", ...over }).join(",")}`;
+    const line = (over: Record<string, string>) => `${HEAD}\n${Object.values({ id: "P101", visit: "1", at: TEN, age: "30s", oil: "1", redness: "2", texture: "3", train: "no", ...over }).join(",")}`;
     expect(readMeasurements(line({ redness: "" }))[0].measured).toEqual([1, null, 3]);
-    for (const wrong of [{ id: "Kim" }, { at: "2027-01-15 10:00" }, { oil: "high" }, { train: "" }] as Record<string, string>[]) expect(() => readMeasurements(line(wrong)), JSON.stringify(wrong)).toThrow(/line 2/);
+    expect(readMeasurements(line({ age: "" }))[0].age).toBeNull();
+    for (const wrong of [{ id: "Kim" }, { at: "2027-01-15 10:00" }, { age: "34" }, { oil: "high" }, { train: "" }] as Record<string, string>[]) expect(() => readMeasurements(line(wrong)), JSON.stringify(wrong)).toThrow(/line 2/);
     expect(() => readMeasurements(`${line({})}\n${line({}).split("\n")[1]}`)).toThrow(/line 3/);
     expect(() => readMeasurements(HEAD.replace(",may_train", ""))).toThrow(/may_train/);
   });
@@ -44,7 +45,7 @@ describe("the partner's file", () => {
   it("stands beside the photos of the same person and visit only, each once", () => {
     const at = Date.parse(TEN);
     const photos = photosOf([photo("P101", at + HOUR), photo("P101", at + 3 * HOUR), photo("P102", at), photo("P101", at - HOUR, { retakeRecommended: true })]);
-    const [visit] = joinVisits(readMeasurements(`${HEAD}\nP101,1,${TEN},1,2,3,no`), photos);
+    const [visit] = joinVisits(readMeasurements(`${HEAD}\nP101,1,${TEN},,1,2,3,no`), photos);
     expect(visit.photos.map((row: { ts: number; x: number[] | null }) => [row.ts - at, Boolean(row.x)])).toEqual([[-HOUR, false], [HOUR, true]]);
   });
 });
@@ -62,7 +63,7 @@ describe("measurements as lessons", () => {
   const study = (people: number, train: string) => {
     const at = Date.parse(TEN);
     const ids = Array.from({ length: people }, (_, i) => `P${101 + i}`);
-    return joinVisits(readMeasurements([HEAD, ...ids.map((id, i) => `${id},1,${TEN},${i * 10},${i},5,${train}`)].join("\n")), photosOf(ids.map((id) => photo(id, at))));
+    return joinVisits(readMeasurements([HEAD, ...ids.map((id, i) => `${id},1,${TEN},,${i * 10},${i},5,${train}`)].join("\n")), photosOf(ids.map((id) => photo(id, at))));
   };
 
   it("never come from people whose agreement does not cover it, nor from too few", () => {
@@ -111,7 +112,7 @@ describe("the verdict", () => {
     return [0, 1].map((visit) => {
       const now = skin.map((v) => v + visit * (dice.next() - 0.5));
       const taken = () => ({ x: now.map((v) => v + dice.normal() * noise), formula: { index: [dice.next(), dice.next(), dice.next()] }, ita: 35 });
-      return { person: `P${101 + i}`, visit: String(visit), measured: now.map((v) => v * 50), photos: [taken(), taken()] };
+      return { person: `P${101 + i}`, visit: String(visit), age: i % 4 ? "30s" : "60plus", measured: now.map((v) => v * 50), photos: [taken(), taken()] };
     });
   }).flat();
   const read = (photo: { x: number[] | null }) => photo.x;
@@ -126,9 +127,11 @@ describe("the verdict", () => {
     expect(assess(visits(20, 0.05), read, formula, rules).axes.oil.verdict).toEqual({ repeat: "pass", agree: "too few", follow: "too few", beats: "too few" });
   });
 
-  it("does not call a skin tone with too few people evaluated", () => {
-    const { tone } = assess(visits(40, 0.05), read, formula, rules).axes.redness;
+  it("does not call a skin tone or an age with too few people evaluated", () => {
+    const { tone, age } = assess(visits(40, 0.05), read, formula, rules).axes.redness;
     expect(tone.intermediate.rho).toBeGreaterThan(0.8);
     expect(tone.brown_dark).toEqual({ people: 0, rho: null, range: null });
+    expect(age["30s"].rho).toBeGreaterThan(0.8);
+    expect(age["60plus"]).toEqual({ people: 10, rho: null, range: null });
   });
 });

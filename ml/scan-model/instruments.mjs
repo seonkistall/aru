@@ -9,10 +9,11 @@
 import { readFileSync } from "node:fs";
 import { FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
 import { MODEL_AXES } from "../../lib/scan-model/model.ts";
+import { AGE_BANDS } from "../../lib/tone-bands.ts";
 import { checks, PEOPLE_NEEDED } from "./labels.mjs";
 
 const WINDOW_MS = 2 * 60 * 60 * 1000;
-const COLUMNS = ["participant_id", "visit", "measured_at", ...MODEL_AXES, "may_train"];
+const COLUMNS = ["participant_id", "visit", "measured_at", "age_band", ...MODEL_AXES, "may_train"];
 
 /** Splits one CSV line. Quoted cells may hold commas and doubled quotes. */
 function cells(line) {
@@ -34,6 +35,7 @@ export function readMeasurements(text) {
     if (!/^P\d{3}$/.test(row.participant_id)) throw fail(`participant_id "${row.participant_id}" is not like P001`);
     // Without an offset the same text is another moment on another computer.
     if (!/T.*(Z|[+-]\d\d:\d\d)$/.test(row.measured_at) || Number.isNaN(Date.parse(row.measured_at))) throw fail(`measured_at "${row.measured_at}" is not like 2027-01-15T10:30:00+09:00`);
+    if (row.age_band && !AGE_BANDS.includes(row.age_band)) throw fail(`age_band "${row.age_band}" is not one of ${AGE_BANDS.join(", ")}, or empty`);
     if (!["yes", "no"].includes(row.may_train)) throw fail('may_train must be "yes" or "no"');
     const key = `${row.participant_id} ${row.visit}`;
     if (!row.visit || seen.has(key)) throw fail(`visit "${row.visit}" is empty or given twice for ${row.participant_id}`);
@@ -44,7 +46,7 @@ export function readMeasurements(text) {
       if (!Number.isFinite(value)) throw fail(`${axis} "${row[axis]}" is not a number`);
       return value;
     });
-    return { person: row.participant_id, visit: row.visit, at: Date.parse(row.measured_at), measured, mayTrain: row.may_train === "yes" };
+    return { person: row.participant_id, visit: row.visit, at: Date.parse(row.measured_at), age: row.age_band || null, measured, mayTrain: row.may_train === "yes" };
   });
 }
 

@@ -290,8 +290,11 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   2026-12-27 (cycle 128), done 2026-12-29. A fringe moved the published oil level for 48% of
   drawn people and now moves it for 20%. Left: check `underHair` on real fringes, brows and
   hairlines, which nobody has done.
-- [AI] **The manifest's gate asks for age-band coverage and nothing records an age band.** Filed
-  2026-12-27 (cycle 128). No amount of pilot data can pass it as things stand.
+- [~] [AI+OWNER] **The manifest's gate asks for age-band coverage and nothing in the app records an
+  age band.** Filed 2026-12-27 (cycle 128). A partner's measurement file has the column and its
+  report the table since 2026-12-29 (`docs/poc/README.md`), under the partner's own consent form.
+  ARU's own pilot still cannot pass: asking there needs the `learning_crop` text to say so, which
+  belongs to the owner's answers in the next item.
 - [OWNER] **Three answers decide whether the scan model learns from people.** Filed 2026-12-27
   (cycle 128). Whether the `learning_crop` consent text should name the numbers read from the
   photo (a new `CONSENT_VERSION`); a pilot of 30 people who answer before seeing a reading

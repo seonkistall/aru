@@ -159,7 +159,7 @@ sequenceDiagram
 ```
 
 The report answers four questions. Do two photos of the same face agree? Does the order match the instrument? Does the
-reading follow when the skin changes? Is it better than today's formula? Results are given per skin tone, and any band
+reading follow when the skin changes? Is it better than today's formula? Results are given per skin tone and age band, and any band
 with fewer than 20 people is reported as "not evaluated".
 
 What to prepare, the schedule of a day and the measurements template are in [docs/poc/README.md](docs/poc/README.md)

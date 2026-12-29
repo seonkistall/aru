@@ -7,14 +7,14 @@
  * does it do so better than the formula already on the screen (beats).
  */
 import { MODEL_AXES } from "../../lib/scan-model/model.ts";
-import { toneBandFromIta, TONE_BAND_LOWER_BOUNDS } from "../../lib/tone-bands.ts";
+import { AGE_BANDS, toneBandFromIta, TONE_BAND_LOWER_BOUNDS } from "../../lib/tone-bands.ts";
 import { spearman } from "./evaluate.mjs";
 import { random } from "./random.mjs";
 
 const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
 const round = (v, digits = 3) => Number(v.toFixed(digits));
 const DRAWS = 2000;
-/** Below this many people a tone band is reported as not evaluated, as everywhere in ml/. */
+/** Below this many people a band of skin tone or age is reported as not evaluated, as everywhere in ml/. */
 export const BAND_NEEDED = 20;
 
 /** The middle 95% of a statistic when the people are drawn again. Null under five people. */
@@ -82,11 +82,12 @@ export function assess(visits, read, formula, rules) {
     const agree = agreement(firsts(read), k + 1);
     const usual = agreement(firsts(formula), k + 1);
     const follow = agreement(steps(read), k + 11);
-    const tone = Object.fromEntries(TONE_BAND_LOWER_BOUNDS.map(([band]) => {
-      const inBand = (visit) => toneBandFromIta(visit.photos.find((photo) => photo.x)?.ita) === band;
-      const points = firsts(read, inBand);
+    const within = (names, bandOf) => Object.fromEntries(names.map((band) => {
+      const points = firsts(read, (visit) => bandOf(visit) === band);
       return [band, points.length < BAND_NEEDED ? { people: points.length, rho: null, range: null } : agreement(points, k + 21)];
     }));
+    const tone = within(TONE_BAND_LOWER_BOUNDS.map(([band]) => band), (visit) => toneBandFromIta(visit.photos.find((photo) => photo.x)?.ita));
+    const age = within(AGE_BANDS, (visit) => visit.age);
     // Both readers on the same people, drawn together, so the difference has a range of its own.
     const both = [...byPerson.values()].flatMap((own) => {
       const visit = own.find((one) => value(one, read) && value(one, formula));
@@ -96,7 +97,7 @@ export function assess(visits, read, formula, rules) {
     const beats = both.length < 5 ? null : { gain: round(lead(both)), range: interval(both, lead, k + 31) };
     const enough = (n) => n >= rules.people;
     const mark = (ready, passed) => (ready ? (passed ? "pass" : "fail") : "too few");
-    return [axis, { repeat, agree, formula: usual, follow, tone, beats, verdict: {
+    return [axis, { repeat, agree, formula: usual, follow, tone, age, beats, verdict: {
       repeat: mark(repeat && enough(repeat.visits), repeat?.icc >= rules.repeat),
       agree: mark(enough(agree.people), agree.range?.[0] > rules.agree),
       follow: mark(enough(follow.people), follow.range?.[0] > rules.follow),
