@@ -278,8 +278,9 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   In the same visit, see whether the camera opens at all: in a browser that never answers, or
   answers without a picture, the camera button does nothing (made with a fake camera; no source
   shows a real app doing it, and a time limit made things worse for someone slow to answer).
-- [AI] **A second open window writes the usage record again about 0.1 s after "delete
-  everything".** Filed 2026-12-27 (cycle 129). Only when both windows are visible at once.
+- [x] [AI] **A second open window writes the usage record again about 0.1 s after "delete
+  everything".** Filed 2026-12-27 (cycle 129), done 2026-12-29. That window still loads itself
+  again, and is counted only once someone presses something in it.
 - [AI] **Side light and a turned head pass the capture gate.** Filed 2026-12-27 (cycle 128).
   Nothing compares the two cheeks: 54 of 60 rendered photos passed, at every window angle.
   The scan copy no longer claims otherwise. A check needs a threshold, and the threshold
@@ -289,7 +290,7 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
 - [x] [AI] **Hair on the forehead still counts as skin in the published oil reading.** Filed
   2026-12-27 (cycle 128), done 2026-12-29. A fringe moved the published oil level for 48% of
   drawn people and now moves it for 20%. Left: check `underHair` on real fringes, brows and
-  hairlines, which nobody has done.
+  hairlines. One public-domain portrait came out right; that is all anyone has looked at.
 - [~] [AI+OWNER] **The manifest's gate asks for age-band coverage and nothing in the app records an
   age band.** Filed 2026-12-27 (cycle 128). A partner's measurement file has the column and its
   report the table since 2026-12-29 (`docs/poc/README.md`), under the partner's own consent form.

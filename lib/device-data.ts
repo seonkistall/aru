@@ -56,6 +56,9 @@ export const DEVICE_DATA_KEY = {
   // The texture type on the shared page this tab arrived from, so the result can say
   // which steps the two of them could share. One of eight keys; nothing about the friend.
   friendType: "aru_friend_type_v1",
+  // Set as a window loads itself again after a deletion in another one, and taken back by the
+  // page that comes up (lib/funnel.ts).
+  reloaded: "aru_reloaded_v1",
 } as const;
 
 /**
@@ -97,6 +100,7 @@ export const DEVICE_DATA_KEYS = [
   { key: DEVICE_DATA_KEY.skinLog, area: "local", group: "activity" },
   { key: DEVICE_DATA_KEY.shelf, area: "local", group: "activity" },
   { key: DEVICE_DATA_KEY.friendType, area: "session", group: "survey" },
+  { key: DEVICE_DATA_KEY.reloaded, area: "session", group: "survey" },
   { key: DEVICE_DATA_KEY.deviceStart, area: "local", group: "survey" },
   { key: DEVICE_DATA_KEY.tabStart, area: "session", group: "survey" },
 ] as const satisfies readonly DeviceDataEntry[];

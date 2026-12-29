@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { clearTabData, DEVICE_DATA_KEY } from "@/lib/device-data";
+import { reloadUnseen } from "@/lib/funnel";
 import { hasLastResult } from "@/lib/last-result";
 import { t } from "@/lib/i18n/core";
 import { REPORT_START_EVENT } from "@/lib/page-nav";
@@ -24,13 +25,14 @@ const under = (path: string, list: string[]) => list.some((base) => path === bas
  * "Delete everything" in another tab. This one still holds the result, on screen and in its
  * session. What it stores goes at once, unless it was kept since the deletion; the screen
  * is loaded again when someone looks at it, because a page view recorded behind their back
- * would put a visitor id on the device they had just cleared.
+ * would put a visitor id on the device they had just cleared. A window already in view loads
+ * again at once, and that is not a view either.
  */
 let cleared = false;
-function startOver(): void {
+function startOver(reload: () => void): void {
   if (!tabIsCurrent()) clearTabData();
   cleared = true;
-  if (document.visibilityState === "visible") window.location.reload();
+  if (document.visibilityState === "visible") reload();
 }
 
 export function AppHeader() {
@@ -44,14 +46,14 @@ export function AppHeader() {
   useEffect(() => {
     if (internal) return;
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || (event.key === DEVICE_DATA_KEY.deviceStart && event.newValue === null)) startOver();
+      if (event.key === null || (event.key === DEVICE_DATA_KEY.deviceStart && event.newValue === null)) startOver(reloadUnseen);
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, [internal]);
   // A page the browser had put aside hears no storage event.
   useOnReturn(() => {
-    if (!internal && (cleared || pageIsStale())) startOver();
+    if (!internal && (cleared || pageIsStale())) startOver(() => window.location.reload());
   });
 
   if (internal) {
