@@ -15,7 +15,7 @@ import "./app-modules.mjs";
 import { MODEL_AXES } from "../../lib/scan-model/model.ts";
 import { AGE_BANDS } from "../../lib/tone-bands.ts";
 import { formulaReader, modelReader } from "./evaluate.mjs";
-import { joinVisits, readMeasurements, readPhotos, readPlan } from "./instruments.mjs";
+import { joinVisits, missing, readMeasurements, readPhotos, readPlan } from "./instruments.mjs";
 import { checks } from "./labels.mjs";
 import { random } from "./random.mjs";
 
@@ -62,7 +62,9 @@ if (!rehearsed && !(options.plan && options.measurements && options.labels.lengt
 const model = JSON.parse(readFileSync(new URL("../../lib/scan-model/weights.json", import.meta.url), "utf8"));
 const origin = readFileSync(new URL("./history.jsonl", import.meta.url), "utf8").trim().split("\n").map((line) => JSON.parse(line)).find((round) => `scan-${round.run}` === model.version);
 const learned = Boolean(origin?.labels.teach || origin?.measured?.teach);
-let visits = rehearsed ? await rehearsal(Number(options.rehearse)) : joinVisits(readMeasurements(readFileSync(options.measurements, "utf8")), readPhotos(options.labels));
+const photos = rehearsed ? [] : readPhotos(options.labels);
+let visits = rehearsed ? await rehearsal(Number(options.rehearse)) : joinVisits(readMeasurements(readFileSync(options.measurements, "utf8")), photos);
+const gaps = rehearsed ? [] : missing(visits, photos);
 // A model that learned from people is only ever judged on the half it never learned from.
 if (learned) visits = visits.filter((visit) => checks(visit.person));
 
@@ -83,6 +85,11 @@ const judged = (kind) => {
 const [tones, ages] = [judged("tone"), judged("age")];
 const bandTable = (kind, heads) => table(["항목", ...heads], axes.map(([name, axis]) => [name, ...Object.values(axis[kind]).map((band) => (band.rho === null ? `미평가 (${band.people}명)` : `${number(band.rho)}${range(band.range)}, ${band.people}명`))]));
 
+const lost = (why, name) => {
+  const count = visits.flatMap((visit) => visit.photos).filter((photo) => photo.why === why).length;
+  return count ? `, ${name} ${count}장` : "";
+};
+
 const report = [
   `# ${rehearsed ? "가상 리허설: " : ""}${plan.study} 검증 보고서`,
   "",
@@ -90,7 +97,7 @@ const report = [
   `- 판정: **${overall}**. 피부톤 ${tones[1]}개 구간 가운데 ${tones[0]}개, 연령대 ${ages[1]}개 구간 가운데 ${ages[0]}개를 평가했습니다${tones[0] < tones[1] || ages[0] < ages[1] ? " (나머지 구간에는 이 판정을 적용할 수 없습니다)" : ""}.`,
   `- 모델: ${model.version} (사진에서 읽은 숫자로 계산, 화장품용 참고 지표이며 진단이 아님)`,
   `- 계획서 지문: \`${createHash("sha256").update(planText).digest("hex").slice(0, 16)}\` (측정 전에 정한 기준이 바뀌지 않았는지 확인하는 값)`,
-  `- 참가자 ${result.people}명, 방문 ${result.visits}회, 사진 ${result.photos}장 가운데 읽을 수 있는 사진 ${result.usable}장${result.unmatched ? `, 사진이 없는 방문 ${result.unmatched}회` : ""}`,
+  `- 참가자 ${result.people}명, 방문 ${result.visits}회, 사진 ${result.photos}장 가운데 읽을 수 있는 사진 ${result.usable}장${lost("capture", "촬영 조건이 맞지 않은 사진")}${lost("consent", "저장에 동의하지 않은 사진")}${result.unmatched ? `, 사진이 없는 방문 ${result.unmatched}회` : ""}`,
   ...(learned ? ["- 이 모델은 사람의 답이나 측정값으로 배운 적이 있어, 배우는 데 쓰지 않은 절반의 사람으로만 판정했습니다."] : []),
   "",
   "## 판정",
@@ -124,3 +131,5 @@ const report = [
 
 if (options.out) writeFileSync(options.out, `${report}\n`);
 console.log(options.out ? `${overall}. ${options.out}` : report);
+// For whoever runs the study and not for the report, which carries no participant's number.
+if (gaps.length) console.error(["", `빠진 자료 ${gaps.length}건. 다시 잴 수 있으면 다시 재고, 시각이나 번호를 잘못 적었으면 고치세요.`, ...gaps.map((line) => `- ${line}`)].join("\n"));
