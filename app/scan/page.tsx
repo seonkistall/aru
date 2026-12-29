@@ -119,12 +119,13 @@ export default function Scan() {
   const [infoOpen, setInfoOpen] = useState(false);
   useEffect(() => {
     phaseRef.current = phase;
+    // The button that opens the camera can be a screen below the picture, and the options are
+    // below the shutter, where auto capture can fire while they are on screen.
+    if (phase === "ready" || phase === "analyzing") window.scrollTo({ top: 0 });
     if (phase !== "analyzing") return;
     // Read while the photo is analysed, so the result opens with its buttons settled.
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
     setSurvey(answersNow());
-    // The options sit below the shutter, and auto capture can fire while they are on screen.
-    window.scrollTo({ top: 0 });
   }, [phase]);
   const {
     delegate: landmarkerDelegate,
