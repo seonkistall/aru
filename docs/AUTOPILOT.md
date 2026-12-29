@@ -329,9 +329,10 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   right language until the script runs. `hreflang`, the title and the text are right. A
   second root layout would fix it and turn every step from a type page into the test into a
   full page load, so it was not done.
-- [AI] **Links for readers outside Korea search with the Korean product name.** Filed
-  2026-12-27 (cycle 126): `lib/commerce.ts` was left alone in the redesign. Check on real
-  results pages whether the English name finds the product more often before changing it.
+- [x] [AI] **Links for readers outside Korea search with the Korean product name.** Filed
+  2026-12-27 (cycle 126), done 2026-12-29. Counted for all 22 products: the first link was a shop
+  abroad for 2 by the Korean name and for 20 by the English one, which is now used
+  (`docs/redesign-2026-12.md`, section 10). Not counted on Google itself.
 - [OWNER] **Read five packs against `lib/skus.ts`: cl3, cr3, mk1, su2, ey1.** Filed
   2026-12-27 (cycle 127). Every name, size, price, ingredient and free-of claim in the
   catalogue comes from search results, because no pack, shop or brand page could be opened
@@ -1355,7 +1356,7 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   byte-for-byte (sha256 `19263733f86d7a5f1f4a741edde35f1f2c003e1cfe2b01d21962631330bab3b8`
   before and after). Not established: the `NEXT_PUBLIC_COMMERCE_AFFILIATE=on` half. Both
   specs were re-run on production with the flag set (**10 passed (37.5s)**, same geometry),
-  but `lib/commerce.ts:130` reads `process.env.NEXT_PUBLIC_COMMERCE_AFFILIATE` and
+  but `lib/commerce.ts:144` reads `process.env.NEXT_PUBLIC_COMMERCE_AFFILIATE` and
   `grep -rho '"on"===' .next/static/chunks/` shows it surviving into the client bundle as a
   runtime `process.env` lookup rather than an inlined literal, so whether the flag reached
   the browser under a production build was not shown and the affiliate claim still rests on
@@ -1793,7 +1794,7 @@ Owner-only, dated when first recorded.
 
 - 2026-10-01 — **Whether ARU's own `utm_*` parameters break affiliate attribution.**
   A failure one layer past the allowlist, and the allowlist fix does not cover it.
-  `addCommerceTracking()` (`lib/commerce.ts:111`) appends `utm_source`, `utm_medium`,
+  `addCommerceTracking()` (`lib/commerce.ts:125`) appends `utm_source`, `utm_medium`,
   `utm_campaign` and `utm_content` to whatever URL an override supplies — including a real
   tracking link. Two programmes are reported to refuse credit for an altered link: 올리브영's
   curator guide, as quoted by third parties, "발급된 상품 링크를 임의로 수정하면 정상 추적이

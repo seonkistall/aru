@@ -10,9 +10,10 @@ Every SKU exposes marketplace-ready links in this order:
 1. Olive Young
 2. Naver Shopping
 3. Coupang
-4. Global search
+4. Global search: web results for the English product name. Readers outside Korea see it first
 
-The app sends clicks through `/api/out?sku=...&merchant=...&placement=...`.
+The app sends clicks through `/api/out?sku=...&merchant=...&placement=...`, and adds `lang` to the
+web search in Japanese, Chinese and Arabic, whose readers search with their own word for buying.
 That route validates the target host, adds UTM tags, and redirects to the
 configured seller link. This keeps the UX stable while business development
 replaces search links with affiliate or partner deep links.
@@ -119,7 +120,7 @@ curator pages themselves are on `m.oliveyoung.co.kr`, which is not on the allowl
 
 `lib/commerce.ts` is untouched by this cycle and an allowlist change is the owner's. For
 each host, this is the exact edit to approve, inside `const ALLOWED_HOSTS = new Set([...])`
-at `lib/commerce.ts:24`:
+at `lib/commerce.ts:27`:
 
 | Host | Approve when | Exact line to add |
 |---|---|---|
@@ -136,7 +137,7 @@ extended to match, because `tests/commerce.test.ts` pins that list against `ALLO
 
 ### A second failure mode, which the allowlist does not cover
 
-`addCommerceTracking()` (`lib/commerce.ts:111`) appends four `utm_*` parameters to whatever
+`addCommerceTracking()` (`lib/commerce.ts:125`) appends four `utm_*` parameters to whatever
 URL the override supplies. Two programmes are reported to refuse credit for a modified
 link: 올리브영's guide, as quoted by third parties, says "발급된 상품 링크를 임의로 수정하면
 정상 추적이 불가능하므로 수정하지 말아야 합니다", and 네이버's that a copied product URL

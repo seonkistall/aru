@@ -2,7 +2,7 @@ import type { RecoResult, Survey } from "./recommend";
 import type { SkinReads } from "./skin";
 import type { Sku } from "./skus";
 import { commerceOutHref, type MerchantId } from "./commerce";
-import { t, type Lang } from "./i18n/core";
+import { getLang, t, type Lang } from "./i18n/core";
 
 export type CareLocale = Lang;
 export type CareIntentKind = "purchase" | "clinic" | "tourist";
@@ -23,7 +23,7 @@ export function productSearchLinks(sku: Sku, placement = "care"): CareLink[] {
     .sort((a, b) => a.priority - b.priority)
     .map((link) => ({
       label: link.label,
-      href: commerceOutHref(sku.id, link.merchant, placement),
+      href: commerceOutHref(sku.id, link.merchant, placement, getLang()),
       note: link.note,
       kind: "purchase",
       merchant: link.merchant,

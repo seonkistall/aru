@@ -244,6 +244,8 @@ for (const lang of LANGS) {
       const href = new URL((await shopLink.getAttribute("href"))!, "http://aru.test");
       expect(href.searchParams.get("merchant"), `${lang}: first shop on card ${i + 1}`).toBe(FIRST_SHOP[lang]);
       expect(href.searchParams.get("placement")).toBe("report_product");
+      // The web search is worded for these three; "buy" serves everyone else.
+      expect(href.searchParams.get("lang"), `${lang}: the language sent along`).toBe(["ja", "zh", "ar"].includes(lang) ? lang : null);
       const above = await shopLink.evaluate((el) => ({ tag: el.previousElementSibling?.tagName, text: el.previousElementSibling?.textContent }));
       expect(above.tag, `${lang}: the line above the shop link on card ${i + 1}`).toBe("P");
       expect(allowedSentences(lang), `${lang}: the sentence above the shop link on card ${i + 1}`).toContain(above.text);

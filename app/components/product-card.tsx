@@ -18,7 +18,7 @@ import { SPOT, SPOTS } from "@/lib/face-map";
 import { CheckIcon } from "./brand";
 import { Dab } from "./drawn-face";
 import { PackName } from "./pack-name";
-import { t } from "@/lib/i18n/core";
+import { getLang, t } from "@/lib/i18n/core";
 
 // MODULE scope, shared by every card on the screen: a `useRef` inside the component
 // is reset by `LanguageProvider`'s `key={active}` remount, and the keying by href
@@ -96,7 +96,7 @@ export function ProductCard({ pick, placement, first, compact }: { pick: Recomme
 
       <CommerceDisclosure merchant={shop.merchant} style={{ marginTop: 10 }} />
       <a
-        href={commerceOutHref(sku.id, shop.merchant, placement)}
+        href={commerceOutHref(sku.id, shop.merchant, placement, getLang())}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(event) => {

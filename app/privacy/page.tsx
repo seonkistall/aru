@@ -235,7 +235,7 @@ export default function PrivacyPage() {
         <h3 className="d3" style={topic}>{t("제품·상담 링크")}</h3>
         <p className="body" style={line}>{t("제품 판매처 링크를 누르면 판매처와 링크를 누른 화면이 이 기기에 기록돼요. ‘제품과 상담 정보 보기’로 여는 화면에서는 어떤 제품이나 상담처의 어떤 링크인지와 언어도 함께 기록돼요. 링크 클릭은 구매를 뜻하지 않으며, ARU는 결제나 주문 정보를 저장하지 않아요.")}</p>
         {/* app/api/out: the redirect adds utm_* with the placement and the SKU to the shop's address. */}
-        <p className="body" style={line}>{t("판매처로 넘어갈 때는 ARU 서버를 거쳐요. ARU에서 왔다는 표시, 제품 번호와 누른 화면이 주소에 함께 붙고, 제품 화면에서는 화면 언어도 붙어요.")}</p>
+        <p className="body" style={line}>{t("판매처로 넘어갈 때는 ARU 서버를 거쳐요. ARU에서 왔다는 표시, 제품 번호와 누른 화면이 주소에 함께 붙어요. 제품 화면에서는 화면 언어도 붙고, 일본어·중국어·아랍어 화면에서는 웹 검색 링크에도 붙어요.")}</p>
         {sending && <p className="body" style={line}>{t("판매처 링크라면 판매처와 누른 화면은 이용 기록으로도 보내고, 제품 화면에서는 언어도 함께 보내요.")}</p>}
         <p className="body" style={line}>{t("제품 사용 시작을 직접 기록하면 제품 ID, 이름과 시작 시각이 2주·4주 체크인을 위해 이 기기에 저장돼요.")}</p>
         <p className="body" style={line}>{t("현재 제품·상담 링크 기록은 {careTotal}개예요.", { careTotal })}</p>

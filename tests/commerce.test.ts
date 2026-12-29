@@ -1,13 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { GET } from "@/app/api/out/route";
 import {
   addCommerceTracking,
   auditCommerceOverrides,
   buildCommerceLinks,
+  commerceOutHref,
   commerceOverrideUrl,
   describeCommerceOverrideIssue,
   isAllowedCommerceUrl,
+  type MerchantId,
 } from "@/lib/commerce";
+import type { Lang } from "@/lib/i18n/core";
+import { EN } from "@/lib/i18n/en";
 import { SKUS } from "@/lib/skus";
 
 describe("isAllowedCommerceUrl (allowlist)", () => {
@@ -63,6 +68,31 @@ describe("buildCommerceLinks", () => {
     for (const link of links) {
       expect(isAllowedCommerceUrl(link.href), link.href).toBe(true);
     }
+  });
+});
+
+describe("where a press on a shop link ends up", () => {
+  const landing = (sku: string, merchant: MerchantId, lang: Lang) =>
+    new URL(GET(new Request(`https://aru.test${commerceOutHref(sku, merchant, "report_product", lang)}`)).headers.get("location")!).searchParams;
+
+  it("is a web search for the English name, with the reader's own word for buying", () => {
+    const buy: Record<Lang, string> = { ko: "buy", en: "buy", ja: "通販", zh: "购买", ar: "شراء" };
+    for (const sku of SKUS) {
+      for (const lang of Object.keys(buy) as Lang[]) {
+        expect(landing(sku.id, "global-search", lang).get("q"), `${sku.id} ${lang}`).toBe(`${EN[sku.brand]} ${EN[sku.name]} ${buy[lang]}`);
+      }
+    }
+  });
+
+  it("is the Korean name at a Korean shop, whatever the language", () => {
+    for (const sku of SKUS) expect(landing(sku.id, "oliveyoung", "ja").get("query"), sku.id).toBe(`${sku.brand} ${sku.name}`);
+  });
+
+  it("is the owner's own address where one is set, whatever the language", () => {
+    vi.stubEnv("COMMERCE_LINK_OVERRIDES_JSON", JSON.stringify({ tn1: { "global-search": "https://www.google.com/search?q=partner" } }));
+    const ends = (["ko", "ja"] as const).map((lang) => landing("tn1", "global-search", lang).get("q"));
+    vi.unstubAllEnvs();
+    expect(ends).toEqual(["partner", "partner"]);
   });
 });
 
