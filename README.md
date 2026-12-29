@@ -41,6 +41,7 @@ flowchart LR
     P --> E
     P --> B["Five questions"]
     A -- "no photo" --> B
+    G -. "if none can be taken" .-> B
     L(["A link from a friend"]) --> B
     B --> C["Your texture<br/>one of eight"]
     C --> D["Matching products<br/>morning and evening routine"]
@@ -52,7 +53,9 @@ flowchart LR
     G -- "scan again another day" --> I["Compared with your usual"]
 ```
 
-Refusing the camera, or a camera that fails, never blocks the way through the questions. A poor photo is left out of the
+Refusing the camera, or a camera that fails, never blocks the way through the questions. When it is too dark, or the photo
+keeps failing, a way to the questions appears under the photo button after 15 seconds. When the browser inside KakaoTalk or
+Instagram blocks the camera, the address can be copied and opened in Safari or Chrome. A poor photo is left out of the
 recommendation, and the result says so.
 
 ### Today's focus
@@ -68,6 +71,18 @@ your photo and the mark on a product are the same, so you can see which part of 
 
 The strongest reading that the picks use is today's focus; oil that is only slight is not used. When nothing stands out,
 there is no focus and no product. The photo on the result screen is there only while that screen is open and is saved nowhere.
+
+### Where the shop button goes
+
+| Screen language | First button | Searches for |
+|---|---|---|
+| Korean | Olive Young, then Naver and Coupang | The Korean product name |
+| English | Web search | The English product name and "buy" |
+| Japanese, Chinese, Arabic | Web search | The English product name and that language's word for buying |
+
+Shops abroad sell under the English name, so this way the first link was a shop abroad for 20 of the 22 products. By the
+Korean name it was 2. These were counted on 2026-12-29 with a web search other than Google, and whether those shops deliver
+to a reader's country was not checked.
 
 ## Screens
 
@@ -180,7 +195,7 @@ reading follow when the skin changes? Is it better than today's formula? Results
 with fewer than 20 people is reported as "not evaluated".
 
 A partner's participants leave no photo behind, not even on the phone. Only the numbers read from it and a participant
-number go into the file.
+number go into the file. Their screens show no products and no button to the consumer questions.
 
 What to prepare, the schedule of a day and the measurements template are in [docs/poc/README.md](docs/poc/README.md)
 (Korean). No partner has run it yet.
@@ -204,7 +219,7 @@ result. Whatever is on the phone can be deleted on the [privacy screen](https://
 | Area | Status | What it needs next |
 |---|---|---|
 | Web service | Live in five languages | Measurement switched on, which waits for the blanks in its notice and a legal check |
-| Camera | Basic flow checked on one Android phone, before the December redesign | Real iPhones, and more kinds of light |
+| Camera | Basic flow checked on one Android phone, before the December redesign | Real iPhones, the browsers inside KakaoTalk and Instagram, and more kinds of light |
 | Own AI model | `scan-3` in use, checked on drawn faces only | Real people's photos and measurements |
 | Validation with partners | Procedure, templates and report tool ready | A first partner |
 | Email reminders | Code finished | A verified sending domain and a real delivery test |
