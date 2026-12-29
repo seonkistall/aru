@@ -25,6 +25,7 @@ export function TodaysPoint({ point, reads, survey }: { point: Spot; reads: Skin
           <p className="small" style={{ marginTop: 10 }}>
             {survey ? t("내 답변과 이 사진을 함께 보고 골랐어요.") : t("사진만 보고 고른 첫 후보예요. 질문에 답하면 피부 타입과 피하고 싶은 성분까지 보고 다시 골라요.")}
           </p>
+          <p className="tiny" style={{ marginTop: 6 }}>{t("제품 옆 이미지는 제형을 표현한 그림이에요. 실제 색과 포장은 판매처에서 확인해 주세요.")}</p>
         </div>
       )}
     </section>

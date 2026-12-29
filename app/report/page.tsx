@@ -409,7 +409,7 @@ export default function Report() {
             <p aria-hidden className="small" style={{ textAlign: "center", marginTop: shareNote ? 10 : 0 }}>{shareNote}</p>
 
             {reads ? (
-              <CameraReading reads={reads} scanApplied={result.scanApplied} />
+              <CameraReading reads={reads} scanApplied={todaysPoint(scan) !== null} />
             ) : (
               <section style={section}>
                 <h2 className="d3">{t("카메라로 한 번 더 볼 수 있어요")}</h2>
@@ -647,8 +647,14 @@ function CameraReading({ reads, scanApplied }: { reads: SkinReads; scanApplied: 
       {trust.reasons.map((reason) => (
         <p key={reason} style={{ margin: "6px 0 0", fontSize: 14, color: "var(--alert)" }}>{t(reason)}</p>
       ))}
-      <p className="small" style={{ marginTop: 12 }}>{t("참고용 분석이며 조명과 각도에 따라 달라질 수 있어요.")}</p>
-      <p className="small">{t("사진에서 보이는 특징을 보고 고른 화장품 추천이에요. 의료 진단이 아니에요.")}</p>
+      {scanApplied ? (
+        <>
+          <p className="small" style={{ marginTop: 12 }}>{t("참고용 분석이며 조명과 각도에 따라 달라질 수 있어요.")}</p>
+          <p className="small">{t("사진에서 보이는 특징을 보고 고른 화장품 추천이에요. 의료 진단이 아니에요.")}</p>
+        </>
+      ) : (
+        <p className="small" style={{ marginTop: 12 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
+      )}
     </section>
   );
 }

@@ -699,11 +699,12 @@ export function narrativeFor(oil: Bucket, redness: Bucket, pores: Bucket) {
   return `${parts[0]}, ${parts[1]}. ${parts[2]}.`;
 }
 
-/** The 전반 row. Derived from the same three buckets, so it moves with them. */
+/** The 전반 row. Derived from the same three buckets, so it moves with them. One strong
+ *  reading is enough: "대체로 안정" would sit under a point that says "붉은기 뚜렷". */
 export function overallFor(oil: Bucket, redness: Bucket, pores: Bucket, confidence: number): Bucket {
-  const concerns = [oil, redness, pores].filter((b) => b.level > 0).length;
+  const readings = [oil, redness, pores];
   if (confidence < 0.58) return { value: "재촬영 권장", level: 1, calm: false, confidence };
-  if (concerns >= 2) return { value: "균형 관리 필요", level: 2, calm: false, confidence };
+  if (readings.some((b) => b.level >= 2) || readings.filter((b) => b.level > 0).length >= 2) return { value: "균형 관리 필요", level: 2, calm: false, confidence };
   return { value: "대체로 안정", level: 0, calm: true, confidence };
 }
 

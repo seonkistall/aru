@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SPOT, SPOTS, todaysPoint, type Spot } from "@/lib/face-map";
 import { efficacyClean, NO_BUDGET_LIMIT, pickForConcern, recommend, type ScanReads, type Survey } from "@/lib/recommend";
 import { ingredientNames, rolesFor } from "@/lib/ingredients";
-import { headlineFor, type SkinLevel } from "@/lib/skin";
+import { headlineFor, overallFor, type SkinLevel } from "@/lib/skin";
 import { SKUS, type Avoid, type SkinType } from "@/lib/skus";
 
 const scan = (oil: number, redness: number, pores: number, more: Partial<NonNullable<ScanReads>> = {}): NonNullable<ScanReads> => ({ oil, redness, pores, confidence: 0.8, ...more });
@@ -29,6 +29,9 @@ describe("today's point", () => {
     for (const oil of [0, 1, 2] as const) for (const redness of [0, 1, 2] as const) for (const pores of [0, 1, 2] as const) {
       const headline = headlineFor(bucket(oil), bucket(redness), bucket(pores));
       expect(headline, `${oil}${redness}${pores}`).toMatch(names[String(todaysPoint(scan(oil, redness, pores)))]);
+      // "대체로 안정" stood in the row under "붉은기 뚜렷".
+      const calm = overallFor(bucket(oil), bucket(redness), bucket(pores), 0.8).calm;
+      expect(calm && Math.max(oil, redness, pores) === 2, `overall ${oil}${redness}${pores}`).toBe(false);
     }
   });
 
