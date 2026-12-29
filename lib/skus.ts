@@ -8,6 +8,8 @@
  * NOTE: name, size, price, `ingredientKeys` and `freeOf` were checked against published
  * listings in December 2026 (search results only; no pack and no page was opened).
  *   - `name` and `brand` are what Korean shops print, because the shop links search for them.
+ *     The web search for a reader elsewhere takes their English names from lib/i18n/en.ts, so
+ *     those have to be the names shops abroad list.
  *   - `price` is the Korean list price of that size. Shops usually sell below it, and it is
  *     never shown as a live price.
  *   - `ingredientKeys` holds only ingredients seen on a published list of that product.
@@ -48,6 +50,7 @@ export type Sku = {
   price: number;
   volume?: string;
   forTypes: SkinType[];
+  /** What it is mainly for comes first (`pickForConcern` goes by the order). */
   concerns: Concern[];
   ingredientKeys: string[];
   keyIngredients: string[]; // derived display names (kept for existing readers)

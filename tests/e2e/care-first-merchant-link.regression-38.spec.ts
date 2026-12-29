@@ -188,7 +188,10 @@ for (const { name, survey } of SURVEYS) {
       await button.click();
       const opened = await page.evaluate(() => (window as unknown as { __aruOpened: string[] }).__aruOpened);
       expect(opened).toHaveLength(1);
-      expect(new URL(opened[0], "http://aru.test").searchParams.get("merchant"), `${lang}: the first shop`).toBe(FIRST_SHOP[lang]);
+      const shop = new URL(opened[0], "http://aru.test").searchParams;
+      expect(shop.get("merchant"), `${lang}: the first shop`).toBe(FIRST_SHOP[lang]);
+      // The web search is worded for these three; "buy" serves everyone else.
+      expect(shop.get("lang"), `${lang}: the language sent along`).toBe(["ja", "zh", "ar"].includes(lang) ? lang : null);
     });
   }
 }

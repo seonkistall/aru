@@ -48,8 +48,8 @@
 
 ## 현재 제품 흐름
 
-- 테스트: `/` 또는 `/t/<언어>/<타입>` → `/survey` → `/report` → 판매처, `/care`, `/studio`
-- 선택형 카메라: `/` 또는 `/report` → `/scan` → `/survey` 또는 `/report`
+- 카메라(홈의 첫 버튼): `/` 또는 `/report` → `/scan` → 오늘의 포인트와 제품 하나 → 판매처, `/survey` 또는 `/report`
+- 테스트(홈의 둘째 버튼): `/` 또는 `/t/<언어>/<타입>` → `/survey` → `/report` → 판매처, `/care`, `/studio`
 - 재방문: `/` → `/log`, 제품 사용을 시작했다면 `/checkin`
 - 연구 운영: 명시적으로 허용된 환경의 `/pilot` → `/ops` → `/eval`
 - 이메일: opt-in subscribe → 2주/4주 cron → 서명 unsubscribe → 30일 뒤 cleanup

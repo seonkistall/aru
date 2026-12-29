@@ -105,6 +105,9 @@ const LANDMARKS = [
   { x: 0.7, y: 0.25 },
   { x: 0.5, y: 0.75 },
 ];
+// Every point of the mesh, for what needs to know where the forehead and the cheeks are.
+const MESH = [...LANDMARKS, ...Array.from({ length: 475 }, (_, i) => ({ x: 0.32 + (i % 19) / 50, y: 0.27 + (i % 23) / 50 }))];
+let found: Array<{ x: number; y: number }>;
 
 type Analyze = { signal: AbortSignal; at: number; settled: boolean; respond: (body: unknown) => void };
 
@@ -147,17 +150,21 @@ beforeEach(() => {
   log.events = [];
   analyze = [];
   setters = [];
+  found = LANDMARKS;
   local = new Map();
   session = new Map();
   const ctx = {
     drawImage: () => {},
+    putImageData: () => {},
+    translate: () => {},
+    scale: () => {},
     getImageData: (_x: number, _y: number, width: number, height: number) => ({
       data: new Uint8ClampedArray(4),
       width,
       height,
     }),
   };
-  vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) });
+  vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toDataURL: () => "data:image/jpeg;base64,THEFACE" }) });
   vi.stubGlobal("localStorage", memory(local));
   vi.stubGlobal("sessionStorage", memory(session));
   vi.stubGlobal("window", {
@@ -190,7 +197,7 @@ async function mountHook() {
     guideState: "ready",
     consent: true,
     datasetConsent: false,
-    ensureLandmarker: async () => ({ detectForVideo: () => ({ faceLandmarks: [LANDMARKS] }) }),
+    ensureLandmarker: async () => ({ detectForVideo: () => ({ faceLandmarks: [found] }) }),
     readFrame: () => null,
     commitQuality: () => {},
     resetAutoCaptureProgress: () => {},
@@ -204,6 +211,7 @@ async function mountHook() {
     setReads: setter("reads") as never,
     setUsual: setter("usual") as never,
     setTaken: setter("taken") as never,
+    setFace: setter("face") as never,
   });
 }
 
@@ -219,6 +227,30 @@ async function flush() {
 }
 
 const started = () => log.events.filter((event) => event.kind === "scan_started").length;
+
+describe("the photo shown with its result", () => {
+  it("is handed to the screen and written to no store", async () => {
+    found = MESH;
+    const hook = await mountHook();
+    void hook.capture();
+    await untilAnalyzeRequest(1);
+    analyze[0].respond({ ok: false });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    const face = setters.findLast(([name]) => name === "face")?.[1] as { src: string; at: Record<string, { x: number; y: number }> };
+    expect(face.src).toContain("THEFACE");
+    for (const { x, y } of Object.values(face.at)) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThan(100);
+      expect(y).toBeGreaterThan(0);
+      expect(y).toBeLessThan(100);
+    }
+    // The reading was saved, so an empty store is not what makes this pass.
+    const kept = [...session.values(), ...local.values()];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.join()).not.toContain("THEFACE");
+  });
+});
 
 describe("cancelling a capture that is waiting on /api/analyze", () => {
   it("aborts the request instead of leaving it to its 8 s timer", async () => {

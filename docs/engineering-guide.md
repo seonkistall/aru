@@ -3,14 +3,15 @@
 How ARU is built, run, tested and released. What it is and who it is for is in the
 [README](../README.md).
 
-**Five questions tell you which skincare texture your skin is most like, and which K-beauty products fit it.**
+**One photo of your face, or five questions, picks the K-beauty products that fit your skin.**
 
 ARU is a mobile-first web app in Korean, English, Japanese, Chinese and Arabic.
 The questions put a visitor in one of eight texture types (water gel, jelly, dew,
 foam, cream, melting balm, milk, cotton), name up to three K-beauty products per
 category with the reason for each, and lay out a short morning and evening
-routine. No account, no photo. The camera reading, which runs on the device, is
-an optional second step.
+routine. The first button on the home screen is the camera reading, which runs on
+the device and points at one place to start with and one product for it. There is
+no account, and the questions alone go all the way without a photo.
 
 Two loops are built around that result. A visitor can send their type to a friend
 and see which products the two of them could buy one of, and a weekly log takes
@@ -111,8 +112,8 @@ K-beauty buyers struggle to narrow candidates quickly because of the sheer
 number of products and the exaggerated language around them. ARU reduces that
 problem with these principles:
 
-- Start immediately on mobile, with no account and no photo.
-- Give an answer worth keeping and sending before naming a single product.
+- Start immediately on mobile, with no account. A photo is the first way in and never the only one.
+- Say what the photo showed, or what the type is, before naming a product.
 - The camera is optional; a failure or a denial always continues into the
   questions.
 - Prioritise the quality of the T-zone and cheek skin ROIs over "is a face
@@ -157,11 +158,11 @@ retailers · care · share · weekly log`
    written in the browser from the catalogue and the answers, and no request
    carries either.
 
-### 2. The optional camera step
+### 2. The camera step (the first button on the home screen, and skippable)
 
 `Home or the result → scan permission / optional consent → skin-ROI quality gate →
-auto or manual capture → review/retake → the questions, or straight back to the
-result when they were already answered`
+auto or manual capture → today's focus with one product/retake → the questions, or
+straight back to the result when they were already answered`
 
 1. Entering `/scan`, the user first confirms the camera's purpose and the
    storage/transmission choices.
@@ -181,6 +182,11 @@ result when they were already answered`
    turn the camera back on.
 8. AI cross-checking and training crops each run only under their own separate,
    explicit consent.
+9. The result writes the three readings (oil, redness, pores/texture) on the photo
+   where they were taken, and makes the strongest signal the picks use today's focus
+   (`lib/face-map.ts`). `pickForConcern` chooses the product under it: with answers it
+   keeps to the avoided ingredients and the price range and puts products for the skin
+   type first, and when nothing is left it shows none. The photo (`app/scan/face-shot.ts`) is held in page memory only.
 
 Camera denial, an unsupported browser, a model-loading failure or low light all
 land on the questions, and a result without a photo never invents scan evidence.
@@ -233,13 +239,13 @@ unsubscribe → cleanup 30 days after unsubscribe or the 4-week send`
 
 | Route | Role | Failure / protection behaviour |
 |---|---|---|
-| `/` | The test's entry; for a returning visitor, their type and this week's log | Core controls keep 44px touch targets at 360px |
+| `/` | The entry to the camera and to the test; for a returning visitor, their type and this week's log | Core controls keep 44px touch targets at 360px |
 | `/survey` | The five questions | A half-finished set of answers survives a reload and a language switch; `/survey` without storage still completes |
 | `/report` | Type, products (up to 3 per category), routine | No stored answers → `/survey`; Back from a later step returns to the type first |
 | `/t/<language>` | The test's front door in one language (5 pages), for a post or a search result; links to the eight types | Server-rendered; complete without JavaScript; unknown language → 404 |
 | `/t/<language>/<type>` | 40 public type pages, one address per language | Server-rendered; unknown language or type → 404 |
 | `/log` | Weekly three-tap log and the products in use | Without a result it offers the test; nothing on it is sent |
-| `/scan` | Camera quality gate, capture, on-device analysis | Permission/model/quality failure → retry or `/survey`; capture button above the fold at 360x800 in all five languages |
+| `/scan` | Camera quality gate, capture, on-device analysis, today's focus with one product | Permission/model/quality failure → retry or `/survey`; capture button above the fold at 360x800 in all five languages |
 | `/care` | Retailers for each pick, and when to see a clinic | Retailer clicks separated from usage start; disclosure above every link group |
 | `/reco` | Redirect to `/report` | |
 | `/studio` | The type as an image, story or post size | Without a result it offers the test; when sharing files is unsupported the image is saved instead |
@@ -546,7 +552,7 @@ last case. `tests/e2e/funnel-page-view-once.regression-20.spec.ts` holds all of 
 | Survey completion | Completed sessions among survey-viewed sessions | ≥ 65% |
 | Report reach | Sessions seeing recommendations after survey completion | ≥ 95% |
 | Retake recommendation | Completed scans with `retake=true` | ≤ 25% |
-| Recommendation action | Sessions opening a retailer after viewing recommendations | ≥ 15% |
+| Recommendation action | Sessions that opened a retailer among those that viewed recommendations, in either order, so a click under the photo counts | ≥ 15% |
 | Share rate | Sessions sharing among sessions that saw a result | Observational |
 | Share activation | Sessions arriving on a friend's link that finished the test or a scan | Observational |
 | 2-week check-in | Check-ins among subscribers reaching the 2-week mark | ≥ 20% |

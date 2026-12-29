@@ -7,7 +7,7 @@ import { recordConsentEvent } from "@/lib/consent";
 import type { SkinReads } from "@/lib/skin";
 import type { SampleMeta } from "@/lib/labels";
 import type { Comparison } from "@/lib/scan-memory";
-import { getCurrentPilotSession } from "@/lib/pilot";
+import { getCurrentPilotSession, ofPartner } from "@/lib/pilot";
 import type { Taken } from "@/lib/leave-out";
 import { getScanHistory } from "@/lib/scan-history";
 import { loadScanModel } from "@/lib/scan-model";
@@ -16,10 +16,12 @@ import { shouldShowFeedback } from "@/lib/ml-collection";
 import { useFunnelPageView } from "@/app/use-funnel-page-view";
 import { DEVICE_DATA_KEY } from "@/lib/device-data";
 import { sessionGet } from "@/lib/session-store";
-import { hasLastResult } from "@/lib/last-result";
+import { latestResult } from "@/lib/resume-last-result";
 import { inAppBrowser } from "@/lib/in-app";
-import { isSurvey } from "@/lib/recommend";
-import { ArrowIcon, CameraIcon, SunIcon } from "@/app/components/brand";
+import { isSurvey, type Survey } from "@/lib/recommend";
+import { SPOT, SPOTS, todaysPoint } from "@/lib/face-map";
+import { ArrowIcon, SunIcon } from "@/app/components/brand";
+import { Dab, DrawnFace } from "@/app/components/drawn-face";
 import type { LandmarkerWorker } from "./landmarker-client";
 import { useLandmarker } from "./use-landmarker";
 import { useQualityLoop } from "./use-quality-loop";
@@ -35,7 +37,9 @@ import {
   type CaptureMode,
 } from "./types";
 import { CameraGuide, GuideOval, QualityPanel, ScanModePicker } from "./guide";
+import type { FaceShot } from "./face-shot";
 import { ResultCard } from "./result-card";
+import { TodaysPoint } from "./todays-point";
 import { UsualCheck } from "./usual-check";
 import { SomeoneElse } from "./someone-else";
 import { Feedback } from "./feedback";
@@ -43,22 +47,24 @@ import { ScanSweep, Scanning } from "./scanning";
 import { ScanControls } from "./scan-controls";
 import { DeviceIcon } from "./icons";
 import { InfoSheet } from "./info-sheet";
+import { QuestionsInstead, WithoutCamera } from "./without-camera";
 import { cameraFrame, debugStyle, frameNote, frameNoteText, liveColumn, videoStyle } from "./scan-styles";
 
 type Phase = "init" | "ready" | "analyzing" | "result" | "noface" | "denied" | "unsupported" | "interrupted";
 
 const CONSENT_STORAGE_ERROR = "동의 기록을 저장하지 못했어요. 브라우저 저장공간을 확인한 뒤 다시 시도해 주세요.";
 
-/** Whether /report has answers to show this photo with. The same order as loadInitialView
- *  there: this tab's survey, then the saved result. Without either it opens /survey. */
-function hasAnswers(): boolean {
+/** The answers /report will show this photo with, by its own rule (`resumeLastResult`): the
+ *  later of this tab's and the saved ones, which may name an ingredient to avoid that the
+ *  older ones do not. Without any, or with a broken survey in this tab, it opens /survey. */
+function answersNow(): Survey | null {
   const raw = sessionGet(DEVICE_DATA_KEY.survey);
-  if (!raw) return hasLastResult();
   try {
-    return isSurvey(JSON.parse(raw));
+    if (raw !== null && !isSurvey(JSON.parse(raw))) return null;
   } catch {
-    return false;
+    return null;
   }
+  return latestResult()?.survey ?? null;
 }
 
 /** Whether this person read an earlier result today, on this page or before a reload. The
@@ -103,7 +109,8 @@ export default function Scan() {
   // Staff mode: a reading has been on screen, so later answers are not blind (askFirst below).
   const [seenReading, setSeenReading] = useState(false);
   const [err, setErr] = useState("");
-  const [answered, setAnswered] = useState(false);
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [face, setFace] = useState<FaceShot | null>(null);
   const [consent, setConsent] = useState(false);
   const [datasetConsent, setDatasetConsent] = useState(false);
   const [captureMode, setCaptureMode] = useState<CaptureMode>("balanced");
@@ -113,12 +120,13 @@ export default function Scan() {
   const [infoOpen, setInfoOpen] = useState(false);
   useEffect(() => {
     phaseRef.current = phase;
+    // The button that opens the camera can be a screen below the picture, and the options are
+    // below the shutter, where auto capture can fire while they are on screen.
+    if (phase === "ready" || phase === "analyzing") window.scrollTo({ top: 0 });
     if (phase !== "analyzing") return;
     // Read while the photo is analysed, so the result opens with its buttons settled.
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
-    setAnswered(hasAnswers());
-    // The options sit below the shutter, and auto capture can fire while they are on screen.
-    window.scrollTo({ top: 0 });
+    setSurvey(answersNow());
   }, [phase]);
   const {
     delegate: landmarkerDelegate,
@@ -197,6 +205,7 @@ export default function Scan() {
     try {
       setErr("");
       setReads(null);
+      setFace(null);
       setCropDataUrl(null);
       setCaptureMeta(null);
       resetQualityLoop();
@@ -297,6 +306,7 @@ export default function Scan() {
     setReads,
     setUsual,
     setTaken,
+    setFace,
   });
 
   // "noface" holds the stream too: its 다시 시도 returns to "ready" on the same stream, and
@@ -395,6 +405,11 @@ export default function Scan() {
   // Only the first one: whoever has seen a reading of this face is no longer answering
   // blind, so the next photo gets the ordinary question under its result.
   const askFirst = staffMode && reads !== null && !seenReading && !leftOut && !readOneToday();
+  // A partner's participant has no way on to the questions, products or shops. Our own pilot's
+  // may look at theirs (docs/pilot-participant-kit.md).
+  const partnerStudy = staffMode && ofPartner(getCurrentPilotSession()?.participantId);
+  const questionsLink = !partnerStudy && <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>;
+  const openElsewhere = partnerStudy ? t("Safari나 Chrome에서 열면 촬영할 수 있어요.") : t("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.");
 
   // How the scan went, for a screen reader. Each screen below replaces the one before
   // it, and a live region that mounts with its own screen is not announced, so the
@@ -424,6 +439,9 @@ export default function Scan() {
     }`;
   else if (phase === "unsupported") announcement = t("이 브라우저에서는 카메라를 사용할 수 없어요.");
 
+  // Never in staff mode: a study takes its photos without a product or a shop in between.
+  const point = reads ? todaysPoint({ oil: reads.oil.level, redness: reads.redness.level, pores: reads.pores.level, confidence: reads.confidence, retakeRecommended: reads.retakeRecommended }) : null;
+
   const controls = (
     <ScanControls
       aiConsent={consent}
@@ -444,11 +462,19 @@ export default function Scan() {
         <>
           <h1 className="d2">{t("오늘의 피부를 카메라로 살펴볼게요")}</h1>
           <p className="body" style={{ marginTop: 10 }}>{t("얼굴을 가이드에 맞추면 밝기와 얼굴 위치를 확인한 뒤 자동으로 촬영해요.")}</p>
-          <ul style={{ listStyle: "none", margin: "30px 0 0", padding: "0 0 32px", display: "grid", gap: 20 }}>
-            <li style={factRow}>
-              <CameraIcon />
-              <span>{t("이마와 양볼에서 유분, 붉은기, 결을 봐요.")}</span>
-            </li>
+          <div style={readsHere}>
+            {/* Smaller on a narrow phone, where the longest name needs the width. */}
+            <div style={{ height: "clamp(100px, 108vw - 245px, 176px)", flexShrink: 0, alignSelf: "flex-end" }}><DrawnFace /></div>
+            <ul style={{ listStyle: "none", margin: 0, padding: "0 0 14px", display: "grid", gap: 12 }}>
+              {SPOTS.map((spot) => (
+                <li key={spot} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 15.5, lineHeight: 1.35, color: "var(--ink)" }}>
+                  <Dab spot={spot} size={24} />
+                  <span><span style={{ display: "block", fontSize: 13 }}>{t(SPOT[spot].place)}</span><b>{t(SPOT[spot].label)}</b></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ul style={{ listStyle: "none", margin: "22px 0 0", padding: "0 0 28px", display: "grid", gap: 16 }}>
             <li style={factRow}>
               <SunIcon />
               <span>{t("앞머리를 넘기고 창을 마주 보며, 화장과 안경 없이 찍어 주세요. 옆에서 드는 빛, 화장, 안경은 결과를 바꿀 수 있어요.")}</span>
@@ -470,7 +496,7 @@ export default function Scan() {
           )}
           <button type="button" data-testid="scan-start" className="btn btn-ink" style={{ marginTop: "auto" }} onClick={startCamera}>{t("카메라로 살펴보기")}</button>
           <p className="small" style={{ marginTop: 10, textAlign: "center" }}>{t("누르면 브라우저가 카메라를 써도 되는지 물어봐요.")}</p>
-          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+          {questionsLink}
         </>
       )}
 
@@ -500,7 +526,7 @@ export default function Scan() {
               <p className="d3">{t("얼굴 가이드를 불러오지 못했어요.")}</p>
               <p className="body" style={{ marginTop: 6 }}>{t("네트워크를 확인하고 다시 시도해 주세요.")}</p>
               <button type="button" className="btn btn-ink btn-sm" style={{ marginTop: 18 }} onClick={retryGuide}>{t("다시 시도")}</button>
-              <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+              {questionsLink}
             </div>
           )}
           {phase === "analyzing" && <ScanSweep />}
@@ -546,6 +572,7 @@ export default function Scan() {
           <button type="button" data-testid="scan-capture" className="btn btn-ink" onClick={capture} disabled={phase === "analyzing" || !canCapture || guideState !== "ready"}>
             {t(scanCaptureButtonLabel({ phase, countdown, guideReady: guideState === "ready", canCapture, zonesReady }))}
           </button>
+          {guideState !== "failed" && !staffMode && <QuestionsInstead blocked={phase === "ready" && (!canCapture || err !== "")} />}
         </div>
       )}
 
@@ -570,13 +597,19 @@ export default function Scan() {
             {deniedReason === "permission" && (
               <span style={{ display: "block", marginTop: 4 }}>
                 {inAppBrowser()
-                  ? t("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.")
+                  ? openElsewhere
                   : t("주소창이나 기기 설정에서 이 사이트의 카메라를 허용한 뒤 다시 시도해 주세요.")}
               </span>
             )}
           </p>
-          <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
-          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+          {deniedReason === "permission" && inAppBrowser() && !staffMode ? (
+            <WithoutCamera onRetry={() => void startCamera()} />
+          ) : (
+            <>
+              <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("다시 시도")}</button>
+              {questionsLink}
+            </>
+          )}
         </>
       )}
       {phase === "interrupted" && (
@@ -588,7 +621,7 @@ export default function Scan() {
               : t("다른 앱이 카메라를 쓰고 있을 수 있어요. 그 앱을 닫고 다시 켜주세요.")}
           </p>
           <button type="button" className="btn btn-ink" style={recover} onClick={() => void startCamera()}>{t("카메라 다시 켜기")}</button>
-          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+          {questionsLink}
         </>
       )}
       {phase === "noface" && (
@@ -596,14 +629,14 @@ export default function Scan() {
           <h1 className="d2">{t("한 번만 더 찍어 볼까요?")}</h1>
           <p className="body" style={{ marginTop: 10 }}>{t("피부가 선명하게 보이지 않았어요. 가이드라인에 맞춰서 밝은 곳에서 정면으로 다시 촬영해 주세요.")}</p>
           <button type="button" className="btn btn-ink" style={recover} onClick={() => setPhase("ready")}>{t("다시 시도")}</button>
-          <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+          {questionsLink}
         </>
       )}
       {phase === "unsupported" && (
         <>
           <h1 className="d2">{t("이 브라우저에서는 카메라를 사용할 수 없어요.")}</h1>
-          <p className="body" style={{ marginTop: 10 }}>{t("Safari나 Chrome에서 열면 촬영할 수 있어요. 사진 없이 질문에만 답해도 결과를 볼 수 있어요.")}</p>
-          <Link href="/survey" className="btn btn-ink" style={recover}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
+          <p className="body" style={{ marginTop: 10 }}>{openElsewhere}</p>
+          {staffMode ? questionsLink : <WithoutCamera />}
         </>
       )}
 
@@ -615,18 +648,18 @@ export default function Scan() {
         <>
           {!askFirst && (
             <>
-              <ResultCard reads={reads} leftOut={leftOut} />
-              {usual && !leftOut && <UsualCheck key={taken?.ts.at(-1)} usual={usual} times={taken?.ts} />}
-              {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
+              {/* A study's phone goes from one person to the next, so it shows nobody's face. */}
+              <ResultCard reads={reads} used={leftOut || partnerStudy ? null : point !== null} face={staffMode ? null : face} point={leftOut ? null : point}>
+              {point && !leftOut && !staffMode && <TodaysPoint point={point} reads={reads} survey={survey} />}
               {/* <Link>, not <a>: in a browser that refuses site storage the reading is held
                   only in lib/session-store.ts's in-memory Map, which a full page load empties
                   before the next screen can read it. A new reading already reset the report to
                   its first step (use-capture-analysis.ts). */}
-              <div className="stack" style={{ marginTop: 20, gap: 8 }}>
+              {!staffMode && <div className="stack" style={{ marginTop: 20, gap: 8 }}>
                 {reads.retakeRecommended && <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>}
-                {answered ? (
+                {survey ? (
                   <Link href="/report" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
-                    {reads.retakeRecommended || leftOut ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
+                    {!point || leftOut ? t("내 결과 보기") : t("이 사진까지 반영한 결과 보기")} <ArrowIcon size={20} />
                   </Link>
                 ) : (
                   <Link href="/survey" className={reads.retakeRecommended ? "btn btn-line" : "btn btn-ink"}>
@@ -634,7 +667,10 @@ export default function Scan() {
                   </Link>
                 )}
                 {!reads.retakeRecommended && <button type="button" className="btn btn-line" onClick={reset}>{t("다시 찍기")}</button>}
-              </div>
+              </div>}
+              {taken && <SomeoneElse key={taken.ts.at(-1)} taken={taken} onChange={setLeftOut} />}
+              </ResultCard>
+              {usual && !leftOut && <UsualCheck key={taken?.ts.at(-1)} usual={usual} times={taken?.ts} />}
               <p className="small" style={{ marginTop: 16 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
               {staffMode && getCurrentPilotSession() && (
                 <details style={{ marginTop: 12, fontSize: 14, color: "var(--text-muted)" }}>
@@ -655,12 +691,26 @@ tzoneL / cheekL = ${reads.raw.tzoneL.toFixed(0)} / ${reads.raw.cheekL.toFixed(0)
               <Feedback ts={taken.ts.at(-1)!} reads={reads} cropDataUrl={cropDataUrl} captureMeta={captureMeta} blind={askFirst} onAnswered={() => setSeenReading(true)} />
             </div>
           )}
+          {/* A study goes on to the next photo, and only after the question about this one: a
+              photo without an answer is lost to it. */}
+          {staffMode && !askFirst && (
+            <div className="stack" style={{ marginTop: 28, gap: 8 }}>
+              <button type="button" className="btn btn-ink" onClick={reset}>{t("다시 찍기")}</button>
+              {!partnerStudy && (
+                <Link href={survey ? "/report" : "/survey"} className="btn btn-line">
+                  {survey ? t("내 결과 보기") : t("질문 5개에 답하고 결과 보기")} <ArrowIcon size={20} />
+                </Link>
+              )}
+            </div>
+          )}
         </>
       )}
     </main>
   );
 }
 
+/** The face and what is read on it, on the colour of the first reading. */
+const readsHere = { display: "flex", alignItems: "center", justifyContent: "center", gap: 14, marginTop: 20, paddingTop: 14, paddingInline: "4px 14px", borderRadius: 16, overflow: "hidden", background: "var(--tex-cream)", "--block": "var(--tex-cream)" } as CSSProperties;
 const factRow: CSSProperties = { display: "flex", gap: 14, fontSize: 16, lineHeight: 1.5, color: "var(--ink)", textWrap: "pretty" };
 /** The way back to the camera, under the sentence that says what stopped it. */
 const recover: CSSProperties = { marginTop: 28 };

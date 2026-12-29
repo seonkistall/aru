@@ -1,5 +1,5 @@
 import { CONCERN_ROLES, SKUS, type Avoid, type Category, type Concern, type SkinType, type Sku } from "./skus";
-import { INGREDIENTS } from "./ingredients";
+import { INGREDIENTS, ingredientNames, rolesFor, type IngredientRole } from "./ingredients";
 import type { FeelAnswers } from "./texture-type";
 import { getLang, t } from "./i18n/core";
 
@@ -80,6 +80,8 @@ export type Recommendation = {
   reason: string;
   matchedIngredients: string[];
   matchedConcerns: Concern[];
+  /** Those of them that the photo showed. */
+  fromCamera: Concern[];
   ingredientTags: IngredientTag[];
   avoidedClear: boolean;
   watchOut?: string;
@@ -306,7 +308,7 @@ function reasonFor(sku: Sku, survey: Survey, concerns: Concern[], avoidedClear: 
   return efficacyClean(reason).ok ? reason : base;
 }
 
-function toRec(sku: Sku, survey: Survey, concerns: Concern[], relaxed: RecoResult["relaxed"], alone: boolean): Recommendation {
+function toRec(sku: Sku, survey: Survey, concerns: Concern[], seen: Concern[], relaxed: RecoResult["relaxed"], alone: boolean): Recommendation {
   const avoidedClear = survey.avoid.every((avoid) => sku.freeOf.includes(avoid));
   return {
     sku,
@@ -314,6 +316,7 @@ function toRec(sku: Sku, survey: Survey, concerns: Concern[], relaxed: RecoResul
     reason: reasonFor(sku, survey, concerns, avoidedClear, relaxed, alone),
     matchedIngredients: sku.keyIngredients.slice(0, 2),
     matchedConcerns: concerns.filter((concern) => sku.concerns.includes(concern)),
+    fromCamera: seen.filter((concern) => sku.concerns.includes(concern)),
     ingredientTags: ingredientTagsFor(sku, concerns),
     avoidedClear,
     watchOut: avoidedClear ? undefined : t("선택한 제외 성분 조건을 모두 만족하지 않을 수 있어요. 구매 전 전성분을 확인해 주세요."),
@@ -553,6 +556,33 @@ function routineFor(survey: Survey, concerns: Concern[], picks: Recommendation[]
   return { am: attach(am), pm: attach(pm) };
 }
 
+/** Kinds that stay on the skin, so a place on the face can be pointed at with one. */
+const LEAVE_ON: Category[] = ["토너", "에센스", "세럼", "크림"];
+
+/**
+ * One product to start with for the concern a photo showed, across the kinds that stay on.
+ *
+ * It is shown right under the photo, before the questions when there are no answers yet. The
+ * skin type is then unknown, so none is assumed. `role` is the kind of ingredient that screen
+ * says it looks at first: products with one come first and the reason names it, then the one
+ * the catalogue lists the concern first for, then the one meant for more skin types. With
+ * answers, the type, the avoided ingredients and the price limit count as they do in
+ * `recommend`, and nothing is stretched to fill the place: no match, no product. The concerns
+ * in the answers play no part here, so the reason does not name them.
+ */
+export function pickForConcern(concern: Concern, survey: Survey | null, role: IngredientRole): Recommendation | null {
+  const asked: Survey = { ...(survey ?? { type: "중성", budget: NO_BUDGET_LIMIT, avoid: [], category: "세럼" }), concerns: [] };
+  const suits = (sku: Sku) => (survey ? Number(sku.forTypes.includes(survey.type)) : 0);
+  const has = (key: string) => Number(rolesFor([key]).includes(role));
+  const helps = (sku: Sku) => Number(sku.ingredientKeys.some(has));
+  const [first] = SKUS.filter(
+    (sku) => LEAVE_ON.includes(sku.category) && sku.concerns.includes(concern) && sku.price <= asked.budget && asked.avoid.every((avoid) => sku.freeOf.includes(avoid)),
+  ).sort((a, b) => suits(b) - suits(a) || helps(b) - helps(a) || a.concerns.indexOf(concern) - b.concerns.indexOf(concern) || b.forTypes.length - a.forTypes.length || a.price - b.price);
+  if (!first) return null;
+  const keyIngredients = ingredientNames([...first.ingredientKeys].sort((a, b) => has(b) - has(a)));
+  return toRec({ ...first, keyIngredients }, asked, [concern], [concern], null, false);
+}
+
 export function recommend(survey: Survey, scan: ScanReads = null): RecoResult {
   const scanApplied = shouldApplyScan(scan);
   const concerns = effectiveConcerns(survey, scan);
@@ -604,7 +634,7 @@ export function recommend(survey: Survey, scan: ScanReads = null): RecoResult {
   // else is left, and its reason then says it is not a match.
   const matching = pool.filter((sku) => fits(sku, survey, concerns));
   const chosen = diversify(rank(matching.length ? matching : pool));
-  const picks = chosen.map((sku) => toRec(sku, survey, concerns, relaxed, chosen.length === 1));
+  const picks = chosen.map((sku) => toRec(sku, survey, concerns, scanSignalConcerns(scan), relaxed, chosen.length === 1));
   // Compose the note from every applicable signal — a low-confidence scan must
   // NOT suppress the budget/avoid relaxation disclosure (they can co-occur).
   const noteParts: string[] = [];

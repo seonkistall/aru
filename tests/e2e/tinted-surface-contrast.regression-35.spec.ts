@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { SPOT, SPOTS } from "@/lib/face-map";
 import { TEXTURE_KEYS, type TextureKey } from "@/lib/texture-type";
 import { expectQuizStep, openReportTab } from "./support/quiz";
 import { fontsReady } from "./support/fonts";
@@ -238,27 +239,27 @@ function tooFaint(lines: Line[], where = ""): string[] {
 const near = (a: Rgb, b: Rgb) => a.every((value, i) => Math.abs(value - b[i]) <= 6);
 
 /**
- * The landing page's block changes colour with the swatch that is pressed. On a phone the
- * picture lies behind the name and the line, and the shorter the phone, the further up it
- * they climb, so a common short one is measured as well.
+ * The landing page's block changes colour with the dab that is pressed. The drawing takes
+ * the height the words leave and ends behind the note under it, so a common short phone is
+ * measured as well.
  */
 for (const viewport of [PHONE, { width: 360, height: 640 }]) {
   for (const lang of ["ko", "en", "ja", "zh", "ar"] as const) {
-    test(`the landing block's text clears WCAG AA on all eight textures in ${lang} at ${viewport.width}x${viewport.height}`, async ({ browser }) => {
+    test(`the landing block's text clears WCAG AA in the colour of each reading in ${lang} at ${viewport.width}x${viewport.height}`, async ({ browser }) => {
       test.setTimeout(90_000);
       const { context, page } = await open(browser, lang, "/", { viewport });
       const block = page.locator("main .under-header");
-      const swatches = block.locator(".swatches button");
-      await expect(swatches).toHaveCount(TEXTURE_KEYS.length);
+      const dabs = block.getByRole("group").getByRole("button");
+      await expect(dabs).toHaveCount(SPOTS.length);
       const faint: string[] = [];
-      for (const [i, key] of TEXTURE_KEYS.entries()) {
-        await swatches.nth(i).click();
-        await expect(swatches.nth(i)).toHaveAttribute("aria-pressed", "true");
-        const colour = await token(page, `--tex-${key}`);
+      for (const [i, key] of SPOTS.entries()) {
+        await dabs.nth(i).click();
+        await expect(dabs.nth(i)).toHaveAttribute("aria-pressed", "true");
+        const colour = await token(page, `--tex-${SPOT[key].texture}`);
         await expect(block).toHaveCSS("background-color", `rgb(${colour.join(", ")})`);
         const lines = await paintedText(page, "main .under-header");
-        // The question, the promise, the name, its line, the button and the camera link.
-        expect(lines.length, `${key}: hardly any text was measured`).toBeGreaterThanOrEqual(6);
+        // The question, what a photo does, the name, its line, two buttons and two promises.
+        expect(lines.length, `${key}: hardly any text was measured`).toBeGreaterThanOrEqual(8);
         faint.push(...tooFaint(lines, `${key}: `));
       }
       expect(faint).toEqual([]);
@@ -329,6 +330,17 @@ const ON_INK = "--paper";
 const SCREENS: Screen[] = [
   { name: "/report's reading that asks for a retake", path: "/report", session: { ...RESULT, gyeol_reads: RETAKE_READS }, holds: [MUTED, "--alert"], lines: 30 },
   { name: "/report's products", path: "/report", session: RESULT, act: (page) => openReportTab(page, 1), holds: [MUTED, "--ink-soft", ON_INK], lines: 80, disclosure: 3 },
+  {
+    name: "/report's products with a photo",
+    path: "/report",
+    session: { ...RESULT, gyeol_scan: { oil: 2, redness: 1, pores: 1, confidence: 0.8, retakeRecommended: false, source: "roi-calibrated", ts: Date.now() } },
+    act: async (page) => {
+      await openReportTab(page, 1);
+      await expect(page.getByTestId("photo-strip")).toBeVisible();
+    },
+    holds: [MUTED, "--ink", ON_INK],
+    lines: 80,
+  },
   { name: "/report's routine", path: "/report", session: RESULT, act: (page) => openReportTab(page, 2), holds: [MUTED, "--ink-soft", ON_INK], lines: 30 },
   {
     name: "/care with the other shops open",
@@ -417,42 +429,28 @@ const lost = (seen: Seen[]) => seen.filter(({ ratio }) => ratio < 3).map(({ name
 for (const key of TEXTURE_KEYS) {
   test(`what marks a control and its state clears 3:1 on the ${key} colour`, async ({ browser }) => {
     const seen: Seen[] = [];
-    {
-      const { context, page } = await open(browser, "en", "/report", { session: { gyeol_survey: surveyFor(key) } });
-      const colour = await token(page, `--tex-${key}`);
-      await expect(page.locator("main .under-header")).toHaveCSS("background-color", `rgb(${colour.join(", ")})`);
-      // The open step: a line under its tab.
-      const tab = (await page.getByRole("tab", { selected: true }).boundingBox())!;
-      const middle = tab.x + tab.width / 2;
-      seen.push(...(await between(page, [["the open step's line", [middle, tab.y + tab.height - 1.5], [middle, tab.y + tab.height + 4]]])));
-      // Keyboard focus, on the block's own button.
-      const button = page.locator("main .under-header .btn").first();
-      await button.scrollIntoViewIfNeeded();
-      await page.keyboard.press("Shift");
-      await button.focus();
-      await expect(button).toHaveCSS("outline-style", "solid");
-      const box = (await button.boundingBox())!;
-      const outline = await button.evaluate((el) => { const style = getComputedStyle(el); return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) / 2; });
-      const x = box.x + box.width / 2;
-      seen.push(...(await between(page, [
-        ["the focus ring", [x, box.y - outline], [x, box.y - outline - 5]],
-        ["the main button", [box.x + 12, box.y + 6], [x, box.y - outline - 5]],
-      ])));
-      await context.close();
-    }
-    {
-      const { context, page } = await open(browser, "en", "/");
-      const swatch = page.locator(".swatches button").nth(TEXTURE_KEYS.indexOf(key));
-      await swatch.click();
-      const colour = await token(page, `--tex-${key}`);
-      await expect(page.locator("main .under-header")).toHaveCSS("background-color", `rgb(${colour.join(", ")})`);
-      await page.mouse.move(1, 1);
-      const box = (await swatch.boundingBox())!;
-      const x = box.x + box.width / 2;
-      seen.push(...(await between(page, [["the pressed swatch's ring", [x, box.y - 1.25], [x, box.y - 5]]])));
-      await context.close();
-    }
-    expect(seen).toHaveLength(4);
+    const { context, page } = await open(browser, "en", "/report", { session: { gyeol_survey: surveyFor(key) } });
+    const colour = await token(page, `--tex-${key}`);
+    await expect(page.locator("main .under-header")).toHaveCSS("background-color", `rgb(${colour.join(", ")})`);
+    // The open step: a line under its tab.
+    const tab = (await page.getByRole("tab", { selected: true }).boundingBox())!;
+    const middle = tab.x + tab.width / 2;
+    seen.push(...(await between(page, [["the open step's line", [middle, tab.y + tab.height - 1.5], [middle, tab.y + tab.height + 4]]])));
+    // Keyboard focus, on the block's own button.
+    const button = page.locator("main .under-header .btn").first();
+    await button.scrollIntoViewIfNeeded();
+    await page.keyboard.press("Shift");
+    await button.focus();
+    await expect(button).toHaveCSS("outline-style", "solid");
+    const box = (await button.boundingBox())!;
+    const outline = await button.evaluate((el) => { const style = getComputedStyle(el); return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) / 2; });
+    const x = box.x + box.width / 2;
+    seen.push(...(await between(page, [
+      ["the focus ring", [x, box.y - outline], [x, box.y - outline - 5]],
+      ["the main button", [box.x + 12, box.y + 6], [x, box.y - outline - 5]],
+    ])));
+    await context.close();
+    expect(seen).toHaveLength(3);
     expect(lost(seen)).toEqual([]);
   });
 }
@@ -481,39 +479,33 @@ test("a pressed answer, a pressed chip and an outlined button clear 3:1 on white
 });
 
 /**
- * Seven of the eight swatches on the landing page are not pressed. A swatch has no word on
- * it, so SC 1.4.11 asks for 3:1 between the block and whatever shows that it is there: the
- * ring round it, or the picture in it. An answer row, a chip and a field keep a paler border
- * than that, and may: the words in them are what identifies them.
+ * A dab on the drawn face is a button with no word on it, so SC 1.4.11 asks for 3:1 between
+ * the face and the line round the dab, and round the pressed one between the face and its
+ * ring. An answer row, a chip and a field keep a paler border than that, and may: the words in
+ * them are what identifies them.
  */
-test("every swatch can be told from the block it lies on", async ({ browser }) => {
-  test.setTimeout(60_000);
+test("every dab can be told from the face it lies on, and the pressed one by its ring", async ({ browser }) => {
   const { context, page } = await open(browser, "en", "/");
-  const swatches = page.locator(".swatches button");
-  await expect(swatches).toHaveCount(TEXTURE_KEYS.length);
-  const faint: string[] = [];
-  for (const [shown, block] of TEXTURE_KEYS.entries()) {
-    await swatches.nth(shown).click();
+  const dabs = page.locator("main .under-header").getByRole("group").getByRole("button");
+  await expect(dabs).toHaveCount(SPOTS.length);
+  const best = new Map<string, number>();
+  for (const [shown, block] of SPOTS.entries()) {
+    await dabs.nth(shown).click();
     await page.mouse.move(1, 1);
-    await expect(page.locator("main .under-header")).toHaveCSS("background-color", `rgb(${(await token(page, `--tex-${block}`)).join(", ")})`);
+    await expect(page.locator("main .under-header")).toHaveCSS("background-color", `rgb(${(await token(page, `--tex-${SPOT[block].texture}`)).join(", ")})`);
     const pairs: Parameters<typeof between>[1] = [];
-    for (const [i, key] of TEXTURE_KEYS.entries()) {
-      const box = (await swatches.nth(i).boundingBox())!;
-      const x = box.x + box.width / 2;
-      const outside: [number, number] = [x, box.y - 5];
-      pairs.push([`${key} ring`, [x, box.y - 0.75], outside]);
-      const steps = [0.1, 0.3, 0.5, 0.7, 0.9];
-      for (const down of steps) for (const across of steps) pairs.push([`${key} picture`, [box.x + box.width * across, box.y + box.height * down], outside]);
+    for (const [i, spot] of SPOTS.entries()) {
+      // Under a dab there is bare skin; over it are the hair band or an eye.
+      const dab = (await dabs.nth(i).locator("span").first().boundingBox())!;
+      const [x, end] = [dab.x + dab.width / 2, dab.y + dab.height];
+      const [name, line, skin] = i === shown ? [`${spot} pressed`, [3.5, 4, 4.5], 9] as const : [`${spot} beside ${block}`, [-1.25, -0.75, -0.25], 4] as const;
+      // A thin round line falls between two pixels, so the darkest of three points counts.
+      for (const at of line) pairs.push([name, [x, end + at], [x, end + skin]]);
     }
-    const seen = await between(page, pairs);
-    for (const key of TEXTURE_KEYS) {
-      const ratios = (part: string) => seen.filter(({ name }) => name === `${key} ${part}`).map(({ ratio }) => ratio).sort((a, b) => b - a);
-      // The third of twenty-five points: a shape in the picture, not one glint on it.
-      const best = Math.max(ratios("ring")[0], ratios("picture")[2]);
-      if (best < 3) faint.push(`${key} on ${block} ${best}:1`);
-    }
+    for (const { name, ratio } of await between(page, pairs)) best.set(name, Math.max(best.get(name) ?? 0, ratio));
   }
-  expect(faint).toEqual([]);
+  expect(best.size).toBe(SPOTS.length ** 2);
+  expect(lost([...best].map(([name, ratio]) => ({ name, ratio })))).toEqual([]);
   await context.close();
 });
 

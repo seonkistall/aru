@@ -334,9 +334,10 @@ export type FunnelSummary = {
   // - Not a purchase. A commerce click is an outbound action, as the header says.
   // - Not "clicks caused by the reasons". reco_viewed fires on /report mount, but
   //   commerce_clicked ALSO fires from /care (placement "care", vs /report's
-  //   "report_product" / "report_summary"), and /care is reachable from the nav on
-  //   every page. A session that viewed /report and later clicked on /care lands in
-  //   the numerator with no reco click in it, so this INFLATES. It is not filtered by
+  //   "report_product" / "report_summary") and from the product under a photo on /scan
+  //   ("scan_point"), and /care is reachable from the nav on every page. A session that
+  //   viewed /report and clicked on one of those lands in the numerator with no reco
+  //   click in it, so this INFLATES. It is not filtered by
   //   placement because the server-side aggregate never selects props
   //   (FUNNEL_AGGREGATE_COLUMNS) and FunnelCountable has no field for them — filtering
   //   here would either widen that select list, undoing a deliberate privacy
@@ -514,7 +515,8 @@ export function clearFunnelEvents() {
 // /care's openCareLink writes a care intent (lib/store.ts) AND a commerce_clicked row
 // for each purchase link, with placement `care_<lang>` (or "care" when the link has
 // none). /report's merchant links (ProductCard "report_product", the summary link
-// "report_summary") write only the commerce_clicked row.
+// "report_summary") and the one under a photo on /scan ("scan_point") write only the
+// commerce_clicked row.
 function isCarePlacement(placement: unknown): boolean {
   return placement === "care" || (typeof placement === "string" && placement.startsWith("care_"));
 }

@@ -176,7 +176,7 @@ test("a pre-cycle-32 record whose survey is a truthy non-survey lands on /survey
   await settle(page);
   // No panel: there is nothing to continue. The first-visit page instead.
   await expect(page.getByTestId("return-banner")).toHaveCount(0);
-  await expect(page.locator('[data-primary-action="quiz"]')).toBeVisible();
+  await expect(page.locator('[data-primary-action="scan"]')).toBeVisible();
 
   await page.goto("/report");
   await page.waitForURL("**/survey");

@@ -99,20 +99,25 @@ test("the landing page fits, and its first tap is on the first screen", async ({
       // The coloured block clips what leaves it, so a headline too wide for it never widens
       // the page: it is only cut.
       await expectWholeLabel(headline, `${lang} at ${width}`);
-      const primary = page.locator("[data-primary-action='quiz']");
+      const primary = page.locator("[data-primary-action='scan']");
       await expectInsideViewport(page, primary);
       await expectTapHeight(primary);
       const { y, height } = await boxOf(primary);
-      expect(y + height, `${lang} at ${width}: the button that starts the test is below the first screen`).toBeLessThanOrEqual(page.viewportSize()!.height);
+      expect(y + height, `${lang} at ${width}: the button that opens the camera is below the first screen`).toBeLessThanOrEqual(page.viewportSize()!.height);
 
-      // The strip that previews the eight textures. Eight across a phone cannot be 44px
-      // wide each, so the width is held to WCAG 2.5.8's 24px and the height to the rest.
-      const swatches = page.locator("main section").first().getByRole("group").getByRole("button");
-      await expect(swatches).toHaveCount(8);
-      for (const swatch of await swatches.all()) {
-        await expectInsideViewport(page, swatch);
-        await expectTapHeight(swatch);
-        expect((await boxOf(swatch)).width).toBeGreaterThanOrEqual(24);
+      // The dabs on the drawn face, which shrinks with the screen: each stays a full target,
+      // and no two of them share a pixel.
+      const dabs = page.locator("main section").first().getByRole("group").getByRole("button");
+      await expect(dabs).toHaveCount(3);
+      const boxes = await Promise.all((await dabs.all()).map(async (dab) => {
+        await expectInsideViewport(page, dab);
+        await expectTapHeight(dab);
+        return boxOf(dab);
+      }));
+      for (const box of boxes) expect(box.width).toBeGreaterThanOrEqual(44);
+      for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) {
+        const apart = Math.hypot(boxes[a].x - boxes[b].x, boxes[a].y - boxes[b].y);
+        expect(apart, `${lang} at ${width}: dabs ${a} and ${b}`).toBeGreaterThanOrEqual((boxes[a].width + boxes[b].width) / 2);
       }
 
       const layout = await page.evaluate(() => ({

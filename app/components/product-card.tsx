@@ -14,16 +14,19 @@ import { createTapGuard } from "@/lib/tap-guard";
 import { getProductUses, recordProductUse } from "@/lib/store";
 import { inline, type Recommendation } from "@/lib/recommend";
 import { budgetBand } from "@/lib/skus";
+import { SPOT, SPOTS } from "@/lib/face-map";
 import { CheckIcon } from "./brand";
+import { Dab } from "./drawn-face";
 import { PackName } from "./pack-name";
-import { t } from "@/lib/i18n/core";
+import { getLang, t } from "@/lib/i18n/core";
 
 // MODULE scope, shared by every card on the screen: a `useRef` inside the component
 // is reset by `LanguageProvider`'s `key={active}` remount, and the keying by href
 // already keeps one card from suppressing another.
 const cardTapGuard = createTapGuard();
 
-export function ProductCard({ pick, placement, first }: { pick: Recommendation; placement: string; first?: boolean }) {
+/** `compact` is the one under a photo that was just read: what it is, why, and the shop. */
+export function ProductCard({ pick, placement, first, compact }: { pick: Recommendation; placement: string; first?: boolean; compact?: boolean }) {
   const { sku } = pick;
   const shop = firstShopLink(sku);
   const [useStatus, setUseStatus] = useState<"idle" | "started" | "saved" | "error">("idle");
@@ -61,14 +64,26 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
     setUseStatus(saved ? "saved" : "error");
   }
 
+  const Name = compact ? "h3" : "h2";
+  const px = compact ? 84 : 104;
+  const seen = compact ? [] : SPOTS.filter((spot) => pick.fromCamera.includes(SPOT[spot].concern));
+
   return (
-    <article data-testid="product-card" style={{ padding: "20px 0 22px", borderTop: first ? undefined : "1px solid var(--line)", paddingTop: first ? 0 : 22 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "104px 1fr", gap: 16, alignItems: "center" }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={sku.image} alt="" width={440} height={440} loading={first ? "eager" : "lazy"} style={{ width: 104, height: 104, borderRadius: 12, objectFit: "cover" }} />
+    <article data-testid="product-card" style={{ paddingBottom: compact ? 0 : 22, borderTop: first ? undefined : "1px solid var(--line)", paddingTop: first ? 0 : 22 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `${px}px 1fr`, gap: compact ? 14 : 16, alignItems: "center" }}>
+        <div style={{ position: "relative" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={sku.image} alt="" width={440} height={440} loading={first ? "eager" : "lazy"} style={{ display: "block", width: px, height: px, borderRadius: 12, objectFit: "cover" }} />
+          {/* The dabs of the readings it was matched on; the sentence below names them. */}
+          {seen.length > 0 && (
+            <span data-testid="seen-in-photo" style={{ position: "absolute", insetInlineEnd: -9, bottom: -7, display: "flex" }}>
+              {seen.map((spot) => <Dab key={spot} spot={spot} size={30} style={{ marginInlineStart: -8, boxShadow: "0 0 0 2px var(--paper)" }} />)}
+            </span>
+          )}
+        </div>
         <div style={{ minWidth: 0 }}>
           <p className="small" style={{ fontWeight: 600 }}>{t(sku.brand)}</p>
-          <h2 id={nameId} className="d3" style={{ marginTop: 2 }}>{t(sku.name)}</h2>
+          <Name id={nameId} className="d3" style={{ marginTop: 2 }}>{t(sku.name)}</Name>
           <PackName sku={sku} />
           <p className="small" style={{ marginTop: 5 }}>
             {[sku.texture && t(sku.texture), sku.volume && t(sku.volume), t("정가 {price}", { price: inline(budgetBand(sku.price)) })].filter(Boolean).join(" · ")}
@@ -81,7 +96,7 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
 
       <CommerceDisclosure merchant={shop.merchant} style={{ marginTop: 10 }} />
       <a
-        href={commerceOutHref(sku.id, shop.merchant, placement)}
+        href={commerceOutHref(sku.id, shop.merchant, placement, getLang())}
         target="_blank"
         rel="noopener noreferrer"
         onClick={(event) => {
@@ -95,12 +110,14 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
           recordFunnelEvent("commerce_clicked", { placement, merchant: shop.merchant });
         }}
         aria-describedby={nameId}
-        className="btn btn-ink btn-sm"
+        className={compact ? "btn btn-line btn-sm" : "btn btn-ink btn-sm"}
         style={{ marginTop: 8, minHeight: 50 }}
       >
         {shopLinkLabel(shop)}
       </a>
 
+      {!compact && (
+      <>
       <details style={{ marginTop: 6 }}>
         <summary aria-describedby={nameId} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: "var(--tap-min)", fontSize: 14.5, fontWeight: 600, color: "var(--ink-soft)" }}>
           {t("성분과 특징")}
@@ -126,6 +143,8 @@ export function ProductCard({ pick, placement, first }: { pick: Recommendation; 
       <p role="status" className={useStatus === "error" ? undefined : "sr-only"} style={useStatus === "error" ? { margin: "8px 0 0", fontSize: 14, color: "var(--alert)" } : undefined}>
         {useStatus === "error" ? t("저장하지 못했어요. 브라우저 저장공간을 확인한 뒤 다시 시도해 주세요.") : useStatus === "saved" ? t("사용 시작일을 기록했어요.") : ""}
       </p>
+      </>
+      )}
     </article>
   );
 }

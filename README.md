@@ -1,14 +1,14 @@
 # ARU
 
-**A K-beauty web app that finds the cosmetics that suit your skin in five questions, and uses the camera to see whether today differs from your usual.**
+**A K-beauty web app that picks cosmetics for your skin from a photo of your face or five questions, and shows whether today differs from your usual.**
 
 [한국어](README.ko.md) | English
 
 [Open the service](https://aru-beauty.vercel.app) · [3-minute video](https://youtu.be/oc-ccLo-yn0) · [Validation with clinics and cosmetics companies](docs/poc/README.md) (Korean) · [Engineering guide](docs/engineering-guide.md)
 
-| 1. Start the test | 2. Learn your texture | 3. Look with the camera | 4. Compare with your usual |
-|---|---|---|---|
-| ![Home screen: What texture is your skin?](docs/images/readme/en-home.webp) | ![Result screen: your skin is Cream](docs/images/readme/en-type.webp) | ![Camera screen saying the face is farther than last time](docs/images/readme/en-scan.webp) | ![Comparison card: redness more than usual](docs/images/readme/en-compare.webp) |
+| 1. Start | 2. Take a photo | 3. See today's focus | 4. Learn your texture | 5. Compare with your usual |
+|---|---|---|---|---|
+| ![Home screen: What goes on my face today?](docs/images/readme/en-home.webp) | ![Camera screen saying the face is farther than last time](docs/images/readme/en-scan.webp) | ![Photo result: today's focus is slight redness on the cheeks, with one product under it](docs/images/readme/en-point.webp) | ![Result screen: your skin is Cream](docs/images/readme/en-type.webp) | ![Comparison card: redness more than usual](docs/images/readme/en-compare.webp) |
 
 <sub>Every screen here was captured from the build of 2026-12-29. The face on the camera screen is computer-drawn, not a real person, and the earlier photos and weekly entries are examples.</sub>
 
@@ -17,8 +17,8 @@
 | Question | Answer |
 |---|---|
 | **Who it is for** | K-beauty buyers with too many products to choose from, and people who want to look back at whether something new suited them |
-| **What it does** | Names your skin after one of eight cosmetic textures, then shows up to three products per category with the reason each was picked |
-| **What it needs** | Five questions. No account and no photo. The camera is there only if you want it |
+| **What it does** | Points at the one place in your photo to start with and shows a product for it. With the questions answered, it names your skin after one of eight cosmetic textures and shows up to three products per category with the reason each was picked |
+| **What it needs** | One photo of your face, or five questions. Do both and they count together. No account, and the questions alone go all the way |
 | **Where it runs** | A phone browser, in Korean, English, Japanese, Simplified Chinese and Arabic |
 | **Where the photo goes** | By default it is read on the phone and not saved. Anything that sends it elsewhere is switched on only by a separate consent |
 | **Is it medical** | No. It is a preference label for choosing cosmetics. It does not diagnose or treat |
@@ -36,21 +36,53 @@
 
 ```mermaid
 flowchart LR
-    A(["Home, or a link<br/>from a friend"]) --> B["Five questions"]
+    A(["Home"]) --> G["Photo of your face"]
+    G --> P["Today's focus<br/>one place, one product"]
+    P --> E
+    P --> B["Five questions"]
+    A -- "no photo" --> B
+    G -. "if none can be taken" .-> B
+    L(["A link from a friend"]) --> B
     B --> C["Your texture<br/>one of eight"]
     C --> D["Matching products<br/>morning and evening routine"]
     D --> E["Retailers"]
     C --> F["Send it to a friend<br/>see what you could share"]
-    C -. "only if you want" .-> G["Look with the camera"]
-    A -. "only if you want" .-> G
-    G -- "the reading joins the result" --> C
+    C -. "add a photo<br/>and pick again" .-> G
     D --> H["Weekly log<br/>three taps"]
     H -- "again next week" --> H
     G -- "scan again another day" --> I["Compared with your usual"]
 ```
 
-Refusing the camera, or a camera that fails, never blocks the way through the questions. A poor photo is left out of the
+Refusing the camera, or a camera that fails, never blocks the way through the questions. When it is too dark, or the photo
+keeps failing, a way to the questions appears under the photo button after 15 seconds. When the browser inside KakaoTalk or
+Instagram blocks the camera, the address can be copied and opened in Safari or Chrome. A poor photo is left out of the
 recommendation, and the result says so.
+
+### Today's focus
+
+The camera reads three things, and each has one colour and texture of its own. The drawing on the home screen, the mark on
+your photo and the mark on a product are the same, so you can see which part of your face a product was picked for.
+
+| Reading | Where | Colour and texture | Ingredients looked at first |
+|---|---|---|---|
+| Oil | Forehead and nose | Blue water gel | Sebum balance |
+| Redness | Cheeks | Pink cream | Soothing |
+| Pores/texture | Cheeks | Green jelly | Texture care |
+
+The strongest reading that the picks use is today's focus; oil that is only slight is not used. When nothing stands out,
+there is no focus and no product. The photo on the result screen is there only while that screen is open and is saved nowhere.
+
+### Where the shop button goes
+
+| Screen language | First button | Searches for |
+|---|---|---|
+| Korean | Olive Young, then Naver and Coupang | The Korean product name |
+| English | Web search | The English product name and "buy" |
+| Japanese, Chinese, Arabic | Web search | The English product name and that language's word for buying |
+
+Shops abroad sell under the English name, so this way the first link was a shop abroad for 20 of the 22 products. By the
+Korean name it was 2. These were counted on 2026-12-29 with a web search other than Google, and whether those shops deliver
+to a reader's country was not checked.
 
 ## Screens
 
@@ -163,7 +195,7 @@ reading follow when the skin changes? Is it better than today's formula? Results
 with fewer than 20 people is reported as "not evaluated".
 
 A partner's participants leave no photo behind, not even on the phone. Only the numbers read from it and a participant
-number go into the file.
+number go into the file. Their screens show no products and no button to the consumer questions.
 
 What to prepare, the schedule of a day and the measurements template are in [docs/poc/README.md](docs/poc/README.md)
 (Korean). No partner has run it yet.
@@ -187,7 +219,7 @@ result. Whatever is on the phone can be deleted on the [privacy screen](https://
 | Area | Status | What it needs next |
 |---|---|---|
 | Web service | Live in five languages | Measurement switched on, which waits for the blanks in its notice and a legal check |
-| Camera | Basic flow checked on one Android phone, before the December redesign | Real iPhones, and more kinds of light |
+| Camera | Basic flow checked on one Android phone, before the December redesign | Real iPhones, the browsers inside KakaoTalk and Instagram, and more kinds of light |
 | Own AI model | `scan-3` in use, checked on drawn faces only | Real people's photos and measurements |
 | Validation with partners | Procedure, templates and report tool ready | A first partner |
 | Email reminders | Code finished | A verified sending domain and a real delivery test |

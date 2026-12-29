@@ -1,3 +1,6 @@
+import type { Lang } from "./i18n/core";
+import { EN } from "./i18n/en";
+
 // One runtime list, with the type derived from it, so the override audit can check
 // a merchant key against the same source the type comes from.
 export const MERCHANT_IDS = ["oliveyoung", "naver-shopping", "coupang", "global-search"] as const;
@@ -40,8 +43,17 @@ export function coupangSearchUrl(query: string) {
   return `https://www.coupang.com/np/search?q=${encodeURIComponent(query)}`;
 }
 
-export function globalSearchUrl(query: string) {
-  return `https://www.google.com/search?q=${encodeURIComponent(`${query} Korean skincare buy`)}`;
+/** The word a shopper adds to be shown shops, where it is not "buy". */
+const TO_BUY: Partial<Record<Lang, string>> = { ja: "通販", zh: "购买", ar: "شراء" };
+
+/**
+ * Web results for a reader outside Korea, by the English name their shops list. Searched by the
+ * Korean name, the first link led to a shop abroad for 2 of the 22 products, and by the English
+ * one for 20 (docs/redesign-2026-12.md, section 10).
+ */
+export function globalSearchUrl({ brand, name }: Pick<CommerceProduct, "brand" | "name">, lang?: Lang) {
+  const words = [EN[brand] ?? brand, EN[name] ?? name, (lang && TO_BUY[lang]) || "buy"];
+  return `https://www.google.com/search?q=${encodeURIComponent(words.join(" "))}`;
 }
 
 export function buildCommerceLinks(product: CommerceProduct): CommerceLink[] {
@@ -80,7 +92,7 @@ export function buildCommerceLinks(product: CommerceProduct): CommerceLink[] {
     {
       merchant: "global-search",
       label: "Global search",
-      href: globalSearchUrl(query),
+      href: globalSearchUrl(product),
       note: "해외에서 구매 가능한지 확인해요",
       kind: "global",
       region: "GLOBAL",
@@ -94,8 +106,10 @@ export function primaryCommerceLink<T extends { commerceLinks: CommerceLink[] }>
   return [...product.commerceLinks].sort((a, b) => a.priority - b.priority)[0];
 }
 
-export function commerceOutHref(skuId: string, merchant: MerchantId, placement: string) {
+/** `lang` is the reader's. It goes along only where it changes the search. */
+export function commerceOutHref(skuId: string, merchant: MerchantId, placement: string, lang?: Lang) {
   const params = new URLSearchParams({ sku: skuId, merchant, placement });
+  if (merchant === "global-search" && lang && TO_BUY[lang]) params.set("lang", lang);
   return `/api/out?${params.toString()}`;
 }
 

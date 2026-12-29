@@ -8,10 +8,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Project Overview
 
-**아루 ARU** is a K-beauty web app: five questions tell a visitor which of eight cosmetic
-textures their skin is closest to, and which products and routine suit it. An on-device
-camera reading (MediaPipe), optional cloud vision (Gemini/OpenAI) and a research-grade ML
-training loop sit behind it. It ships in five languages: Korean, English, Japanese,
+**아루 ARU** is a K-beauty web app: a photo of the face, read on the device (MediaPipe),
+points at one place to start with and one product for it, and five questions tell a visitor
+which of eight cosmetic textures their skin is closest to, and which products and routine
+suit it. Optional cloud vision (Gemini/OpenAI) and a research-grade ML training loop sit
+behind it. It ships in five languages: Korean, English, Japanese,
 Simplified Chinese, and Arabic with right-to-left layout. The product was rebuilt in
 December 2026; [docs/redesign-2026-12.md](docs/redesign-2026-12.md) says what changed and why.
 
@@ -20,7 +21,7 @@ December 2026; [docs/redesign-2026-12.md](docs/redesign-2026-12.md) says what ch
 2. Up to three Korean beauty SKUs per category (Olive Young, Naver, Coupang, web search) and a routine
 3. The type is shared as `/t/<lang>/<type>`; a friend's result is compared on the way back (`lib/share-type.ts`)
 4. A three-tap weekly log on the device (`lib/skin-log.ts`) shows the weeks before and after a product
-5. Optional: the camera (oil, redness, pores on the device), with cloud enrichment only after consent
+5. The camera (oil, redness, pores on the device) is the first button on the home screen and can be skipped: the photo, today's point and one product (`lib/face-map.ts`), with cloud enrichment only after consent
 6. Researchers export labeled crops + consent logs → offline ML pipeline trains MobileNetV3-small on K-beauty selfies
 
 **Why This Matters:**
@@ -183,7 +184,8 @@ USER JOURNEY:
   /report (type → products → routine)
     ↓ share the type, open a shop, start using a product
   /log (weekly, three taps)   /care (every shop)   /studio (share image)   /checkin (2 and 4 weeks)
-  /scan is an optional step from / or /report: camera + quality gate, then back to the result
+  /scan is the first button on / and a step from /report: camera + quality gate, today's point
+  with one product, then the questions or the result. Never required
   sessionStorage holds the answers and the reading; the last result is mirrored to localStorage
 
 BACKEND API:

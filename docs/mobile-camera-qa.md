@@ -195,3 +195,9 @@ None of these has been checked on a physical phone yet.
 - Checks that pass show a mark as well as a colour.
 - `/studio`: sharing and saving the image on an iPhone keeps the texture in the picture.
 - The tab bar and sticky buttons clear the home indicator.
+- Open `/scan` from a link in KakaoTalk, Instagram and LINE, and note whether that app's own
+  browser asks for the camera or refuses at once. After a refusal the questions are the main
+  button, and the address from `이 페이지 주소 복사하기` opens in Safari or Chrome.
+- In a dark room, `카메라 없이 질문 5개로 시작하기` appears under the capture button after 15 seconds.
+- `/scan?staff=1` as P999 on the study phone: the camera opens at the top of the screen,
+  `다시 찍기` sits under the question about the photo, and no button leads to `/survey`.

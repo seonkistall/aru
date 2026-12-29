@@ -24,7 +24,7 @@ const onTab = (page: Page, index: number) => expect(page.getByRole("tab").nth(in
 
 test("after the test, Back goes from the products to the type and then home, never to a question", async ({ page }) => {
   await page.goto("/");
-  await page.locator("[data-primary-action]").click();
+  await page.getByTestId("hero-quiz").click();
   await page.waitForURL("**/survey");
   await finishQuiz(page);
 

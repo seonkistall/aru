@@ -152,12 +152,12 @@ test.describe("conversion-path accessibility", () => {
     await primary("/report, products", page.getByTestId("type-reveal").getByRole("button").nth(1));
   });
 
-  test("everything written on the eight texture colours clears its floor", async ({ page }) => {
+  test("everything written on the colours of the first screen clears its floor", async ({ page }) => {
     await seed(page);
     await page.goto("/");
     const hero = page.locator("main section").first();
     const swatches = hero.getByRole("group").getByRole("button");
-    await expect(swatches).toHaveCount(8);
+    await expect(swatches).toHaveCount(3);
     const seen = new Set<string>();
     for (const swatch of await swatches.all()) {
       const colour = await swatch.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -168,17 +168,16 @@ test.describe("conversion-path accessibility", () => {
       const name = await swatch.getAttribute("aria-label");
       await expectReadable(hero.getByRole("heading", { level: 1 }), `${name}: headline`);
       for (const line of await hero.locator("p").all()) await expectReadable(line, `${name}: line`);
-      await expectReadable(hero.locator('a[href="/scan"]'), `${name}: camera link`);
+      for (const link of await hero.getByRole("link").all()) await expectReadable(link, `${name}: ${await link.innerText()}`);
     }
-    expect(seen.size, "eight textures, eight colours").toBe(8);
+    expect(seen.size, "three readings, three colours").toBe(3);
   });
 
   /**
-   * The case above reads the block's colour. On a short phone the picture of the texture
-   * comes down behind the line that names it, and its shadow is darker than the block, so
-   * this one reads the pixels: what is really behind each letter, once the letters are gone.
+   * The case above reads the block's colour. The line that names a reading is laid over the
+   * drawn shoulders, so this one reads the pixels: what is really behind each letter, once the letters are gone.
    */
-  test("the line over the texture picture clears its floor on a short phone", async ({ browser }) => {
+  test("the line over the drawing clears its floor on a short phone", async ({ browser }) => {
     test.setTimeout(90_000);
     const low: string[] = [];
     for (const [lang, width, height] of [["en", 360, 640], ["ar", 360, 640], ["en", 320, 568]] as const) {
@@ -192,7 +191,7 @@ test.describe("conversion-path accessibility", () => {
       const hero = page.locator("main section").first();
       const line = hero.locator('p[aria-live="polite"]');
       const swatches = hero.getByRole("group").getByRole("button");
-      await expect(swatches).toHaveCount(8);
+      await expect(swatches).toHaveCount(3);
       for (const swatch of await swatches.all()) {
         const colour = await swatch.evaluate((element) => getComputedStyle(element).backgroundColor);
         await swatch.click();

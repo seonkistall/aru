@@ -264,6 +264,7 @@ beforeEach(async () => {
     location: { search: "", pathname: "/scan" },
     setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
     clearTimeout: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
+    scrollTo: () => {},
     ...listen(new Map()),
   });
   vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });

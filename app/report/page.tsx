@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { budgetLabel, inline, isSurvey, listed, paragraph, recommend, type RecoResult, type RoutineStep, type ScanReads, type Survey } from "@/lib/recommend";
+import { budgetLabel, inline, isSurvey, listed, paragraph, recommend, scanSignalConcerns, type RecoResult, type RoutineStep, type ScanReads, type Survey } from "@/lib/recommend";
 import { recordFunnelEvent, recordPageView } from "@/lib/funnel";
 import { isScanReads, isSkinReads, loadLastResult, nextStamp, saveLastResult } from "@/lib/last-result";
 import { ProductCard } from "@/app/components/product-card";
@@ -12,7 +12,9 @@ import { ScanHistoryStrip } from "@/app/components/scan-history-strip";
 import { TypeAxes } from "@/app/components/type-axes";
 import { SharedShelf } from "@/app/components/shared-shelf";
 import { ArrowIcon, MoonIcon, ShareIcon, SunIcon } from "@/app/components/brand";
+import { DrawnFace } from "@/app/components/drawn-face";
 import { TextureImage, texBg } from "@/app/components/texture-image";
+import { SPOT, SPOTS, todaysPoint } from "@/lib/face-map";
 import { localizedNarrative, type SkinReads } from "@/lib/skin";
 import { ReengageOptIn } from "@/app/components/reengage-optin";
 import { buildReportTrust } from "@/lib/report-trust";
@@ -407,7 +409,7 @@ export default function Report() {
             <p aria-hidden className="small" style={{ textAlign: "center", marginTop: shareNote ? 10 : 0 }}>{shareNote}</p>
 
             {reads ? (
-              <CameraReading reads={reads} scanApplied={result.scanApplied} />
+              <CameraReading reads={reads} scanApplied={todaysPoint(scan) !== null} />
             ) : (
               <section style={section}>
                 <h2 className="d3">{t("카메라로 한 번 더 볼 수 있어요")}</h2>
@@ -440,6 +442,7 @@ export default function Report() {
               ))}
             </div>
             {result.note && <p className="small" style={{ marginTop: 14 }}>{t(result.note)}</p>}
+            {result.scanApplied && todaysPoint(scan) && <PhotoStrip scan={scan} />}
 
             {result.picks.length > 0 ? (
               <div style={{ marginTop: 18 }}>
@@ -456,6 +459,9 @@ export default function Report() {
                 <Link href="/care" className="btn btn-line" style={{ marginTop: 8 }}>{t("제품과 상담 정보 보기")}</Link>
               </section>
             )}
+
+            {/* Under the products: above them it pushes the first shop button off the screen. */}
+            {!scan && <PhotoStrip scan={null} />}
 
             <section style={section}>
               <h2 className="d3" id="budget-label">{t("가격대")}</h2>
@@ -543,6 +549,32 @@ const tag: React.CSSProperties = { display: "inline-flex", alignItems: "center",
 const toast: React.CSSProperties = { position: "absolute", bottom: "calc(100% + 8px)", insetInline: 0, zIndex: 1, width: "fit-content", margin: "0 auto", padding: "9px 14px", borderRadius: 10, background: "var(--paper)", color: "var(--ink)", fontSize: 14, lineHeight: 1.45, textAlign: "center" };
 const summaryRow: React.CSSProperties = { minHeight: "var(--tap-min)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 };
 
+/** What the photo had to do with the products under it, or without one, how to add it. */
+function PhotoStrip({ scan }: { scan: ScanReads }) {
+  const point = todaysPoint(scan);
+  const seen = SPOTS.filter((spot) => scanSignalConcerns(scan).includes(SPOT[spot].concern));
+  const colour = texBg(SPOT[point ?? "redness"].texture);
+  return (
+    <section data-testid="photo-strip" style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 14, paddingInlineEnd: 16, borderRadius: 16, overflow: "hidden", background: colour, "--block": colour } as React.CSSProperties}>
+      <div style={{ height: 112, flexShrink: 0, alignSelf: "flex-end", marginTop: 8, marginInlineStart: -4 }}><DrawnFace lit={point ? seen : undefined} /></div>
+      <div style={{ minWidth: 0, padding: "12px 0" }}>
+        {point ? (
+          <>
+            <p style={stripLine}>{t("사진에서 본 곳")}</p>
+            <p style={{ ...stripLine, fontSize: 17, fontWeight: 700 }}>{seen.map((spot) => <span key={spot} style={{ display: "block" }}>{t(SPOT[spot].place)} · {t(SPOT[spot].label)}</span>)}</p>
+          </>
+        ) : (
+          <>
+            <p style={{ ...stripLine, fontWeight: 700 }}>{t("얼굴을 찍으면 이마와 볼까지 보고 골라요")}</p>
+            <Link href="/scan" className="link">{t("얼굴 찍고 다시 고르기")}</Link>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+const stripLine: React.CSSProperties = { margin: 0, fontSize: 15, lineHeight: 1.4, color: "var(--ink)" };
+
 function RoutineHalf({ label, steps, half }: { label: string; steps: RoutineStep[]; half: "am" | "pm" }) {
   return (
     <section style={{ marginTop: 30 }}>
@@ -615,8 +647,14 @@ function CameraReading({ reads, scanApplied }: { reads: SkinReads; scanApplied: 
       {trust.reasons.map((reason) => (
         <p key={reason} style={{ margin: "6px 0 0", fontSize: 14, color: "var(--alert)" }}>{t(reason)}</p>
       ))}
-      <p className="small" style={{ marginTop: 12 }}>{t("참고용 분석이며 조명과 각도에 따라 달라질 수 있어요.")}</p>
-      <p className="small">{t("사진에서 보이는 특징을 보고 고른 화장품 추천이에요. 의료 진단이 아니에요.")}</p>
+      {scanApplied ? (
+        <>
+          <p className="small" style={{ marginTop: 12 }}>{t("참고용 분석이며 조명과 각도에 따라 달라질 수 있어요.")}</p>
+          <p className="small">{t("사진에서 보이는 특징을 보고 고른 화장품 추천이에요. 의료 진단이 아니에요.")}</p>
+        </>
+      ) : (
+        <p className="small" style={{ marginTop: 12 }}>{t("조명, 각도, 메이크업에 따라 달라질 수 있는 참고용 분석이에요. 피부 질환을 진단하지 않아요.")}</p>
+      )}
     </section>
   );
 }

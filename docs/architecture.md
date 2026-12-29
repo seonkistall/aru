@@ -8,11 +8,13 @@
 ```mermaid
 flowchart LR
     subgraph Client["📱 클라이언트 (Next.js 16 / 브라우저)"]
-        HOME[홈 /] --> SURVEY[질문 5개 /survey]
+        HOME[홈 /] --> SCAN[촬영·오늘의 포인트 /scan]
+        HOME --> SURVEY[질문 5개 /survey]
         TYPE["공개 제형 페이지 /t/언어/타입"] --> SURVEY
         SURVEY --> REPORT[제형·제품·루틴 /report]
-        REPORT -.선택.-> SCAN[촬영 /scan]
+        REPORT -.선택.-> SCAN
         SCAN --> SURVEY
+        SCAN -- 이미 답했다면 --> REPORT
         REPORT --> LOG[주간 기록 /log]
         REPORT -- 친구에게 보내기 --> TYPE
         REPORT --> CARE[케어 /care]
@@ -37,7 +39,7 @@ flowchart LR
     end
 
     SCAN -- "동의 시 피부 ROI 크롭" --> ANALYZE --> GEM
-    CARE & REPORT --> OUT -- "UTM + 허용목록 302" --> SHOP
+    CARE & REPORT & SCAN --> OUT -- "UTM + 허용목록 302" --> SHOP
     OPS -- "SYNC_TOKEN + 오리진 가드" --> SYNC --> SB
     REPORT -- "명시적 이메일 구독" --> REENGAGE --> SB
     REENGAGE --> EMAIL
@@ -127,7 +129,7 @@ flowchart TD
     B --> C["이유 문구: 제품 정보와 답변으로 브라우저에서 작성<br/>모든 카피 efficacyClean() 필터 (의료 클레임 차단)"]
     B --> D["routineFor(): 아침/저녁 루틴<br/>단계별 왜(실신호 근거) + 주기 칩<br/>스캔 미적용 시 설문 근거만 사용"]
     C & D --> E[리포트]
-    E --> F["/api/out?sku&merchant&placement<br/>허용목록 검증 + UTM + 파트너 오버라이드<br/>(COMMERCE_LINK_OVERRIDES_JSON)"]
+    E --> F["/api/out?sku&merchant&placement(&lang)<br/>허용목록 검증 + UTM + 파트너 오버라이드<br/>(COMMERCE_LINK_OVERRIDES_JSON)"]
     F --> G[올리브영 · 네이버 · 쿠팡 · 글로벌]
     E --> H["공유 카드 /studio<br/>제형 이미지와 공개 제형 주소 → Web Share"]
     G -.클릭 기록.-> I[care intents → 제휴 협상 지표]
