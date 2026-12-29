@@ -8,11 +8,13 @@
 ```mermaid
 flowchart LR
     subgraph Client["📱 클라이언트 (Next.js 16 / 브라우저)"]
-        HOME[홈 /] --> SURVEY[질문 5개 /survey]
+        HOME[홈 /] --> SCAN[촬영·오늘의 포인트 /scan]
+        HOME --> SURVEY[질문 5개 /survey]
         TYPE["공개 제형 페이지 /t/언어/타입"] --> SURVEY
         SURVEY --> REPORT[제형·제품·루틴 /report]
-        REPORT -.선택.-> SCAN[촬영 /scan]
+        REPORT -.선택.-> SCAN
         SCAN --> SURVEY
+        SCAN -- 이미 답했다면 --> REPORT
         REPORT --> LOG[주간 기록 /log]
         REPORT -- 친구에게 보내기 --> TYPE
         REPORT --> CARE[케어 /care]
@@ -37,7 +39,7 @@ flowchart LR
     end
 
     SCAN -- "동의 시 피부 ROI 크롭" --> ANALYZE --> GEM
-    CARE & REPORT --> OUT -- "UTM + 허용목록 302" --> SHOP
+    CARE & REPORT & SCAN --> OUT -- "UTM + 허용목록 302" --> SHOP
     OPS -- "SYNC_TOKEN + 오리진 가드" --> SYNC --> SB
     REPORT -- "명시적 이메일 구독" --> REENGAGE --> SB
     REENGAGE --> EMAIL
