@@ -116,7 +116,7 @@ flowchart TB
     C --> G
     subgraph G["4. Four gates"]
         direction LR
-        G1["Beats today's model on<br/>people neither has met?"] ~~~ G2["Beats the old way of teaching<br/>on the same faces?"] ~~~ G3["No worse on<br/>any skin tone?"] ~~~ G4["Reports no change<br/>that did not happen?"]
+        G1["Beats today's model on<br/>people neither has met?"] ~~~ G2["Beats the old way of teaching<br/>on the same faces?"] ~~~ G3["No worse on any skin tone<br/>or on bare faces?"] ~~~ G4["Reports no change<br/>that did not happen?"]
     end
     G -- "all passed" --> H["Becomes the model"]
     G -- "any failed" --> I["Today's model stays"]

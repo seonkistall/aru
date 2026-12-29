@@ -20,7 +20,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { parseArgs } from "node:util";
 import "./app-modules.mjs";
 import { captureLight, FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
-import { answerErrors, byTone, changeErrors, compare, decide, diaryReport, formulaReader, modelReader, report, wobble, worth } from "./evaluate.mjs";
+import { among, answerErrors, byTone, changeErrors, compare, decide, diaryReport, formulaReader, modelReader, report, wobble, worth } from "./evaluate.mjs";
 import { faces } from "./faces.mjs";
 import { joinVisits, measuredAnswers, readMeasurements, readPhotos } from "./instruments.mjs";
 import { PEOPLE_NEEDED, readLabels } from "./labels.mjs";
@@ -90,6 +90,7 @@ const drawn = compare(before, after, run);
 const usual = reigning && (history.filter((round) => round.kept).at(-1).recipe ?? { ...FIRST_RECIPE, inputs: reigning.mean.length });
 const alike = usual && compare(changeErrors(people, modelReader(taughtBy(usual))), after, run);
 const tones = byTone(people, before, after, run);
+const bare = among(people, (row) => row.bare, before, after, run);
 const [next, now, formula] = [report(people, read), report(people, rival), report(people, formulaReader)];
 const real = reigning && check.length ? compare(answerErrors(check, rival), answerErrors(check, read), run) : null;
 
@@ -99,6 +100,7 @@ const range = ({ gain, low, high }) => `lower by ${gain} (95% range ${low} to ${
 say(`Error in the change it reports, against ${reigning ? "today's model" : "the formula"}: ${range(drawn)}.`);
 if (alike) say(`Against today's recipe on the same faces: ${range(alike)}.`);
 for (const [tone, row] of Object.entries(tones)) say(`  ${tone} skin, ${row.people} people: ${range(row)}.`);
+say(`  nothing on the face, ${bare.people} people: ${range(bare)}.`);
 if (real) say(`Distance from the answers of ${new Set(check.map((row) => row.person)).size} real people: ${range(real)}.`);
 
 const { pairs, ...steady } = wobble(people, read, (a, b) => sameLight(captureLight(a), captureLight(b)));
@@ -106,12 +108,12 @@ const answers = { wobble: steady, worth: worth(people, read) };
 // What people would have been told. Only a false alarm decides anything.
 const weekly = diaryReport(await faces("diaries", seed + 700_000, Number(options.diaries)), read, captureLight, (log) => compareWithUsual(log, answers));
 say(`A photo a week, as the app would answer: ${JSON.stringify(weekly)}`);
-const { kept, why } = decide({ drawn, alike, real, tones, falseAlarm: weekly.week8.falseAlarm, next, now }, history);
+const { kept, why } = decide({ drawn, alike, real, tones, bare, falseAlarm: weekly.week8.falseAlarm, next, now }, history);
 const version = `scan-${run}`;
 say(kept ? `Kept: ${version} takes over, ${why}.` : `Not kept: ${why}.`);
 
 if (!options["dry-run"]) {
   if (kept) writeFileSync(WEIGHTS, `${JSON.stringify({ version, ...learned, ...answers })}\n`);
-  const line = { run, date: new Date().toISOString().slice(0, 10), against: reigning?.version ?? "formula", kept, why, inputs: FEATURE_NAMES, recipe, tried, faces: taught.length, people: people.length, labels: { people: labels.people, teach: labels.teach.length, check: labels.check.length }, measured: { people: measured.people, teach: measured.teach.length, check: measured.check.length }, drawn, alike, real, tones, challenger: next, rival: now, formula, ...answers, alikePairs: pairs, weekly };
+  const line = { run, date: new Date().toISOString().slice(0, 10), against: reigning?.version ?? "formula", kept, why, inputs: FEATURE_NAMES, recipe, tried, faces: taught.length, people: people.length, labels: { people: labels.people, teach: labels.teach.length, check: labels.check.length }, measured: { people: measured.people, teach: measured.teach.length, check: measured.check.length }, drawn, alike, real, tones, bare, challenger: next, rival: now, formula, ...answers, alikePairs: pairs, weekly };
   appendFileSync(HISTORY, `${JSON.stringify(line)}\n`);
 }

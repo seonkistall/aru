@@ -6,7 +6,7 @@ import { availableParallelism } from "node:os";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import "./app-modules.mjs";
 import { scanFeatures } from "../../lib/scan-model/features.ts";
-import { anotherDay, changedSkin, driftedSkin, glassesFor, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
+import { anotherDay, changedSkin, driftedSkin, glassesFor, isBare, loadMesh, randomScene, renderScene, samePerson, samePhone } from "./render.mjs";
 
 /**
  * @param {"taught" | "people" | "diaries"} job faces to learn from, each on two days in one place,
@@ -95,7 +95,7 @@ async function work({ job, from, to }) {
       changed: [changedSkin(later, STEP), 3],
       elsewhere: [samePhone(home, samePerson(who, randomScene(person * 10 + 3, "unseen"))), 4],
     };
-    const row = { person, melanin: who.melanin, y: [who.oil, who.redness, who.texture], moved: [who.oil, who.redness, who.texture].map((v) => (v > 0.5 ? -STEP : STEP)) };
+    const row = { person, melanin: who.melanin, bare: isBare(who), y: [who.oil, who.redness, who.texture], moved: [who.oil, who.redness, who.texture].map((v) => (v > 0.5 ? -STEP : STEP)) };
     for (const [name, [scene, shot]] of Object.entries(pictures)) {
       const frame = renderScene(mesh, scene, { shot });
       row[name] = { x: short(scanFeatures(frame, frame.landmarks)), formula: formula(frame) };

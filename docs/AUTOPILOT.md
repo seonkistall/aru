@@ -260,9 +260,9 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
   Take one, then run the round (step 4 of a cycle). Oil was done in round 2 (cycle 129). Left:
   make-up on one day reads as less redness to two in three; texture is found for 60% after eight
   weeks, and for 12% of people who always wear glasses; a full beard is not drawn (stubble is, on one face in five);
-  and a round judges bare faces and any condition together, so a model that is worse on bare
-  faces can be kept. Round 3 (2026-12-29) added the control arm and the scores by skin tone, and
-  taught the change between two days. A person can now take a make-up day out of the comparison
+  Round 3 (2026-12-29) added the control arm and the scores by skin tone, and
+  taught the change between two days. Since then a round also turns down a model that is worse on
+  faces with nothing on them (scan-3 is better than scan-2 there too, on 67 of 200 new people). A person can now take a make-up day out of the comparison
   themselves. `docs/scan-model.md`.
 - [OWNER] **Ten people, two days.** Filed 2026-12-27 (cycle 129). Nobody has checked the
   comparison on a real face, and no existing photo collection can stand in for it

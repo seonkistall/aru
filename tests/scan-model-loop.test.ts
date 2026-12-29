@@ -57,7 +57,7 @@ describe("who wins", () => {
   const errors = (oil: number, redness = 0.05) => ({ oil: { error: oil }, redness: { error: redness }, texture: { error: 0.09 } });
   const quiet = { oil: 0, redness: 0.02, texture: 0.05 };
   const tones = { light: better, middle: same, dark: same };
-  const round = (over: object) => ({ drawn: better, alike: better, real: null, tones, falseAlarm: quiet, next: errors(0.12), now: errors(0.14), ...over });
+  const round = (over: object) => ({ drawn: better, alike: better, real: null, tones, bare: same, falseAlarm: quiet, next: errors(0.12), now: errors(0.14), ...over });
 
   it("real people outrank drawn ones, both ways", () => {
     expect(decide(round({ drawn: worse, real: better, next: errors(0.12, 0.08) }), []).kept).toBe(true);
@@ -76,6 +76,8 @@ describe("who wins", () => {
 
   it("not when one skin tone pays for it", () => {
     expect(decide(round({ tones: { ...tones, dark: worse } }), []).why).toBe("worse for dark skin");
+    // Learning what hair or a beard looks like must not be paid for by faces without any.
+    expect(decide(round({ bare: worse }), []).why).toBe("worse on bare faces");
   });
 
   it("never when it tells people their skin changed and it did not, whoever it is better for", () => {

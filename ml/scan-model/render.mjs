@@ -166,6 +166,9 @@ export function randomScene(seed, family) {
   };
 }
 
+/** Nothing on this person's face. A thing drawn on a face from now on has to be named here too. */
+export const isBare = ({ fringe, sides, stubble, glasses }) => !fringe && !sides && !stubble && !glasses;
+
 /** The same person's skin and head in another picture's light, framing and camera. */
 export function samePerson(person, light) {
   const { oil, redness, texture, melanin, shape, freckles, fringe, sides, hair, stubble, spots, seed } = person;

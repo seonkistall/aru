@@ -108,13 +108,12 @@ export function report(people, read) {
 export const TONES = ["light", "middle", "dark"];
 const toneOf = ({ melanin }) => TONES[Math.min(2, Math.max(0, Math.floor(((melanin - 0.05) / 0.95) * 3)))];
 
-/** The challenger against today's model on the people of each skin tone, and how far off it is. */
-export function byTone(people, now, next, seed) {
-  return Object.fromEntries(TONES.map((tone) => {
-    const own = people.map((row, i) => i).filter((i) => toneOf(people[i]) === tone);
-    return [tone, { people: own.length, error: round(mean(own.map((i) => next[i])), 4), ...compare(own.map((i) => now[i]), own.map((i) => next[i]), seed) }];
-  }));
+/** The challenger against today's model on some of the people, and how far off it is. */
+export function among(people, belongs, now, next, seed) {
+  const own = people.map((row, i) => i).filter((i) => belongs(people[i]));
+  return { people: own.length, error: round(mean(own.map((i) => next[i])), 4), ...compare(own.map((i) => now[i]), own.map((i) => next[i]), seed) };
 }
+export const byTone = (people, now, next, seed) => Object.fromEntries(TONES.map((tone) => [tone, among(people, (row) => toneOf(row) === tone, now, next, seed)]));
 
 /** How far photos of one unchanged skin sit from each other: the starting value of the app's memory. */
 export function wobble(people, read, alike) {
@@ -197,16 +196,16 @@ const MOST_FALSE_ALARMS = 0.05;
  * Real people outrank drawn ones: better for them is enough, and worse for them is never. So
  * is a model that cries wolf. Without them, or when they cannot tell, it has to be better on
  * drawn people, and better than today's way of teaching is on the very same faces: a new draw
- * of faces alone wins a round now and then. It may not be worse for one skin tone, or lose an
- * axis. That loss is counted from the best model kept so far, so a run of rounds cannot each
+ * of faces alone wins a round now and then. It may not be worse for one skin tone, or on faces
+ * with nothing on them, which learning a fringe or a beard could cost, or lose an axis. That loss is counted from the best model kept so far, so a run of rounds cannot each
  * take a little from the same axis.
  *
  * @param {object} round drawn, alike (against today's recipe on this round's faces) and real as
- *   `compare` returns them (alike and real may be null), tones from `byTone`, falseAlarm the shares
+ *   `compare` returns them (alike and real may be null), tones from `byTone`, bare from `among`, falseAlarm the shares
  *   per axis after eight weeks, next and now as `report` returns them
  * @param {object[]} history the lines of history.jsonl
  */
-export function decide({ drawn, alike, real, tones, falseAlarm, next, now }, history) {
+export function decide({ drawn, alike, real, tones, bare, falseAlarm, next, now }, history) {
   if (real && real.high < 0) return { kept: false, why: "worse for real people" };
   const loud = MODEL_AXES.find((axis) => falseAlarm[axis] > MOST_FALSE_ALARMS);
   if (loud) return { kept: false, why: `${loud} called a change where there was none` };
@@ -215,6 +214,7 @@ export function decide({ drawn, alike, real, tones, falseAlarm, next, now }, his
   if (alike && !alike.better) return { kept: false, why: "no better than today's recipe on the same faces" };
   const worse = TONES.find((tone) => tones[tone].high < 0);
   if (worse) return { kept: false, why: `worse for ${worse} skin` };
+  if (bare.high < 0) return { kept: false, why: "worse on bare faces" };
   for (const axis of MODEL_AXES) {
     let fallen = 1;
     for (const round of history) {
