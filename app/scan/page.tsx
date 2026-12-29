@@ -424,6 +424,18 @@ export default function Scan() {
     }`;
   else if (phase === "unsupported") announcement = t("이 브라우저에서는 카메라를 사용할 수 없어요.");
 
+  const controls = (
+    <ScanControls
+      aiConsent={consent}
+      datasetConsent={datasetConsent}
+      autoCapture={autoCapture}
+      onAiConsentChange={toggleAiConsent}
+      onDatasetConsentChange={toggleDatasetConsent}
+      onAutoCaptureChange={toggleAutoCapture}
+      onInfoOpen={() => setInfoOpen(true)}
+    />
+  );
+
   return (
     <main className="page page-top" style={{ minHeight: "min(calc(100svh - var(--header-h)), 760px)", display: "flex", flexDirection: "column", paddingBottom: 24 }}>
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
@@ -446,6 +458,16 @@ export default function Scan() {
               <span>{t("사진은 이 기기에서 확인해요. 동의 없이 보내거나 저장하지 않아요.")}</span>
             </li>
           </ul>
+          {/* A participant is asked before the camera opens. Once it does, the photo takes itself
+              within seconds, with these below the screen, and a photo taken before the consent
+              leaves nothing to compare. */}
+          {staffMode && (
+            <div style={{ paddingBottom: 28 }}>
+              <p className="tnum" style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>{getCurrentPilotSession()?.participantId}</p>
+              {controls}
+              {err && <p role="alert" style={{ margin: "10px 0 0", fontSize: 14.5, lineHeight: 1.5, color: "var(--alert)" }}>{err}</p>}
+            </div>
+          )}
           <button type="button" data-testid="scan-start" className="btn btn-ink" style={{ marginTop: "auto" }} onClick={startCamera}>{t("카메라로 살펴보기")}</button>
           <p className="small" style={{ marginTop: 10, textAlign: "center" }}>{t("누르면 브라우저가 카메라를 써도 되는지 물어봐요.")}</p>
           <Link href="/survey" className="link" style={wayOut}>{t("카메라 없이 질문 5개로 시작하기")}</Link>
@@ -530,15 +552,7 @@ export default function Scan() {
       {phase === "ready" && (
         <div style={liveColumn}>
           {staffMode && <ScanModePicker mode={captureMode} onChange={setCaptureMode} />}
-          <ScanControls
-            aiConsent={consent}
-            datasetConsent={datasetConsent}
-            autoCapture={autoCapture}
-            onAiConsentChange={toggleAiConsent}
-            onDatasetConsentChange={toggleDatasetConsent}
-            onAutoCaptureChange={toggleAutoCapture}
-            onInfoOpen={() => setInfoOpen(true)}
-          />
+          {controls}
         </div>
       )}
 
