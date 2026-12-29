@@ -220,7 +220,7 @@ export default function OpsPage() {
   }
 
   return (
-    <main className="min-h-screen px-5 py-8" style={{ background: "var(--paper)" }}>
+    <main className="min-h-screen px-5 pb-8" style={{ background: "var(--paper)", paddingTop: "calc(var(--header-h) + 8px)" }}>
       <div className="mx-auto" style={{ maxWidth: 980 }}>
         <div style={headerStyle}>
           <div>
@@ -806,7 +806,7 @@ const rowStyle: React.CSSProperties = { display: "flex", justifyContent: "space-
 const twoColumnGrid: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 };
 const actionGrid: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8, marginTop: 12 };
 const rosterGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(88px, 1fr))", gap: 8, marginTop: 12 };
-const smallButton: React.CSSProperties = { border: "1px solid var(--line)", background: "var(--surface)", color: "var(--ink)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" };
+const smallButton: React.CSSProperties = { flexShrink: 0, border: "1px solid var(--line)", background: "var(--surface)", color: "var(--ink)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" };
 const statusPill: React.CSSProperties = { display: "inline-block", border: "1px solid var(--line)", borderRadius: 999, padding: "6px 10px", margin: "4px 0 10px", fontSize: 12, fontWeight: 800, background: "var(--paper)" };
 const inputStyle: React.CSSProperties = { width: "100%", border: "1px solid var(--line)", borderRadius: 8, background: "var(--paper)", color: "var(--ink)", padding: "12px 13px", fontSize: 14 };
 const checkStyle: React.CSSProperties = { minHeight: 44, display: "flex", alignItems: "center", gap: 9, color: "var(--ink-soft)", fontSize: 13.5 };
