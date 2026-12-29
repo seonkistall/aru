@@ -17,6 +17,7 @@ import { loadScanModel, readScan, scanInputs } from "@/lib/scan-model";
 import type { ScanModelWeights } from "@/lib/scan-model/model";
 import {
   analyzeSkinBurst,
+  canCompare,
   classifyVisibleAttributes,
   VISIBLE_MODEL_CONTRACT,
   type SkinReads,
@@ -343,7 +344,7 @@ export function useCaptureAnalysis({
         confidence: final.confidence,
         ts,
       });
-      setUsual(final.retakeRecommended ? null : keepAndCompare(ownModel, inputs, ts));
+      setUsual(canCompare(final.signals) ? keepAndCompare(ownModel, inputs, ts) : null);
       setReads(final);
       stopCamera();
       setPhase("result");

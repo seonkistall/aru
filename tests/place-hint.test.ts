@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { keptLights, PLACE_HINT_TEXT, placeHint, turnedHead } from "@/app/scan/place-hint";
+import { analyzeSkin, canCompare } from "@/lib/skin";
 import { FEATURE_VERSION, scanFeatures } from "@/lib/scan-model/features";
 import { AR } from "@/lib/i18n/ar";
 import { EN } from "@/lib/i18n/en";
@@ -11,7 +12,7 @@ import { loadMesh, randomScene, renderScene } from "../ml/scan-model/render.mjs"
 const mesh = loadMesh();
 type Scene = ReturnType<typeof randomScene>;
 const lamp = (az: number, color = [1, 1, 1]) => [{ az, el: 10, power: 1, color, size: 0.7 }];
-const PLAIN = { fringe: null, sides: null, stubble: 0, spots: [], freckles: 0, blush: 0, shadow: null, melanin: 0.35, shape: [1, 1, 1], yaw: 0, pitch: 0, roll: 0, blur: 0.4, noise: 2, sharpen: 0.2, vignette: 0.05, faceHeight: 0.65, lights: lamp(0) };
+const PLAIN = { oil: 0.3, fringe: null, sides: null, stubble: 0, spots: [], freckles: 0, blush: 0, shadow: null, melanin: 0.35, shape: [1, 1, 1], yaw: 0, pitch: 0, roll: 0, blur: 0.4, noise: 2, sharpen: 0.2, vignette: 0.05, faceHeight: 0.65, lights: lamp(0) };
 const taken = (over: object = {}, size = 480) => renderScene(mesh, { ...randomScene(5, "taught"), ...PLAIN, ...over, width: size, height: (size * 4) / 3 } as Scene);
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 100 * DAY;
@@ -50,6 +51,22 @@ describe("the hint before the shutter", () => {
       const frame = taken({ yaw });
       expect(turnedHead(frame.landmarks, frame.width, frame.height), String(yaw)).toBe(false);
     }
+  });
+
+  it("speaks of a shining forehead when the photo would be turned down for it, and after the rest", () => {
+    // One lamp, one face, only more oil: what the published reading calls glare is the skin.
+    const shines = (frame: ReturnType<typeof taken>) => analyzeSkin(frame as unknown as ImageData, frame.landmarks)!.signals.some((signal) => signal.label === "반사" && !signal.ok);
+    const [dry, oily] = [taken({ oil: 0.1 }), taken({ oil: 0.9 })];
+    expect([shines(dry), hint(dry, [])]).toEqual([false, null]);
+    expect([shines(oily), hint(oily, [])]).toEqual([true, "shine"]);
+    // On skin that always shines the other hints still have to be heard.
+    expect(hint(taken({ oil: 0.9, faceHeight: 0.45 }), [usual])).toBe("nearer");
+  });
+
+  it("is not asked of the own model, which can compare that photo", () => {
+    const { signals } = analyzeSkin(taken({ oil: 0.9 }) as unknown as ImageData, taken({ oil: 0.9 }).landmarks)!;
+    expect(canCompare(signals)).toBe(true);
+    expect(canCompare(signals.map((signal) => (signal.label === "조명" ? { ...signal, ok: false } : signal)))).toBe(false);
   });
 
   it("survives a stored row that is broken", () => {

@@ -1,18 +1,21 @@
 import { captureLight, scanFeatures, type FeatureFrame } from "@/lib/scan-model/features";
 import { sameLight, type CaptureLight, type ScanMemoryEntry } from "@/lib/scan-memory";
+import { tzoneGlares } from "@/lib/skin";
 import type { Landmark } from "./types";
 
 /**
  * What would make this photo a poor one to compare, said while it can still be changed.
  *
  * The comparison under the result refuses photos from another place or distance, and until now
- * the person heard of it only after the shutter. None of these stops a photo: the reading above
- * the comparison does not need the same place.
+ * the person heard of it only after the shutter. The same goes for a forehead or nose that
+ * shines too much for the reading above it. None of these stops a photo: the reading does not
+ * need the same place, and somebody whose skin shines in any light has to get through.
  */
-export type PlaceHint = "turned" | "nearer" | "farther" | "light";
+export type PlaceHint = "turned" | "shine" | "nearer" | "farther" | "light";
 
 export const PLACE_HINT_TEXT: Record<PlaceHint, string> = {
   turned: "고개가 옆으로 돌아갔어요. 화면을 정면으로 봐 주세요.",
+  shine: "빛 반사가 강해요. 직접 조명을 피하고 다시 확인해 주세요.",
   nearer: "지난번보다 멀어요. 조금 가까이 오면 평소와 비교할 수 있어요.",
   farther: "지난번보다 가까워요. 조금 물러나면 평소와 비교할 수 있어요.",
   light: "지난번과 빛이 달라요. 찍던 자리에서 찍으면 평소와 비교할 수 있어요.",
@@ -44,6 +47,11 @@ export function turnedHead(landmarks: readonly Landmark[], width: number, height
  * @param scale how many times wider the photo itself will be
  */
 export function placeHint(frame: FeatureFrame, landmarks: readonly Landmark[], kept: CaptureLight[], scale: number): PlaceHint | null {
+  // Shine comes last: on some skin it is always there, and would hide the others for good.
+  return whereabouts(frame, landmarks, kept, scale) ?? (tzoneGlares(frame, [...landmarks]) ? "shine" : null);
+}
+
+function whereabouts(frame: FeatureFrame, landmarks: readonly Landmark[], kept: CaptureLight[], scale: number): PlaceHint | null {
   if (turnedHead(landmarks, frame.width, frame.height)) return "turned";
   if (!kept.length) return null;
   const row = scanFeatures(frame, landmarks);

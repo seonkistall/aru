@@ -14,7 +14,11 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
+
+// Loaded this way because they name each other without ".ts", which the scripts that start this
+// file teach Node first (app-modules.mjs).
+const { usable, VISIT_MS } = await import("../../lib/scan-model/usable.ts");
+const { ofPartner } = await import("../../lib/pilot.ts");
 
 /** The app's label names, in the order of the model's axes. */
 const LABELS = ["oil", "redness", "pores"];
@@ -23,19 +27,9 @@ const LABELS = ["oil", "redness", "pores"];
  *  be read, so this is lower than the 30 that the published levels wait for
  *  (public/models/visible-attributes/manifest.json). */
 export const PEOPLE_NEEDED = 20;
-/** A number our own pilot does not give out (lib/pilot.ts). */
-const ofPartner = (participant) => /^P[1-9]/.test(participant);
-/** Photos within this long of a person's first are one visit. */
-const VISIT_MS = 12 * 60 * 60 * 1000;
 
 /** Whether a person only ever judges models and never teaches one. */
 export const checks = (participant) => createHash("sha256").update(`scan-model:${participant}`).digest()[0] % 2 === 0;
-
-/** Rows made before an input was added are shorter and still count; the loop fills them in. */
-function readable({ meta }) {
-  const { version, row } = meta.scanInputs ?? {};
-  return version === FEATURE_VERSION && row.length <= FEATURE_NAMES.length && !meta.ungradable && !meta.retakeRecommended;
-}
 
 export function readLabels(files) {
   const rows = files.flatMap((file) => readFileSync(file, "utf8").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line)));
@@ -61,7 +55,7 @@ export function readLabels(files) {
   for (const [person, theirs] of visits) {
     for (const visit of theirs) {
       const { labels, meta } = visit[0];
-      const photo = visit.find(readable);
+      const photo = visit.find(usable);
       if (meta.labelMode !== "blind") skipped.afterReading += 1;
       else if (!LABELS.every((name) => [0, 1, 2].includes(labels?.[name]))) skipped.noAnswer += 1;
       else if (!photo) skipped.noPhoto += 1;

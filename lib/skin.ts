@@ -7,7 +7,7 @@
  */
 
 import { getLang, t } from "./i18n/core";
-import { underHair } from "./scan-model/features";
+import { underHair, type FeatureFrame } from "./scan-model/features";
 
 export type SkinLevel = 0 | 1 | 2;
 export type SkinAttr = "oil" | "redness" | "pores";
@@ -507,10 +507,12 @@ export function distanceConfidence(value: number, lo: number, hi: number) {
  * before the signal became tone-unfair.
  */
 const CHEEK_CLIP_LIMIT = 0.15;
+/** Share of the T-zone that may shine before the published reading asks for another photo. */
+const GLARE_LIMIT = 0.1;
 
 // Kept as raw Korean data: lib/report-trust.ts matches on these strings and
 // consumers translate at render (t(signal.label) / t(signal.detail)).
-function buildSignals(raw: SkinRawFeatures) {
+export function buildSignals(raw: Pick<SkinRawFeatures, "cheekL" | "tzoneSpecular" | "cheekClipped" | "cheekSamples" | "tzoneSamples">) {
   return [
     {
       label: "조명",
@@ -519,8 +521,8 @@ function buildSignals(raw: SkinRawFeatures) {
     },
     {
       label: "반사",
-      ok: raw.tzoneSpecular < 0.1,
-      detail: raw.tzoneSpecular >= 0.1 ? "이마/T존 반사가 강해요" : "반사가 크지 않아요",
+      ok: raw.tzoneSpecular < GLARE_LIMIT,
+      detail: raw.tzoneSpecular >= GLARE_LIMIT ? "이마/T존 반사가 강해요" : "반사가 크지 않아요",
     },
     {
       // The cheek's own 8-bit ceiling. 조명 watches the cheek's MEAN and 반사 the
@@ -588,6 +590,19 @@ function buildSignals(raw: SkinRawFeatures) {
  */
 export function retakeRecommendedFor(confidence: number, signals: ConfidenceSignal[]): boolean {
   return confidence < 0.58 || signals.some((signal) => !signal.ok);
+}
+
+/**
+ * Whether ARU's own model (lib/scan-model) can use a photo, which is not the question above.
+ *
+ * A shining T-zone spoils the published levels, and it is also what oil looks like. Of drawn
+ * people the rule above turned down 13% of the photos of the oiliest third and 3% of the least
+ * oily one's, so the oiliest got no comparison and were missing from a partner's study. The own
+ * model reads redness and texture as well in those photos as in others and oil a little worse
+ * (docs/scan-model.md), and the rounds that judge it never left them out.
+ */
+export function canCompare(signals: ConfidenceSignal[]): boolean {
+  return signals.every((signal) => signal.ok || signal.label === "반사");
 }
 
 /**
@@ -1164,18 +1179,30 @@ function cheekTexture(both: RegionStats, sides: (RegionStats | null)[]): number 
   return Math.sqrt(seen.reduce((sum, side) => sum + own(side) ** 2, 0) / seen.length);
 }
 
+/**
+ * Hair over the forehead is not skin. The points it leaves bare stand in for the covered
+ * ones, or the nose does when it covers all of them, so the T-zone keeps the make-up its cut
+ * points were set on. With nothing covered this is exactly TZONE. docs/scan-model.md.
+ */
+function foreheadPoints(frame: FeatureFrame, landmarks: LM[]): { bare: boolean; upper: number[] } {
+  const hidden = underHair(frame, landmarks, FOREHEAD);
+  const bare = FOREHEAD.filter((index) => !hidden.has(index));
+  return { bare: bare.length > 0, upper: FOREHEAD.map((_, i) => (bare.length ? bare[i % bare.length] : NOSE[i % NOSE.length])) };
+}
+
+/** Whether a photo of this picture would be turned down for shine, asked before it is taken. */
+export function tzoneGlares(frame: FeatureFrame, landmarks: LM[]): boolean {
+  const tzone = sampleRegion(frame.data, frame.width, frame.height, landmarks, [...foreheadPoints(frame, landmarks).upper, ...NOSE]);
+  return tzone !== null && tzone.specularRatio >= GLARE_LIMIT;
+}
+
 export function extractRawFeatures(imageData: ImageData, landmarks: LM[]): SkinRawFeatures | null {
   const { data, width: w, height: h } = imageData;
-  // Hair over the forehead is not skin. The points it leaves bare stand in for the covered
-  // ones, or the nose does when it covers all of them, so the T-zone keeps the make-up its cut
-  // points were set on. With nothing covered this is exactly TZONE. docs/scan-model.md.
-  const hidden = underHair(imageData, landmarks, FOREHEAD);
-  const bare = FOREHEAD.filter((index) => !hidden.has(index));
-  const upper = FOREHEAD.map((_, i) => (bare.length ? bare[i % bare.length] : NOSE[i % NOSE.length]));
+  const { bare, upper } = foreheadPoints(imageData, landmarks);
   const tzone = sampleRegion(data, w, h, landmarks, [...upper, ...NOSE]);
   const cheeks = sampleRegion(data, w, h, landmarks, CHEEKS);
   if (!tzone || !cheeks || tzone.n < 40 || cheeks.n < 40) return null;
-  const forehead = bare.length ? sampleRegion(data, w, h, landmarks, upper) : null;
+  const forehead = bare ? sampleRegion(data, w, h, landmarks, upper) : null;
   const leftCheek = sampleRegion(data, w, h, landmarks, LEFT_CHEEK);
   const rightCheek = sampleRegion(data, w, h, landmarks, RIGHT_CHEEK);
   const chin = sampleRegion(data, w, h, landmarks, CHIN);

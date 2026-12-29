@@ -67,6 +67,11 @@ export function isPilotParticipantId(value: string): boolean {
   return PARTICIPANT_RE.test(normalizeParticipantId(value));
 }
 
+/** Somebody in a partner's study, and not in our own pilot. */
+export function ofPartner(participantId: string | undefined): boolean {
+  return participantId !== undefined && /^P[1-9]/.test(participantId);
+}
+
 export function createPilotSession(input: {
   participant: string;
   round?: string;
