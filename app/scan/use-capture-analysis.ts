@@ -211,14 +211,14 @@ export function useCaptureAnalysis({
       const cropAllowed = Boolean(cropEvent);
 
       const aiCrop = aiAllowed ? cropFace(canvas, faces[0], cropPlanForPurpose("ai-analysis")) : null;
-      const learningCrop = cropAllowed ? cropFace(canvas, faces[0], cropPlanForPurpose("learning-crop")) : null;
+      const learningCrop = shouldKeepLearningCrop({ datasetConsent: cropAllowed, participantId: session?.participantId }) ? cropFace(canvas, faces[0], cropPlanForPurpose("learning-crop")) : null;
       const modelCrop = process.env.NEXT_PUBLIC_VISIBLE_ATTR_MODEL === "on" ? cropFaceImageData(canvas, faces[0]) : null;
       cropSizeRef.current = {
         ai: aiCrop?.size,
         learning: learningCrop?.size,
         model: modelCrop ? `${modelCrop.width}x${modelCrop.height}` : undefined,
       };
-      setCropDataUrl(shouldKeepLearningCrop({ datasetConsent: cropAllowed }) ? learningCrop?.dataUrl ?? null : null);
+      setCropDataUrl(learningCrop?.dataUrl ?? null);
 
       const burstFrames: Array<{ imageData: ImageData; landmarks: Landmark[] }> = [{ imageData, landmarks: faces[0] }];
       let previousBurstCenter = captureCenter;
