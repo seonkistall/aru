@@ -262,7 +262,7 @@ const LUTS: Array<[string, number, boolean]> = [
 ];
 
 function rewriteImports(source: string): string {
-  return source.replace('from "./i18n/core"', 'from "../../lib/i18n/core"');
+  return source.replaceAll('from "./', 'from "../../lib/');
 }
 
 function withHook(source: string): string {

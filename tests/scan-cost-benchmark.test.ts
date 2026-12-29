@@ -473,7 +473,7 @@ describe("per-scan cost sweep", () => {
       if (!source.includes(needle)) throw new Error(`${name}: the line moved; the ablation measures nothing`);
       writeFileSync(
         `${dir}/${name}.ts`,
-        source.replace(needle, replacement).replace('from "./i18n/core"', 'from "../../lib/i18n/core"')
+        source.replace(needle, replacement).replaceAll('from "./', 'from "../../lib/')
       );
     };
     try {
@@ -492,7 +492,7 @@ describe("per-scan cost sweep", () => {
         source
           .replace(LAB_AFTER, LAB_BEFORE)
           .replace(LAB_CALL, LAB_CALL_BEFORE)
-          .replace('from "./i18n/core"', 'from "../../lib/i18n/core"')
+          .replaceAll('from "./', 'from "../../lib/')
       );
       // And an UNCHANGED copy, so C4 compares two freshly loaded modules rather than
       // one fresh module against the statically imported build that sections B, C1,
@@ -500,7 +500,7 @@ describe("per-scan cost sweep", () => {
       // first, the "saving" changed sign between frame sizes and between runs.
       writeFileSync(
         `${dir}/skin-lab-fast-path.ts`,
-        source.replace('from "./i18n/core"', 'from "../../lib/i18n/core"')
+        source.replaceAll('from "./', 'from "../../lib/')
       );
       // The specifier is a variable behind @vite-ignore: a literal would make tsc
       // resolve a module that only exists while this sweep is running, and adding an
