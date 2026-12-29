@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { clearPersonResult } from "@/lib/device-data";
+import { getLabels } from "@/lib/labels";
 import {
   PILOT_PARTICIPANT_IDS,
   clearPilotNotes,
@@ -11,11 +12,13 @@ import {
   getPilotNotes,
   isPilotParticipantId,
   normalizeParticipantId,
+  ofPartner,
   savePilotNote,
   type PilotBrowser,
   type PilotLighting,
   type PilotStatus,
 } from "@/lib/pilot";
+import { photosOfVisit } from "@/lib/scan-model/usable";
 
 export default function PilotPage() {
   const current = getCurrentPilotSession();
@@ -37,6 +40,7 @@ export default function PilotPage() {
   const [excludedReason, setExcludedReason] = useState("");
   const [notes, setNotes] = useState("");
   const [rows, setRows] = useState<ReturnType<typeof getPilotNotes>>([]);
+  const [photos, setPhotos] = useState<ReturnType<typeof photosOfVisit>>(new Map());
   const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
@@ -44,17 +48,19 @@ export default function PilotPage() {
     // an SSR hydration mismatch (React #418) once notes existed.
     /* eslint-disable-next-line react-hooks/set-state-in-effect */
     setRows(getPilotNotes());
+    setPhotos(photosOfVisit(getLabels(), Date.now()));
   }, []);
 
   const participantId = normalizeParticipantId(participant);
   const validParticipant = isPilotParticipantId(participantId);
   const duplicateCount = rows.filter((row) => (row.participantId || normalizeParticipantId(row.participant)) === participantId).length;
   const roster = useMemo(
-    () =>
-      PILOT_PARTICIPANT_IDS.map((id) => ({
-        id,
-        latest: [...rows].reverse().find((row) => (row.participantId || normalizeParticipantId(row.participant)) === id),
-      })),
+    () => {
+      const idOf = (row: (typeof rows)[number]) => row.participantId || normalizeParticipantId(row.participant);
+      // Ours are a list to work through. A partner's people appear, first, as they are registered.
+      const partners = [...new Set(rows.map(idOf).filter(ofPartner))].sort();
+      return [...partners, ...PILOT_PARTICIPANT_IDS].map((id) => ({ id, latest: [...rows].reverse().find((row) => idOf(row) === id) }));
+    },
     [rows]
   );
 
@@ -114,7 +120,7 @@ export default function PilotPage() {
   }
 
   return (
-    <main className="min-h-screen px-5 py-8" style={{ background: "var(--paper)" }}>
+    <main className="min-h-screen px-5 pb-8" style={{ background: "var(--paper)", paddingTop: "calc(var(--header-h) + 8px)" }}>
       <div className="mx-auto" style={{ maxWidth: 980 }}>
         <div style={headerStyle}>
           <div>
@@ -216,11 +222,15 @@ export default function PilotPage() {
             </div>
           </div>
 
+          <p style={{ ...mutedText, marginBottom: 10 }}>
+            Photos of today&apos;s visit, usable / saved. Before somebody leaves, a first visit needs 2 usable photos and a later one 1.
+          </p>
           <div style={rosterGridStyle}>
             {roster.map(({ id, latest }) => (
               <button key={id} onClick={() => setParticipant(id)} style={rosterButtonStyle(Boolean(latest), latest?.status)}>
                 <b>{id}</b>
                 <span>{latest?.status || "open"}</span>
+                {photos.has(id) && <span className="tnum">photos {photos.get(id)?.usable} / {photos.get(id)?.taken}</span>}
               </button>
             ))}
           </div>
@@ -277,7 +287,7 @@ const titleStyle: React.CSSProperties = { fontFamily: "var(--font-ko-serif)", fo
 const leadStyle: React.CSSProperties = { fontSize: 14.5, color: "var(--ink-soft)", lineHeight: 1.55, maxWidth: 640 };
 const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 };
 const sectionStyle: React.CSSProperties = { background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 8, padding: 18, marginBottom: 14 };
-const sectionHeaderStyle: React.CSSProperties = { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 12 };
+const sectionHeaderStyle: React.CSSProperties = { display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 12 };
 const sectionLabel: React.CSSProperties = { fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--bronze)", fontWeight: 800 };
 const sectionTitle: React.CSSProperties = { fontFamily: "var(--font-ko-serif)", fontSize: 20, color: "var(--ink)", margin: "7px 0" };
 const labelStyle: React.CSSProperties = { display: "block", fontSize: 12, color: "var(--text-muted)", fontWeight: 700, margin: "12px 0 6px" };
@@ -285,9 +295,9 @@ const inputStyle: React.CSSProperties = { width: "100%", border: "1px solid var(
 const textareaStyle: React.CSSProperties = { ...inputStyle, resize: "vertical", lineHeight: 1.5 };
 const checkStyle: React.CSSProperties = { minHeight: 44, display: "flex", alignItems: "center", gap: 10, fontSize: 13.5, color: "var(--ink-soft)", cursor: "pointer" };
 const primaryBtn: React.CSSProperties = { width: "100%", background: "var(--plum)", color: "var(--on-plum)", border: "none", borderRadius: 8, padding: "13px 14px", fontSize: 14, fontWeight: 800, cursor: "pointer", marginTop: 12 };
-const smallButton: React.CSSProperties = { background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer" };
-const dangerBtn: React.CSSProperties = { background: "transparent", color: "var(--plum)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer" };
-const outlineLink: React.CSSProperties = { background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, padding: "13px 14px", fontSize: 14, fontWeight: 800, textDecoration: "none" };
+const smallButton: React.CSSProperties = { whiteSpace: "nowrap", background: "var(--paper)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer" };
+const dangerBtn: React.CSSProperties = { whiteSpace: "nowrap", background: "transparent", color: "var(--plum)", border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", fontSize: 13, fontWeight: 800, cursor: "pointer" };
+const outlineLink: React.CSSProperties = { flexShrink: 0, whiteSpace: "nowrap", background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--line)", borderRadius: 8, padding: "13px 14px", fontSize: 14, fontWeight: 800, textDecoration: "none" };
 const mutedText: React.CSSProperties = { fontSize: 12.5, color: "var(--text-muted)", lineHeight: 1.5, marginTop: 7 };
 const errorText: React.CSSProperties = { fontSize: 12.5, color: "var(--plum)", lineHeight: 1.5, marginTop: 7 };
 const rosterGridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(86px, 1fr))", gap: 8 };

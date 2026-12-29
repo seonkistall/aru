@@ -17,6 +17,7 @@ import { loadScanModel, readScan, scanInputs } from "@/lib/scan-model";
 import type { ScanModelWeights } from "@/lib/scan-model/model";
 import {
   analyzeSkinBurst,
+  canCompare,
   classifyVisibleAttributes,
   VISIBLE_MODEL_CONTRACT,
   type SkinReads,
@@ -210,14 +211,14 @@ export function useCaptureAnalysis({
       const cropAllowed = Boolean(cropEvent);
 
       const aiCrop = aiAllowed ? cropFace(canvas, faces[0], cropPlanForPurpose("ai-analysis")) : null;
-      const learningCrop = cropAllowed ? cropFace(canvas, faces[0], cropPlanForPurpose("learning-crop")) : null;
+      const learningCrop = shouldKeepLearningCrop({ datasetConsent: cropAllowed, participantId: session?.participantId }) ? cropFace(canvas, faces[0], cropPlanForPurpose("learning-crop")) : null;
       const modelCrop = process.env.NEXT_PUBLIC_VISIBLE_ATTR_MODEL === "on" ? cropFaceImageData(canvas, faces[0]) : null;
       cropSizeRef.current = {
         ai: aiCrop?.size,
         learning: learningCrop?.size,
         model: modelCrop ? `${modelCrop.width}x${modelCrop.height}` : undefined,
       };
-      setCropDataUrl(shouldKeepLearningCrop({ datasetConsent: cropAllowed }) ? learningCrop?.dataUrl ?? null : null);
+      setCropDataUrl(learningCrop?.dataUrl ?? null);
 
       const burstFrames: Array<{ imageData: ImageData; landmarks: Landmark[] }> = [{ imageData, landmarks: faces[0] }];
       let previousBurstCenter = captureCenter;
@@ -343,7 +344,7 @@ export function useCaptureAnalysis({
         confidence: final.confidence,
         ts,
       });
-      setUsual(final.retakeRecommended ? null : keepAndCompare(ownModel, inputs, ts));
+      setUsual(canCompare(final.signals) ? keepAndCompare(ownModel, inputs, ts) : null);
       setReads(final);
       stopCamera();
       setPhase("result");

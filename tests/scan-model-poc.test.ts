@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FEATURE_NAMES, FEATURE_VERSION } from "@/lib/scan-model/features";
 import { isPilotParticipantId } from "@/lib/pilot";
-import { joinVisits, measuredAnswers, readMeasurements, readPhotos, readPlan } from "../ml/scan-model/instruments.mjs";
+import { photosOfVisit } from "@/lib/scan-model/usable";
+import type { LabeledSample } from "@/lib/labels";
+import { joinVisits, measuredAnswers, missing, readMeasurements, readPhotos, readPlan } from "../ml/scan-model/instruments.mjs";
 import { PEOPLE_NEEDED } from "../ml/scan-model/labels.mjs";
 import { random } from "../ml/scan-model/random.mjs";
 import { agreement, assess, peopleNeeded, repeatability } from "../ml/scan-model/validity.mjs";
@@ -24,7 +26,9 @@ const photosOf = (rows: object[]) => {
   writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n"));
   return readPhotos([file, file]);
 };
-const photo = (participantId: string, ts: number, meta: object = {}) => ({ id: `${participantId}-${ts}`, ts, features: { shine: 0.1, relRedness: 0.02, cov: 0.1, toneIta: 35 }, meta: { participantId, scanInputs: { version: FEATURE_VERSION, row: FEATURE_NAMES.map(() => 0.1) }, ...meta } });
+const CLEAR = { cheekL: 150, tzoneSpecular: 0.05, cheekClipped: 0, cheekSamples: 1134, tzoneSamples: 1053 };
+const DARK = { cheekL: 40 };
+const photo = (participantId: string, ts: number, meta: object = {}, features: object = {}) => ({ id: `${participantId}-${ts}`, ts, features: { shine: 0.1, relRedness: 0.02, cov: 0.1, toneIta: 35, ...CLEAR, ...features }, meta: { participantId, scanInputs: { version: FEATURE_VERSION, row: FEATURE_NAMES.map(() => 0.1) }, ...meta } });
 
 describe("the partner's file", () => {
   it("is the template in docs/poc, and its people are ones the app can register", () => {
@@ -44,9 +48,46 @@ describe("the partner's file", () => {
 
   it("stands beside the photos of the same person and visit only, each once", () => {
     const at = Date.parse(TEN);
-    const photos = photosOf([photo("P101", at + HOUR), photo("P101", at + 3 * HOUR), photo("P102", at), photo("P101", at - HOUR, { retakeRecommended: true })]);
+    const photos = photosOf([photo("P101", at + HOUR), photo("P101", at + 3 * HOUR), photo("P102", at), photo("P101", at - HOUR, { retakeRecommended: true }, DARK)]);
     const [visit] = joinVisits(readMeasurements(`${HEAD}\nP101,1,${TEN},,1,2,3,no`), photos);
     expect(visit.photos.map((row: { ts: number; x: number[] | null }) => [row.ts - at, Boolean(row.x)])).toEqual([[-HOUR, false], [HOUR, true]]);
+  });
+});
+
+describe("a photo in a study", () => {
+  const at = Date.parse(TEN);
+  const AGREED = { consentEventIds: { learningCrop: "yes" } };
+
+  it("counts when only the shine of the skin asked for another one, or the oiliest people go missing", () => {
+    const [shiny, dark, silent] = photosOf([
+      photo("P101", at, { ...AGREED, retakeRecommended: true }, { tzoneSpecular: 0.4 }),
+      photo("P102", at, { ...AGREED, retakeRecommended: true }, DARK),
+      photo("P103", at, { scanInputs: undefined }),
+    ]);
+    expect([shiny.x !== null, shiny.why]).toEqual([true, null]);
+    expect([dark.x, dark.why]).toEqual([null, "capture"]);
+    expect([silent.x, silent.why]).toEqual([null, "consent"]);
+  });
+
+  it("does not count when the row says nothing about how it was taken", () => {
+    expect(photosOf([{ ...photo("P101", at), features: { shine: 0.1 } }])[0].x).toBeNull();
+  });
+
+  it("is counted on /pilot as the report will count it, for the visit still going on", () => {
+    const samples = [photo("P101", at - HOUR), photo("P101", at, {}, DARK), photo("P102", at - 13 * HOUR), photo("P103", at + HOUR)] as unknown as LabeledSample[];
+    expect([...photosOfVisit(samples, at)]).toEqual([["P101", { taken: 2, usable: 1 }]]);
+  });
+
+  it("that is missing is named, with what to do about it", () => {
+    const photos = photosOf([
+      photo("P101", at), photo("P101", at + 60_000), photo("P102", at), photo("P103", at, {}, DARK), photo("P103", at + 60_000, AGREED, DARK),
+      photo("P104", at, { scanInputs: undefined }), photo("P109", at),
+    ]);
+    const visits = joinVisits(readMeasurements([HEAD, ...["P101", "P102", "P103", "P104", "P105"].map((id) => `${id},1,${TEN},,1,2,3,no`)].join("\n")), photos);
+    const said = missing(visits, photos);
+    expect(said).toHaveLength(5);
+    expect(said.find((line) => line.startsWith("P101"))).toBeUndefined();
+    for (const [id, word] of [["P102", "한 장뿐"], ["P103", "촬영 조건"], ["P104", "동의"], ["P105", "사진이 없음"], ["P109", "잰 값이 없음"]]) expect(said.find((line) => line.startsWith(id)), id).toContain(word);
   });
 });
 

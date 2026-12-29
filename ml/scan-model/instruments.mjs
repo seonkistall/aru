@@ -7,10 +7,11 @@
  * within WINDOW_MS of the measurement.
  */
 import { readFileSync } from "node:fs";
-import { FEATURE_NAMES, FEATURE_VERSION } from "../../lib/scan-model/features.ts";
 import { MODEL_AXES } from "../../lib/scan-model/model.ts";
 import { AGE_BANDS } from "../../lib/tone-bands.ts";
 import { checks, PEOPLE_NEEDED } from "./labels.mjs";
+
+const { usable } = await import("../../lib/scan-model/usable.ts");
 
 const WINDOW_MS = 2 * 60 * 60 * 1000;
 const COLUMNS = ["participant_id", "visit", "measured_at", "age_band", ...MODEL_AXES, "may_train"];
@@ -50,14 +51,15 @@ export function readMeasurements(text) {
   });
 }
 
-/** Photos of an export that carry the model's numbers, each once. */
+/** Photos of an export, each once. One the model cannot use has no numbers and says why: nobody
+ *  agreed to keep them, or the light or the distance was wrong. */
 export function readPhotos(files) {
   const rows = files.flatMap((file) => readFileSync(file, "utf8").split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line)));
   const byId = new Map(rows.filter((row) => row.meta?.participantId).map((row) => [row.id ?? `${row.meta.participantId} ${row.ts}`, row]));
   return [...byId.values()].sort((a, b) => a.ts - b.ts).map(({ ts, features, meta }) => {
-    const { version, row } = meta.scanInputs ?? {};
-    const usable = version === FEATURE_VERSION && row.length <= FEATURE_NAMES.length && !meta.retakeRecommended && !meta.ungradable;
-    return { person: meta.participantId, ts, x: usable ? row : null, formula: { index: [features?.shine, features?.relRedness, features?.cov] }, ita: features?.toneIta ?? null };
+    const x = usable({ features, meta }) ? meta.scanInputs.row : null;
+    const why = x ? null : meta.consentEventIds?.learningCrop ? "capture" : "consent";
+    return { person: meta.participantId, ts, x, why, formula: { index: [features?.shine, features?.relRedness, features?.cov] }, ita: features?.toneIta ?? null };
   });
 }
 
@@ -72,6 +74,26 @@ export function readPlan(text) {
 /** One entry per measured visit with the photos taken around it, oldest first. */
 export function joinVisits(measurements, photos) {
   return [...measurements].sort((a, b) => a.at - b.at).map((visit) => ({ ...visit, photos: photos.filter((photo) => photo.person === visit.person && Math.abs(photo.ts - visit.at) <= WINDOW_MS) }));
+}
+
+/**
+ * What a partner can still put right, in words: visits without a photo that counts, first visits
+ * with fewer than two, and photos that stand beside no measurement, which is what a mistyped time
+ * or number looks like.
+ */
+export function missing(visits, photos) {
+  const named = ({ person, visit }) => `${person} 방문 ${visit}`;
+  const why = (visit) => (!visit.photos.length ? "앞뒤 2시간 안에 찍은 사진이 없음" : visit.photos.every((photo) => photo.why === "consent") ? "연구용 저장에 동의하지 않은 사진뿐임" : "촬영 조건이 맞는 사진이 없음");
+  const firsts = new Set([...Map.groupBy(visits, (visit) => visit.person).values()].map(([first]) => first));
+  const matched = new Set(visits.flatMap((visit) => visit.photos));
+  return [
+    ...visits.flatMap((visit) => {
+      const count = visit.photos.filter((photo) => photo.x).length;
+      if (!count) return [`${named(visit)}: ${why(visit)}`];
+      return firsts.has(visit) && count < 2 ? [`${named(visit)}: 쓸 수 있는 사진이 한 장뿐이라 반복 일치를 잴 수 없음`] : [];
+    }),
+    ...photos.filter((photo) => !matched.has(photo)).map((photo) => `${photo.person}, ${new Date(photo.ts).toISOString()}에 찍은 사진: 앞뒤 2시간 안에 잰 값이 없음`),
+  ];
 }
 
 /** Each value's place among the others, 0 to 1: instruments have units, the model's scale has none. */

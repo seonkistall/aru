@@ -19,9 +19,11 @@ afterEach(() => {
 const inputs = (v = 0.1) => ({ version: FEATURE_VERSION, row: FEATURE_NAMES.map(() => v) });
 const HOUR = 60 * 60 * 1000;
 let answers = 0;
-const label = (participantId: string | undefined, meta: object = {}, labels: object = { oil: 1, redness: 0, pores: 2 }) => ({
+const CLEAR = { cheekL: 150, tzoneSpecular: 0.05, cheekClipped: 0, cheekSamples: 1134, tzoneSamples: 1053 };
+const label = (participantId: string | undefined, meta: object = {}, labels: object = { oil: 1, redness: 0, pores: 2 }, features: object = CLEAR) => ({
   id: `label-${(answers += 1)}`,
   ts: answers * 24 * HOUR,
+  features,
   labels,
   meta: { labelMode: "blind", participantId, sessionId: `session-${answers}`, scanInputs: inputs(), ...meta },
 });
@@ -161,7 +163,7 @@ describe("answers from real people", () => {
       label(undefined),
       label("P004", { scanInputs: undefined }),
       label("P005", { scanInputs: { version: "older", row: inputs().row } }),
-      label("P006", { ungradable: true }),
+      label("P006", { ungradable: true }, undefined, { ...CLEAR, cheekL: 40 }),
       label("P007", {}, { oil: 1, redness: 0 }),
       label("P008", { scanInputs: { version: FEATURE_VERSION, row: inputs().row.slice(1) } }),
     ]);
@@ -175,7 +177,7 @@ describe("answers from real people", () => {
   });
 
   it("go with the visit's next photo when the first was too poor to read", () => {
-    const poor = label("P001", { ungradable: true, retakeRecommended: true, scanInputs: inputs(9) }, { oil: 2, redness: 0, pores: 0 });
+    const poor = label("P001", { ungradable: true, retakeRecommended: true, scanInputs: inputs(9) }, { oil: 2, redness: 0, pores: 0 }, { ...CLEAR, cheekL: 40 });
     const retake = later(poor, 0.1, label("P001", { labelMode: "anchored", scanInputs: inputs(0.3) }, { oil: 0, redness: 0, pores: 0 }));
     const { teach, check } = exported([poor, retake, ...people(PEOPLE_NEEDED + 1).slice(1).map((id) => label(id))]);
     const own = [...teach, ...check].filter((row) => row.person === "P001");

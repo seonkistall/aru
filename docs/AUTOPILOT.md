@@ -281,6 +281,18 @@ ML pipeline, the sync, the email and the owner's accounts are unaffected.
 - [x] [AI] **A second open window writes the usage record again about 0.1 s after "delete
   everything".** Filed 2026-12-27 (cycle 129), done 2026-12-29. That window still loads itself
   again, and is counted only once someone presses something in it.
+- [x] [AI] **A partner's study lost its photos when the partner guide was followed to the letter.**
+  Found and fixed 2026-12-29 by walking `docs/poc/README.md` in a browser with a picture for a
+  camera: 6 photos taken, 0 usable. The consent appeared after the camera had opened, below the
+  screen, about four seconds before the photo took itself; a shining T-zone threw a photo out of
+  the comparison and the report, which is what oily skin looks like; nobody was told a photo did
+  not count. `docs/scan-model.md`, `docs/poc/README.md`.
+- [OWNER] **`/pilot` and `/ops` answer 404 on the live site until two variables are set.** Filed
+  2026-12-29. `INTERNAL_TOOLS_USER` and `INTERNAL_TOOLS_PASSWORD`, then a deploy. Nothing in the
+  first study can start without them.
+- [OWNER] **The published reading calls bright, fair skin oily.** Filed 2026-12-29. It counts pixels
+  over a fixed brightness of 218. On the one real portrait looked at, 37% of the T-zone was over it
+  and the level read 유분 많음. A new cut needs real faces, like the pores one below.
 - [AI] **Side light and a turned head pass the capture gate.** Filed 2026-12-27 (cycle 128).
   Nothing compares the two cheeks: 54 of 60 rendered photos passed, at every window angle.
   The scan copy no longer claims otherwise. A check needs a threshold, and the threshold

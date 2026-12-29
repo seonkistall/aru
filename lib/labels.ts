@@ -109,6 +109,7 @@ export type LabeledSample = {
     cheekL: number;
     cheekTexture?: number;
     tzoneSpecular?: number;
+    cheekClipped?: number;
     cheekSamples?: number;
     tzoneSamples?: number;
     toneLstar?: number;
