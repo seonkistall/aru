@@ -103,8 +103,9 @@ describe("Google Play submission pack", () => {
   it("walks the reviewer through the buttons the app has now", () => {
     const reviewer = readFileSync(file("reviewer-instructions.md"), "utf8");
     const steps: [label: string, screen: string][] = [
-      ["내 제형 찾기", "app/page.tsx"],
-      ["카메라로 피부 보기", "app/page.tsx"],
+      ["사진 없이 질문 5개로 찾기", "app/page.tsx"],
+      ["얼굴 찍고 제품 찾기", "app/page.tsx"],
+      ["오늘의 포인트", "app/scan/todays-point.tsx"],
       ["나에게 맞는 제품 보기", "app/report/page.tsx"],
       ["루틴", "app/report/page.tsx"],
       ["개인정보와 동의", "app/report/page.tsx"],
